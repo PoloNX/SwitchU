@@ -68,6 +68,53 @@ std::string fitTextToWidth(nxui::Font* font, const std::string& text, float scal
     return result;
 }
 
+constexpr float kDescScale = 0.80f;
+constexpr float kDescLineSpacing = 1.15f;
+
+float descriptionTwoLineMaxHeight(nxui::Font* font) {
+    if (!font)
+        return 28.f;
+    const float lineH = font->measure("Ag").y * kDescScale;
+    return lineH + lineH * kDescLineSpacing;
+}
+
+std::string fitTextToTwoLinesUncached(nxui::Font* font, const std::string& text, float maxWidth) {
+    nxui::Label probe(text);
+    probe.setFont(font);
+    probe.setScale(kDescScale);
+    probe.setMultiline(true);
+    probe.setLineSpacing(kDescLineSpacing);
+    const float maxH = descriptionTwoLineMaxHeight(font) + 0.5f;
+    if (probe.measureWrappedText(maxWidth).y <= maxH)
+        return text;
+
+    constexpr const char* kEllipsis = "...";
+    std::string out = text;
+    while (!out.empty()) {
+        popCodepoint(out);
+        probe.setText(out + kEllipsis);
+        if (probe.measureWrappedText(maxWidth).y <= maxH)
+            return out + kEllipsis;
+    }
+    return kEllipsis;
+}
+
+std::string fitTextToTwoLines(nxui::Font* font, const std::string& text, float maxWidth) {
+    if (!font || text.empty() || maxWidth <= 4.f)
+        return {};
+
+    std::string key = fitCacheKey(font, text, kDescScale, maxWidth) + "\n2L";
+    auto cached = g_fitCache.find(key);
+    if (cached != g_fitCache.end())
+        return cached->second;
+
+    std::string result = fitTextToTwoLinesUncached(font, text, maxWidth);
+    if (g_fitCache.size() >= kFitCacheLimit)
+        g_fitCache.clear();
+    g_fitCache.emplace(std::move(key), result);
+    return result;
+}
+
 class LoadingSpinnerWidget final : public nxui::Box {
 public:
     explicit LoadingSpinnerWidget(const SettingWidgetContext& ctx)
@@ -144,7 +191,9 @@ public:
         m_left->addChild(m_label);
 
         m_desc = std::make_shared<nxui::Label>(item.description);
-        m_desc->setScale(0.74f);
+        m_desc->setScale(kDescScale);
+        m_desc->setMultiline(true);
+        m_desc->setLineSpacing(kDescLineSpacing);
         m_desc->setHAlign(nxui::Label::HAlign::Left);
         m_desc->setVAlign(nxui::Label::VAlign::Top);
         m_left->addChild(m_desc);
@@ -243,13 +292,13 @@ protected:
         m_right->setRect(rightRect);
 
         if (m_cachedShowDesc && smallFont()) {
-            const std::string fitted = fitTextToWidth(
-                smallFont(), m_item.description, 0.74f, leftRect.width);
+            const std::string fitted = fitTextToTwoLines(
+                smallFont(), m_item.description, leftRect.width);
             if (fitted != m_displayedDescription) {
                 m_displayedDescription = fitted;
                 m_desc->setText(m_displayedDescription);
-                m_descMeasure = m_desc->measureText();
             }
+            m_descMeasure = m_desc->measureWrappedText(std::max(1.f, leftRect.width));
         }
 
         if (m_item.wrapLabel)
@@ -505,7 +554,7 @@ protected:
                              hair);
             }
 
-            constexpr float kLabelScale = 0.68f;
+            constexpr float kLabelScale = 0.75f;
             constexpr float kValueScale = 0.78f;
             const std::string label = fitTextToWidth(labelFont, entry.label, kLabelScale, cell.width);
             const std::string value = fitTextToWidth(valueFont, entry.value, kValueScale, cell.width);

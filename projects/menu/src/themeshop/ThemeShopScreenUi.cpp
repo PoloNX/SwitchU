@@ -3472,7 +3472,7 @@ void ThemeShopScreen::drawCustomContent(nxui::Renderer& ren, const nxui::Rect&, 
         if (isCommunityTab()) {
             const auto& entry = m_communityEntries[(size_t)globalIndex];
             titleText = entry.name;
-            subtitleText = entry.author.empty() ? i18n.tr("themeshop.community.author_unknown", "Unknown") : entry.author;
+            subtitleText = entry.author;
             versionText = entry.version;
             previewTexture = communityPreviewTexture(entry);
             previewPhase = communityPreviewPhase(entry);
@@ -3486,9 +3486,8 @@ void ThemeShopScreen::drawCustomContent(nxui::Renderer& ren, const nxui::Rect&, 
                 : m_themeShopEntries[(size_t)globalIndex];
             titleText = entry.name;
             // Shelf caption: author only (source/version live as chips or detail).
-            subtitleText = entry.author.empty()
-                ? i18n.tr("themeshop.community.author_unknown", "Unknown")
-                : entry.author;
+            // Skip empty authors — don't show a placeholder "Unknown".
+            subtitleText = entry.author;
             versionText = entry.version;
             activeTheme = entry.active;
             previewRequested = !entry.coverPath.empty() || !entry.coverUrl.empty();
@@ -3737,12 +3736,14 @@ void ThemeShopScreen::drawCustomContent(nxui::Renderer& ren, const nxui::Rect&, 
             drawGlyphBadge(ShelfBadgeKind::Sounds,
                            shelfBadgeColors(ShelfBadgeStyle::Sounds, darkBadges));
         // Author only — eShop shelves don't dump source/version in the caption.
-        std::string subtitleFitted = ellipsize(m_smallFont, subtitleText, card.width - 24.f, 0.70f);
-        ren.drawText(subtitleFitted,
-                     {card.x + 12.f, card.bottom() - 22.f},
-                     m_smallFont,
-                     m_theme->textSecondary.withAlpha(0.78f * rowOpacity),
-                     0.70f);
+        if (!subtitleText.empty()) {
+            std::string subtitleFitted = ellipsize(m_smallFont, subtitleText, card.width - 24.f, 0.70f);
+            ren.drawText(subtitleFitted,
+                         {card.x + 12.f, card.bottom() - 22.f},
+                         m_smallFont,
+                         m_theme->textSecondary.withAlpha(0.78f * rowOpacity),
+                         0.70f);
+        }
 
         // Hold grid focus until the detail close anim finishes, then snap once.
         // Mid-close updates let the fading sheet steal the ring back to Apply.
@@ -3816,7 +3817,7 @@ void ThemeShopScreen::drawCustomContent(nxui::Renderer& ren, const nxui::Rect&, 
         if (!entry)
             return;
         detailTitle = entry->name;
-        detailSubtitle = entry->author.empty() ? i18n.tr("themeshop.community.author_unknown", "Unknown") : entry->author;
+        detailSubtitle = entry->author;
         if (!entry->version.empty())
             detailStatusBadges.push_back(entry->version);
         detailShowIconsBadge = entry->hasIcons;
@@ -3847,10 +3848,12 @@ void ThemeShopScreen::drawCustomContent(nxui::Renderer& ren, const nxui::Rect&, 
         if (!entry)
             return;
         detailTitle = entry->name;
-        std::string author = entry->author.empty()
-            ? i18n.tr("themeshop.community.author_unknown", "Unknown")
-            : entry->author;
-        detailSubtitle = entry->source.empty() ? author : (author + " - " + entry->source);
+        if (!entry->author.empty() && !entry->source.empty())
+            detailSubtitle = entry->author + " - " + entry->source;
+        else if (!entry->author.empty())
+            detailSubtitle = entry->author;
+        else
+            detailSubtitle = entry->source;
         const std::string statusText = entry->active
             ? i18n.tr("themeshop.installed.status_active", "Active")
             : (entry->installed
@@ -4047,11 +4050,13 @@ void ThemeShopScreen::drawCustomContent(nxui::Renderer& ren, const nxui::Rect&, 
                      m_font,
                      m_theme->textPrimary.withAlpha(detailOpacity),
                      1.10f);
-        ren.drawText(ellipsize(m_smallFont, detailSubtitle, headerW * 0.55f, 0.84f),
-                     {headerX, dialog.y + 56.f},
-                     m_smallFont,
-                     m_theme->textSecondary.withAlpha(0.90f * detailOpacity),
-                     0.84f);
+        if (!detailSubtitle.empty()) {
+            ren.drawText(ellipsize(m_smallFont, detailSubtitle, headerW * 0.55f, 0.84f),
+                         {headerX, dialog.y + 56.f},
+                         m_smallFont,
+                         m_theme->textSecondary.withAlpha(0.90f * detailOpacity),
+                         0.84f);
+        }
         ren.drawText(ellipsize(m_smallFont, detailInfoA, headerW * 0.40f, 0.78f),
                      {headerX + headerW * 0.58f, dialog.y + 28.f},
                      m_smallFont,
@@ -4171,13 +4176,15 @@ void ThemeShopScreen::drawCustomContent(nxui::Renderer& ren, const nxui::Rect&, 
             std::max(80.f, preview.x - dialog.x - 56.f),
             std::max(80.f, preview.height)
         };
-        ren.drawText(ellipsize(m_smallFont, detailSubtitle, infoBounds.width, 0.86f),
-                     {infoBounds.x, infoBounds.y + 2.f},
-                     m_smallFont,
-                     m_theme->textSecondary.withAlpha(0.88f * detailOpacity),
-                     0.86f);
+        if (!detailSubtitle.empty()) {
+            ren.drawText(ellipsize(m_smallFont, detailSubtitle, infoBounds.width, 0.86f),
+                         {infoBounds.x, infoBounds.y + 2.f},
+                         m_smallFont,
+                         m_theme->textSecondary.withAlpha(0.88f * detailOpacity),
+                         0.86f);
+        }
 
-        float badgeY = infoBounds.y + 42.f;
+        float badgeY = infoBounds.y + (detailSubtitle.empty() ? 2.f : 42.f);
         float badgeX = infoBounds.x;
         constexpr float kBadgeH = 30.f;
         constexpr float kBadgeGap = 8.f;
