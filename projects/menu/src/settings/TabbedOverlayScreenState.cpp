@@ -342,9 +342,11 @@ nxui::Rect TabbedOverlayScreen::contentRect(const nxui::Rect& panel) const {
 
 nxui::Rect TabbedOverlayScreen::footerRect() const {
     // Legend sits under the content column only (not under the side tab rail).
+    // Span content-bottom → panel-bottom so chips can vertically center with
+    // padding (reserved footer band + bottom inner pad).
     nxui::Rect panel = panelRect(scale());
-    const float h = overlayFooterHeight();
-    const float y = panel.bottom() - kInnerPad - h;
+    const float y = panel.bottom() - kInnerPad - overlayFooterHeight();
+    const float h = std::max(0.f, panel.bottom() - y);
     if (useTopTabRail()) {
         return { panel.x + kInnerPad, y,
                  std::max(0.f, panel.width - 2.f * kInnerPad), h };

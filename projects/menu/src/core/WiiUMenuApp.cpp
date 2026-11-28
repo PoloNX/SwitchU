@@ -11920,13 +11920,12 @@ void WiiUMenuApp::renderActionHintBar(nxui::Renderer& ren) {
             rowW += slots[i].cap->width + (firstKept ? 0.f : kHintCapGap);
             firstKept = false;
         }
-        // Tabbed windows: legend lives in the panel footer under the hairline.
+        // Tabbed windows: legend centered in the content-column footer band.
         if (const TabbedOverlayScreen* win = activeTabbedWindow()) {
             const nxui::Rect footer = win->footerRect();
             const float inset = win->overlayInnerPad();
             float x = footer.right() - inset - rowW;
-            const float y = footer.y + (footer.height - kHintCapH) * 0.5f
-                + (1.f - reveal) * 4.f;
+            const float y = footer.y + (footer.height - kHintCapH) * 0.5f;
             for (size_t i = 0; i < slots.size(); ++i) {
                 if (!keep[i]) continue;
                 drawChip(*slots[i].cap, x, y);
