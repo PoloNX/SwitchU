@@ -644,9 +644,10 @@ void TabbedOverlayScreen::layoutTabChildren(const nxui::Rect& tr) {
 
     float tabY = tr.y + kTabRailInset - m_tabScrollY;
     const float tabW = std::max(0.f, tr.width - kTabRailInset * 2.f);
+    const bool peerSlots = railUsesPeerSlots();
     for (int i = 0; i < (int)tabChildren.size(); ++i) {
         tabChildren[i]->setRect({tr.x + kTabRailInset, tabY, tabW, tabH});
-        tabY += tabH + kTabCardGap + tabBranchExtraHeight(i);
+        tabY += tabH + kTabCardGap + (peerSlots ? 0.f : tabBranchExtraHeight(i));
     }
 }
 
@@ -979,6 +980,8 @@ void TabbedOverlayScreen::closeDropdown(bool animated) {
 
 
 float TabbedOverlayScreen::tabRailContentHeight() const {
+    if (railUsesPeerSlots())
+        return kTabRailInset * 2.f + kTabRowHeight * (float)topRailSlotCount();
     float height = kTabRailInset * 2.f + kTabRowHeight * (float)m_tabs.size();
     for (int i = 0; i < (int)m_tabs.size(); ++i)
         height += tabBranchExtraHeight(i);
@@ -1013,17 +1016,18 @@ void TabbedOverlayScreen::rebuildTabBar() {
     m_tabBar->setRect(tr);
 
     const bool topRail = useTopTabRail();
+    const bool peerSlots = railUsesPeerSlots();
     const bool iconOnly = useIconOnlyTopTabs();
-    const int slotCount = topRail ? topRailSlotCount() : (int)m_tabs.size();
+    const int slotCount = peerSlots ? topRailSlotCount() : (int)m_tabs.size();
     for (int i = 0; i < slotCount; ++i) {
-        const std::string title = topRail ? topRailSlotTitle(i)
+        const std::string title = peerSlots ? topRailSlotTitle(i)
             : (i < (int)m_tabs.size() ? m_tabs[(size_t)i].name : std::string{});
         auto tabBox = std::make_shared<SettingsTabWidget>(title);
         tabBox->setTag(title);
         tabBox->setTopRail(topRail);
         tabBox->setIconOnly(iconOnly);
         tabBox->setIconFont(m_iconFont);
-        tabBox->setGlyph(topRail ? topRailSlotGlyph(i)
+        tabBox->setGlyph(peerSlots ? topRailSlotGlyph(i)
             : (i < (int)m_tabs.size() ? m_tabs[(size_t)i].glyph : TabGlyph::None));
         m_tabBar->addChild(tabBox);
     }
@@ -1232,6 +1236,27 @@ void TabbedOverlayScreen::drawTabs(nxui::Renderer& ren, const nxui::Rect& panel,
                       m_uiTime,
                       m_tabAccentW.value());
         }
+    } else if (railUsesPeerSlots()) {
+        const int focusSlot = topRailFocusIndex();
+        layoutTabChildren(tr);
+        for (int i = 0; i < (int)tabChildren.size() && i < topRailSlotCount(); ++i) {
+            auto* tab = static_cast<SettingsTabWidget*>(tabChildren[i].get());
+            nxui::Rect r = tab->rect();
+            r.y += rowYOffset;
+            tab->setRect(r);
+            tab->setTopRail(false);
+            tab->setIconOnly(false);
+            tab->setIconFont(m_iconFont);
+            tab->setGlyph(topRailSlotGlyph(i));
+            tab->setOpacity(rowOpacity);
+            tab->sync(topRailSlotTitle(i),
+                      m_font,
+                      m_theme,
+                      i == focusSlot,
+                      m_focusArea == FocusArea::Tabs && i == focusSlot,
+                      m_uiTime,
+                      m_tabAccentW.value());
+        }
     } else {
         float tabY = tr.y + kTabRailInset - m_tabScrollY;
         float tabW = std::max(0.f, tr.width - kTabRailInset * 2.f);
@@ -1257,7 +1282,6 @@ void TabbedOverlayScreen::drawTabs(nxui::Renderer& ren, const nxui::Rect& panel,
             tabY += tabH + kTabCardGap;
             const float extra = tabBranchExtraHeight(i);
             if (extra > 0.5f) {
-                // Peer row: same width/alignment as parent tabs (Theme Shop / Icon Shop).
                 const float branchH = std::max(0.f, std::min(tabH, extra - kTabCardGap));
                 branchDraws.push_back({
                     i,
@@ -1274,7 +1298,8 @@ void TabbedOverlayScreen::drawTabs(nxui::Renderer& ren, const nxui::Rect& panel,
     }
 
     if (m_focusArea == FocusArea::Tabs) {
-        const int focusSlot = topRail ? topRailFocusIndex() : m_tabIndex;
+        const int focusSlot = (topRail || railUsesPeerSlots())
+            ? topRailFocusIndex() : m_tabIndex;
         if (focusSlot >= 0 && focusSlot < (int)tabChildren.size()) {
             nxui::Rect focusRect = tabChildren[focusSlot]->rect().expanded(1.f);
             (void)tabFocusCursorRect(focusRect);
@@ -1291,7 +1316,7 @@ void TabbedOverlayScreen::drawTabs(nxui::Renderer& ren, const nxui::Rect& panel,
     if (m_theme && tabChildren.size() > 1) {
         const nxui::Color div = m_theme->panelBorder.withAlpha(
             (m_theme->mode == nxui::ThemeMode::Dark ? 0.16f : 0.12f) * rowOpacity);
-        const int slotCount = topRail
+        const int slotCount = (topRail || railUsesPeerSlots())
             ? std::min((int)tabChildren.size(), topRailSlotCount())
             : std::min((int)tabChildren.size(), (int)m_tabs.size());
         if (topRail) {
@@ -1306,8 +1331,20 @@ void TabbedOverlayScreen::drawTabs(nxui::Renderer& ren, const nxui::Rect& panel,
                 if (h > 4.f)
                     ren.drawRect({x - 0.5f, y0, 1.f, h}, div);
             }
+        } else if (railUsesPeerSlots()) {
+            for (int i = 0; i + 1 < slotCount; ++i) {
+                const nxui::Rect a = tabChildren[i]->rect();
+                const nxui::Rect b = tabChildren[i + 1]->rect();
+                if (a.width <= 1.f || b.width <= 1.f)
+                    continue;
+                const float y = (a.bottom() + b.y) * 0.5f;
+                const float x0 = a.x + 14.f;
+                const float w = std::max(0.f, a.width - 28.f);
+                if (w > 8.f)
+                    ren.drawRect({x0, y - 0.5f, w, 1.f}, div);
+            }
         } else {
-            // Visual peer rows: parent tabs + any shop branch under Themes/Icons.
+            // Visual peer rows: parent tabs + any legacy nested branch.
             std::vector<nxui::Rect> rows;
             rows.reserve((size_t)slotCount + branchDraws.size());
             for (int i = 0; i < slotCount; ++i) {

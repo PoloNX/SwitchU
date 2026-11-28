@@ -934,6 +934,19 @@ void TabbedOverlayScreen::handleTouch(nxui::Input& input) {
                         idx = std::clamp(idx, 0, slotCount - 1);
                     }
                 }
+            } else if (railUsesPeerSlots() && m_tabBar) {
+                const int slotCount = topRailSlotCount();
+                const auto& tabChildren = m_tabBar->children();
+                for (int i = 0; i < (int)tabChildren.size() && i < slotCount; ++i) {
+                    if (tabChildren[i]->rect().contains(tx, ty)) {
+                        idx = i;
+                        break;
+                    }
+                }
+                if (idx < 0 && slotCount > 0) {
+                    idx = (int)((ty - tr.y + m_tabScrollY - 14.f) / kTabRowHeight);
+                    idx = std::clamp(idx, 0, slotCount - 1);
+                }
             } else {
                 float cursorY = tr.y + 14.f - m_tabScrollY;
                 float tabH = kTabRowHeight - 10.f;
@@ -959,7 +972,7 @@ void TabbedOverlayScreen::handleTouch(nxui::Input& input) {
                 }
             }
             m_touchHitIndex = idx;
-            if (useTopTabRail()) {
+            if (useTopTabRail() || railUsesPeerSlots()) {
                 m_touchOnSelected = (idx == topRailFocusIndex()
                     && m_focusArea == FocusArea::Tabs);
             } else {
@@ -1117,7 +1130,7 @@ void TabbedOverlayScreen::handleTouch(nxui::Input& input) {
         if (!dragged) {
             switch (m_touchTarget) {
             case TouchTarget::Tab:
-                if (useTopTabRail() && m_touchHitIndex >= 0
+                if ((useTopTabRail() || railUsesPeerSlots()) && m_touchHitIndex >= 0
                     && m_touchHitIndex < topRailSlotCount()) {
                     if (m_touchOnSelected) {
                         if (usesCustomContentLayout() || focusableCount() > 0) {

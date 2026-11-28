@@ -271,6 +271,7 @@ protected:
     bool handleCustomNavLeft() override;
     bool handleCustomNavRight() override;
     bool handleCustomTouch(nxui::Input& input, const nxui::Rect& panel, const nxui::Rect& tabs, const nxui::Rect& content) override;
+    bool railUsesPeerSlots() const override { return true; }
     float tabBranchExtraHeight(int tabIndex) const override;
     float topTabRailBranchStripHeight() const override;
     void drawTabBranch(nxui::Renderer& ren, int tabIndex, const nxui::Rect& branchRect, float opacity) override;

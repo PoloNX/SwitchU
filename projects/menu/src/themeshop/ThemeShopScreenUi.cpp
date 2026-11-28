@@ -42,7 +42,6 @@ constexpr float kCompactRefreshWidth = 46.f;
 constexpr float kClearButtonWidth = 46.f;
 constexpr float kHeaderButtonGap = 10.f;
 // Match parent tab pitch (kTabRowHeight); shop rows share the divider-rail language.
-constexpr float kShopBranchRow = 58.f;
 constexpr float kPageButtonWidth = 124.f;
 constexpr float kPageCounterWidth = 96.f;
 constexpr float kActionButtonRadius = 16.f;
@@ -1220,13 +1219,9 @@ void ThemeShopScreen::setActiveShelfMode(ShelfMode mode) {
 }
 
 float ThemeShopScreen::tabBranchExtraHeight(int tabIndex) const {
-    // Portrait icon rail lists shops as peer slots — no inset branch row.
-    if (useTopTabRail())
-        return 0.f;
-    // Landscape: Theme Shop + Icon Shop stay visible under Themes/Icons.
-    if (tabIndex != 0 && tabIndex != 1)
-        return 0.f;
-    return kShopBranchRow;
+    // Theme Shop / Icon Shop are peer rail slots (same chrome as Themes / Icons).
+    (void)tabIndex;
+    return 0.f;
 }
 
 float ThemeShopScreen::topTabRailBranchStripHeight() const {
@@ -1387,31 +1382,19 @@ bool ThemeShopScreen::stepRailFocus(int delta) {
 }
 
 bool ThemeShopScreen::tabBranchConsumesFocus() const {
-    // Portrait: shops are peer icon slots — parent tab keeps normal selection chrome.
-    if (useTopTabRail())
-        return false;
-    return showsShelfBranch() && m_shopBranchFocused && m_focusArea == FocusArea::Tabs;
+    return false;
 }
 
 bool ThemeShopScreen::tabBranchHitTest(float x, float y, int& outTabIndex) const {
-    if (useTopTabRail())
-        return false;
-    if (m_themeShopBranchRect.width > 1.f && m_themeShopBranchRect.contains(x, y)) {
-        outTabIndex = 0;
-        return true;
-    }
-    if (m_iconShopBranchRect.width > 1.f && m_iconShopBranchRect.contains(x, y)) {
-        outTabIndex = 1;
-        return true;
-    }
+    (void)x;
+    (void)y;
+    (void)outTabIndex;
     return false;
 }
 
 bool ThemeShopScreen::tabFocusCursorRect(nxui::Rect& outRect) const {
-    if (useTopTabRail() || !tabBranchConsumesFocus() || m_shopBranchRect.width <= 1.f)
-        return false;
-    outRect = m_shopBranchRect.expanded(1.f);
-    return true;
+    (void)outRect;
+    return false;
 }
 
 void ThemeShopScreen::onTabRailParentActivated(int tabIndex) {
@@ -1432,67 +1415,11 @@ void ThemeShopScreen::drawTabBranch(nxui::Renderer& ren,
                                     int tabIndex,
                                     const nxui::Rect& branchRect,
                                     float opacity) {
-    if (!m_theme || !m_font || (tabIndex != 0 && tabIndex != 1))
-        return;
-    if (branchRect.width <= 1.f || branchRect.height <= 1.f)
-        return;
-
-    auto& i18n = nxui::I18n::instance();
-    nxui::Rect r = branchRect;
-    if (tabIndex == 0)
-        m_themeShopBranchRect = r;
-    else if (tabIndex == 1)
-        m_iconShopBranchRect = r;
-    // Focus cursor uses the active parent's shop child rect.
-    if (tabIndex == m_tabIndex)
-        m_shopBranchRect = r;
-
-    const bool shopActive = (tabIndex == m_tabIndex)
-        && activeShelfMode() == ShelfMode::Shop;
-    const float alpha = opacity;
-    const bool dark = m_theme->mode == nxui::ThemeMode::Dark;
-
-    // Peer tab chrome — same wash / accent / icon+label as SettingsTabWidget.
-    if (shopActive) {
-        ren.drawRoundedRect(
-            r,
-            m_theme->panelBase.withAlpha((dark ? 0.50f : 0.56f) * alpha),
-            14.f);
-        const float accentH = std::max(16.f, r.height * 0.46f);
-        const float accentY = r.y + (r.height - accentH) * 0.5f;
-        ren.drawRoundedRect(
-            {r.x + 8.f, accentY, 3.f, accentH},
-            m_theme->cursorNormal.withAlpha(0.92f * alpha),
-            2.f);
-        ren.drawRoundedRect(
-            {r.x + 16.f, r.bottom() - 5.f, std::max(24.f, r.width - 32.f), 2.f},
-            m_theme->cursorNormal.withAlpha(0.18f * alpha),
-            1.f);
-    }
-
-    const auto shopGlyph = (tabIndex == 1)
-        ? TabGlyph::IconShop
-        : TabGlyph::ThemeShop;
-    const nxui::Color iconCol = (shopActive ? m_theme->textPrimary : m_theme->textSecondary)
-        .withAlpha(alpha);
-    const float iconScale = std::clamp(r.height / 42.f, 0.80f, 1.12f);
-    drawTabGlyph(ren, shopGlyph, {r.x + 30.f, r.y + r.height * 0.48f}, iconCol, iconScale,
-                 m_iconFont);
-
-    const std::string label = (tabIndex == 1)
-        ? i18n.tr("themeshop.icons.shop_item", "Icon Shop")
-        : i18n.tr("themeshop.themes.shop_item", "Theme Shop");
-    constexpr float kPadLeft = 58.f;
-    constexpr float kPadRight = 16.f;
-    float scale = shopActive ? 0.91f : 0.87f;
-    nxui::Vec2 size = measureTextCached(m_font, label);
-    if (size.x > 0.f && r.width > kPadLeft + kPadRight + 4.f)
-        scale = std::max(0.55f, std::min(scale, (r.width - kPadLeft - kPadRight) / size.x));
-    ren.drawText(label,
-                 {r.x + kPadLeft, r.y + (r.height - size.y * scale) * 0.5f},
-                 m_font,
-                 (shopActive ? m_theme->textPrimary : m_theme->textSecondary).withAlpha(alpha),
-                 scale);
+    // Shops are peer SettingsTabWidget slots — no nested branch chrome.
+    (void)ren;
+    (void)tabIndex;
+    (void)branchRect;
+    (void)opacity;
 }
 
 int ThemeShopScreen::currentEntryCount() const {

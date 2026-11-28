@@ -300,6 +300,9 @@ protected:
         (void)parentTabIndex;
         return false;
     }
+    // When true, the tab rail builds peer slots via topRailSlot* (Theme Shop /
+    // Icon Shop sit beside Themes / Icons with identical chrome — no child rows).
+    virtual bool railUsesPeerSlots() const { return useTopTabRail(); }
     // Portrait icon rails may expose more slots than m_tabs (Theme Shop + Icon Shop).
     virtual int topRailSlotCount() const {
         return std::max(1, (int)m_tabs.size());
