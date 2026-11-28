@@ -31,12 +31,6 @@ public:
     void onHomeOrientationButtonChange(BoolCb cb) {
         m_homeOrientationButtonCb = std::move(cb);
     }
-    void onShowPageArrowsChange(BoolCb cb) {
-        m_showPageArrowsCb = std::move(cb);
-    }
-    void setShowPageArrowsState(bool enabled) {
-        m_showPageArrows = enabled;
-    }
     void onHomeOrientationCycleChange(std::function<void(std::uint8_t)> cb) {
         m_homeOrientationCycleCb = std::move(cb);
     }
@@ -205,7 +199,6 @@ private:
     IntCb m_uiPerformanceModeCb;
     std::function<void(HomeOrientation)> m_homeOrientationCb;
     BoolCb m_homeOrientationButtonCb;
-    BoolCb m_showPageArrowsCb;
     std::function<void(std::uint8_t)> m_homeOrientationCycleCb;
     BoolCb m_separatePortraitLayoutCb;
     IntCb m_gridColumnsCb;
@@ -245,7 +238,6 @@ private:
     int m_uiPerformanceMode = 0;
     HomeOrientation m_homeOrientation = HomeOrientation::Landscape0;
     bool m_homeOrientationButton = false;
-    bool m_showPageArrows = true;
     std::uint8_t m_homeOrientationCycle = kHomeOrientationCycleAll;
     bool m_separatePortraitLayout = false;
     int m_gridColumns = 5;

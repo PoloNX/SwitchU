@@ -307,7 +307,6 @@ void WiiUMenuApp::createSettings() {
     m_settings->setInstantCursorMotion(m_config.cursorMotionMode == 1);
     m_settings->setWireframeState(m_showWireframe);
     m_settings->setUiPerformanceModeState(m_config.uiPerformanceMode);
-    m_settings->setShowPageArrowsState(m_config.showPageArrows);
     m_settings->setHomeOrientationState(m_config.homeOrientation,
                                         m_config.homeOrientationButton,
                                         m_config.homeOrientationCycle,
@@ -387,12 +386,6 @@ void WiiUMenuApp::createSettings() {
                                                 m_config.homeOrientationCycle,
                                                 m_config.separatePortraitLayout);
         }
-    });
-    m_settings->onShowPageArrowsChange([this](bool enabled) {
-        if (m_config.showPageArrows == enabled)
-            return;
-        m_config.showPageArrows = enabled;
-        m_config.save();
     });
     m_settings->onHomeOrientationCycleChange([this](std::uint8_t mask) {
         m_config.homeOrientationCycle = mask;
@@ -2453,6 +2446,7 @@ void WiiUMenuApp::createThemeShop() {
     m_themeShop->setInputSource(&app().input());
     refreshAutoThemeSummary();
     m_themeShop->setCursorMotionModeState(m_config.cursorMotionMode);
+    m_themeShop->setShowPageArrowsState(m_config.showPageArrows);
     m_themeShop->setPageTransitionModeState(m_config.pageTransitionMode);
     m_themeShop->setAccessibilityVoiceEnabled(m_config.accessibilityEnabled);
     m_themeShop->setAccessibilitySpeechPreferences(m_config.accessibilitySpeakHints,
@@ -2568,6 +2562,12 @@ void WiiUMenuApp::createThemeShop() {
         m_config.save();
     });
     m_themeShop->onAutoThemeOpen([this]() { openAutoThemeSettings(); });
+    m_themeShop->onShowPageArrowsChange([this](bool enabled) {
+        if (m_config.showPageArrows == enabled)
+            return;
+        m_config.showPageArrows = enabled;
+        m_config.save();
+    });
     m_themeShop->onCursorMotionModeChange([this](int mode) {
         m_config.cursorMotionMode = std::clamp(mode, 0, 1);
         const bool instant = m_config.cursorMotionMode == 1;
@@ -3766,6 +3766,7 @@ void WiiUMenuApp::refreshThemeShopState(bool rebuildTab, bool forceEntries) {
     m_themeShop->setThemeMusicPlayOnApplyState(m_config.themeMusicPlayOnApply);
     m_themeShop->setMusicResumePositionState(m_config.musicResumePosition);
     m_themeShop->setCursorMotionModeState(m_config.cursorMotionMode);
+    m_themeShop->setShowPageArrowsState(m_config.showPageArrows);
     m_themeShop->setPageTransitionModeState(m_config.pageTransitionMode);
     m_themeShop->setThemeMatchAccent(m_activeColors.accentH,
                                      m_activeColors.accentS,

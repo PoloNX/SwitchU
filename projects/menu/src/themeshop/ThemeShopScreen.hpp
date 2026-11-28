@@ -118,6 +118,7 @@ public:
     void setInputSource(const nxui::Input* input) { m_input = input; }
     void onAutoThemeOpen(VoidCb cb) { m_autoThemeOpenCb = std::move(cb); }
     void onCursorMotionModeChange(IntCb cb) { m_cursorMotionModeCb = std::move(cb); }
+    void onShowPageArrowsChange(BoolCb cb) { m_showPageArrowsCb = std::move(cb); }
     void onPageTransitionModeChange(IntCb cb) { m_pageTransitionModeCb = std::move(cb); }
     void onNextTrack(VoidCb cb)          { m_nextTrackCb = std::move(cb); }
     void onThemeShopApply(StringCb cb)   { m_themeShopApplyCb = std::move(cb); }
@@ -213,6 +214,9 @@ public:
     }
     void setCursorMotionModeState(int mode) {
         m_cursorMotionMode = std::clamp(mode, 0, 1);
+    }
+    void setShowPageArrowsState(bool enabled) {
+        m_showPageArrows = enabled;
     }
     void setPageTransitionModeState(int mode) {
         m_pageTransitionMode = std::clamp(mode, 0, 1);
@@ -511,6 +515,7 @@ private:
     IconPackTintCb m_iconPackTintCb;
     VoidCb m_autoThemeOpenCb;
     IntCb m_cursorMotionModeCb;
+    BoolCb m_showPageArrowsCb;
     IntCb m_pageTransitionModeCb;
     VoidCb m_nextTrackCb;
     StringCb m_themeShopApplyCb;
@@ -568,6 +573,7 @@ private:
     const nxui::Input* m_input = nullptr;
     std::string m_autoThemeSummary;
     int m_cursorMotionMode = 0;
+    bool m_showPageArrows = true;
     int m_pageTransitionMode = 0;
     std::string m_searchQuery;
     CatalogSortMode m_catalogSortMode = CatalogSortMode::Newest;

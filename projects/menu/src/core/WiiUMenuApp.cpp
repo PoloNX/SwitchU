@@ -10685,9 +10685,17 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
             a.press = std::max(0.f, a.press - dt / kPageArrowKick);
         };
         m_addPageMode = addPageAvailable();
-        step(m_arrowAnimLeft, paging && page > 0 && m_config.showPageArrows);
-        step(m_arrowAnimRight,
-             (paging && page < total - 1 && m_config.showPageArrows) || m_addPageMode);
+        // Chevrons honor showPageArrows; add-page (+) still uses the right slot.
+        // Snap show to 0 when hidden so a page-kick press cannot flash residue.
+        const bool showLeft = paging && page > 0 && m_config.showPageArrows;
+        const bool showRightChevron =
+            paging && page < total - 1 && m_config.showPageArrows;
+        step(m_arrowAnimLeft, showLeft);
+        if (!showLeft)
+            m_arrowAnimLeft.show = 0.f;
+        step(m_arrowAnimRight, showRightChevron || m_addPageMode);
+        if (!showRightChevron && !m_addPageMode)
+            m_arrowAnimRight.show = 0.f;
 
         {
             const float d = dt / kPageArrowFade;
@@ -12204,6 +12212,11 @@ nxui::Rect WiiUMenuApp::pageArrowRect(bool left) {
 }
 
 void WiiUMenuApp::kickPageArrow(int dir) {
+    // No chevron kick while hidden. Allow the add-page (+) press on the right.
+    if (!m_config.showPageArrows) {
+        if (!(dir > 0 && m_addPageMode))
+            return;
+    }
     (dir < 0 ? m_arrowAnimLeft : m_arrowAnimRight).press = 1.f;
 }
 
@@ -12759,6 +12772,9 @@ void WiiUMenuApp::renderPageArrows(nxui::Renderer& ren) {
     auto drawArrow = [&](bool left, const nxui::Texture& tex,
                          const PageArrowAnim& anim, const std::string& glyph,
                          bool plus) {
+        // Hard gate: never paint chevrons when the option is off (add-page + ok).
+        if (!plus && !m_config.showPageArrows)
+            return;
         if (anim.show <= 0.002f || (!plus && !tex.valid()))
             return;
 
