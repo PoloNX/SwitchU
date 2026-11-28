@@ -1018,16 +1018,9 @@ protected:
         m_btn->setVisualState(alpha, primaryFocused ? 1.f : 0.f, 1.f);
         m_btn->setRect(primaryRect);
         m_btnLabel->setOpacity(alpha);
-        if (rowTheme) {
-            if (destructive) {
-                const bool light = rowTheme->mode == nxui::ThemeMode::Light;
-                m_btnLabel->setTextColor(light
-                    ? nxui::Color(0.80f, 0.16f, 0.16f, 1.f)
-                    : nxui::Color(0.96f, 0.36f, 0.36f, 1.f));
-            } else {
-                m_btnLabel->setTextColor(rowTheme->textPrimary);
-            }
-        }
+        // Destructive uses red chrome; keep white/primary label like normal buttons.
+        if (rowTheme)
+            m_btnLabel->setTextColor(rowTheme->textPrimary);
         m_btnLabel->setRect({primaryRect.x + 10.f, primaryRect.y + 4.f,
                              std::max(0.f, primaryRect.width - 20.f),
                              std::max(0.f, primaryRect.height - 8.f)});
