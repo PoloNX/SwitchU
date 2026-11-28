@@ -346,68 +346,21 @@ void IconStreamer::startBurst(float seconds) {
         std::chrono::milliseconds(static_cast<int>(seconds * 1000.f));
 }
 
-void IconStreamer::setPerformanceMode(int mode) {
-    // 0=Off, 1=High, 2=Balanced
-    m_performanceMode = std::clamp(mode, 0, 2);
-}
-
-void IconStreamer::setFramePace(bool soft, bool stressed) {
-    m_frameSoft = soft || stressed;
-    m_frameStressed = stressed;
-}
-
 int IconStreamer::uploadsPerFrame() const {
     // Soft-land never exceeds its calm caps even if a burst window is open.
-    int cap = kUploadsPerFrame;
     if (inSoftLanding())
-        cap = kSoftLandingUploadsPerFrame;
-    else if (inBurst())
-        cap = kBurstUploadsPerFrame;
-
-    // Adaptive pacing (High/Balanced): ease far work, but keep the single-row
-    // shelf fed. Off leaves soft/stressed false so this path is a no-op.
-    if (m_carouselWarmFloor) {
-        if (m_frameStressed)
-            cap = std::min(cap, 2);
-        else if (m_frameSoft)
-            cap = std::min(cap, 3);
-    } else if (m_frameStressed) {
-        cap = std::min(cap, 1);
-    } else if (m_frameSoft) {
-        cap = std::min(cap, inSoftLanding() ? kSoftLandingUploadsPerFrame : 1);
-    }
-
-    // Balanced: tighter steady ceiling for grid / non-shelf only.
-    if (m_performanceMode >= 2 && !inSoftLanding() && !m_carouselWarmFloor)
-        cap = std::min(cap, 2);
-
-    return std::max(0, cap);
+        return kSoftLandingUploadsPerFrame;
+    if (inBurst())
+        return kBurstUploadsPerFrame;
+    return kUploadsPerFrame;
 }
 
 int IconStreamer::maxPendingDecodes() const {
-    int cap = kMaxPendingDecodes;
     if (inSoftLanding())
-        cap = kSoftLandingMaxPendingDecodes;
-    else if (inBurst())
-        cap = kBurstMaxPendingDecodes;
-
-    if (m_carouselWarmFloor) {
-        if (m_frameStressed)
-            cap = std::min(cap, 4);
-        else if (m_frameSoft)
-            cap = std::min(cap, 5);
-    } else if (m_frameStressed) {
-        cap = std::min(cap, 2);
-    } else if (m_frameSoft) {
-        cap = std::min(cap, inSoftLanding() ? kSoftLandingMaxPendingDecodes : 2);
-    }
-
-    if (m_performanceMode >= 2 && !inSoftLanding() && !m_carouselWarmFloor)
-        cap = std::min(cap, 4);
-    else if (m_performanceMode >= 2 && !inSoftLanding() && m_carouselWarmFloor)
-        cap = std::max(cap, 4);
-
-    return std::max(0, cap);
+        return kSoftLandingMaxPendingDecodes;
+    if (inBurst())
+        return kBurstMaxPendingDecodes;
+    return kMaxPendingDecodes;
 }
 
 void IconStreamer::setPageCacheRadiusCap(int radius) {
@@ -940,9 +893,7 @@ void IconStreamer::pumpShadowPrefetch(nxui::GpuDevice& gpu, nxui::Renderer& ren)
 
     // Layout morph waits on shadowPrefetchReady() — never starve these uploads
     // for frame-pace / neighbor-upload amortization (that caused Change View lag).
-    int shadowBudget = kShadowUploadsPerPump;
-    if (m_performanceMode >= 2)
-        shadowBudget = std::min(shadowBudget, 1);
+    const int shadowBudget = kShadowUploadsPerPump;
 
     int uploads = 0;
     for (auto& entry : m_shadowPrefetch) {

@@ -168,29 +168,6 @@ SettingsScreen::Tab settings::tabs::DisplayTab::build(SettingsScreen& screen) {
 
     {
         SettingItem it;
-        it.label = i18n.tr("settings.display.performance", "Performance Boost");
-        it.description = i18n.tr("settings.display.performance_desc",
-            "Off matches original art pacing. High adds adaptive frame pacing with full neighbor warming. Balanced also trims background art for steadier scrolling.");
-        it.type = ItemType::Selector;
-        it.options = {
-            i18n.tr("settings.display.performance_off", "Off"),
-            i18n.tr("settings.display.performance_high", "High"),
-            i18n.tr("settings.display.performance_balanced", "Balanced"),
-        };
-        it.intVal = std::clamp(screen.m_uiPerformanceMode, 0, 2);
-        it.onChange = [&screen](SettingItem& self) {
-            const int mode = std::clamp(self.intVal, 0, 2);
-            if (mode == screen.m_uiPerformanceMode)
-                return;
-            screen.m_uiPerformanceMode = mode;
-            if (screen.m_uiPerformanceModeCb)
-                screen.m_uiPerformanceModeCb(mode);
-        };
-        t.items.push_back(std::move(it));
-    }
-
-    {
-        SettingItem it;
         it.label = i18n.tr("settings.display.orientation", "HOME Orientation");
         it.description = i18n.tr("settings.display.orientation_desc",
             "Rotate the HOME menu. Useful for TATE or Flip-Grip setups.");
@@ -240,24 +217,6 @@ SettingsScreen::Tab settings::tabs::DisplayTab::build(SettingsScreen& screen) {
         t.items.push_back(std::move(it));
     }
 
-    {
-        SettingItem it;
-        it.label = i18n.tr("settings.display.separate_portrait_layout",
-                           "Separate Portrait Layout");
-        it.description = i18n.tr(
-            "settings.display.separate_portrait_layout_desc",
-            "Organize HOME tiles independently in portrait.");
-        it.type = ItemType::Toggle;
-        it.boolVal = screen.m_separatePortraitLayout;
-        it.anim01 = it.boolVal ? 1.f : 0.f;
-        it.onChange = [&screen](SettingItem& self) {
-            screen.m_separatePortraitLayout = self.boolVal;
-            if (screen.m_separatePortraitLayoutCb)
-                screen.m_separatePortraitLayoutCb(self.boolVal);
-        };
-        t.items.push_back(std::move(it));
-    }
-
     auto addCycleToggle = [&](HomeOrientation orient, const char* key,
                               const char* fallback) {
         SettingItem it;
@@ -290,6 +249,7 @@ SettingsScreen::Tab settings::tabs::DisplayTab::build(SettingsScreen& screen) {
         t.items.push_back(std::move(it));
     };
 
+    // Cycle children sit directly under HOME Orientation Button.
     addCycleToggle(HomeOrientation::Landscape0,
                    "settings.display.cycle_landscape", "Landscape");
     addCycleToggle(HomeOrientation::Rot90,
@@ -299,22 +259,41 @@ SettingsScreen::Tab settings::tabs::DisplayTab::build(SettingsScreen& screen) {
     addCycleToggle(HomeOrientation::Rot270,
                    "settings.display.cycle_rot270", "Portrait Flipped (270°)");
 
+    {
+        SettingItem it;
+        it.label = i18n.tr("settings.display.separate_portrait_layout",
+                           "Separate Portrait Layout");
+        it.description = i18n.tr(
+            "settings.display.separate_portrait_layout_desc",
+            "Organize HOME tiles independently in portrait.");
+        it.type = ItemType::Toggle;
+        it.boolVal = screen.m_separatePortraitLayout;
+        it.anim01 = it.boolVal ? 1.f : 0.f;
+        it.onChange = [&screen](SettingItem& self) {
+            screen.m_separatePortraitLayout = self.boolVal;
+            if (screen.m_separatePortraitLayoutCb)
+                screen.m_separatePortraitLayoutCb(self.boolVal);
+        };
+        t.items.push_back(std::move(it));
+    }
+
     // Live-enable indented cycle rows when the parent toggle changes — no tab
     // rebuild, so scroll/focus stay put (including early exit from Settings).
     t.onUpdate = [](SettingsScreen::Tab& current, TabbedOverlayScreen& base) {
         auto& owner = static_cast<SettingsScreen&>(base);
-        // … orientation selector, orientation button, then 4 cycle toggles.
+        // … orientation button, 4 cycle toggles, then Separate Portrait Layout.
         if (current.items.size() < 6)
             return;
-        for (std::size_t i = current.items.size() - 4; i < current.items.size(); ++i) {
-            current.items[i].enabled = owner.m_homeOrientationButton;
-            current.items[i].indentLevel = 1;
-            const auto orient = static_cast<HomeOrientation>(
-                static_cast<int>(i - (current.items.size() - 4)));
+        const std::size_t cycleStart = current.items.size() - 5;
+        for (std::size_t i = 0; i < 4; ++i) {
+            auto& row = current.items[cycleStart + i];
+            row.enabled = owner.m_homeOrientationButton;
+            row.indentLevel = 1;
+            const auto orient = static_cast<HomeOrientation>(static_cast<int>(i));
             const bool on = homeOrientationCycleIncludes(
                 owner.m_homeOrientationCycle, orient);
-            current.items[i].boolVal = on;
-            current.items[i].anim01 = on ? 1.f : 0.f;
+            row.boolVal = on;
+            row.anim01 = on ? 1.f : 0.f;
         }
         (void)base;
     };

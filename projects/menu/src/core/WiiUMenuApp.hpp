@@ -494,11 +494,6 @@ private:
     void applyFrameTapLiteBackground(bool lite);
     // Persist + sync QS/Theme Shop; enter/leave lite when FT viewer is not holding it.
     void applyBatterySaver(bool enabled);
-    // Sync IconStreamer + theme density for Settings → Display → Performance.
-    void applyUiPerformanceMode(int mode, bool saveConfig);
-    // Balanced: trim WaraWara shapeCount; Off/High keep author count.
-    static int uiPerformanceShapeCount(int authorCount, int mode);
-    void applyUiPerformanceBackgroundDensity();
     void applyConsoleBatteryStatus(int percent, bool charging);
     void tickControllerBatteries(float dt);
     void tickDisplayMode();

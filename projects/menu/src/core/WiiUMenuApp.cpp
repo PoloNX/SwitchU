@@ -1102,7 +1102,6 @@ bool WiiUMenuApp::onCreate() {
         return preferPosterIconData(titleId);
     });
     m_config.load();
-    m_iconStreamer.setPerformanceMode(m_config.uiPerformanceMode);
     m_appLayoutMode = m_config.appLayoutMode;
     m_iconStreamer.setCarouselWarmFloor(m_appLayoutMode == AppLayoutMode::DynamicLine);
     loadMenuLayout();
@@ -9947,47 +9946,6 @@ void WiiUMenuApp::tickControllerBatteries(float dt) {
 #endif
 }
 
-int WiiUMenuApp::uiPerformanceShapeCount(int authorCount, int mode) {
-    const int count = std::max(1, authorCount);
-    // Balanced: lighter particle density; Off/High keep author count.
-    if (mode >= 2 && count > 4)
-        return std::max(4, (count * 2) / 3);
-    return count;
-}
-
-void WiiUMenuApp::applyUiPerformanceBackgroundDensity() {
-    if (!m_background)
-        return;
-    WaraWaraBackground::Config cfg = m_background->config();
-    const int desired = uiPerformanceShapeCount(
-        m_effectivePreset.background.shapeCount, m_config.uiPerformanceMode);
-    if (cfg.shapeCount == desired)
-        return;
-    cfg.shapeCount = desired;
-    m_background->setConfig(cfg);
-    // Theme config regenerates shapes — re-assert lite suppress if FT/Battery
-    // Saver currently holds the light path.
-    if (m_frameTapLightActive)
-        applyFrameTapLiteBackground(true);
-}
-
-void WiiUMenuApp::applyUiPerformanceMode(int mode, bool saveConfig) {
-    const int clamped = std::clamp(mode, 0, 2);
-    const bool changed = m_config.uiPerformanceMode != clamped;
-    m_config.uiPerformanceMode = clamped;
-    m_config.uiPerformanceModeSchema = 1;
-    m_iconStreamer.setPerformanceMode(clamped);
-    if (changed) {
-        static const char* kNames[] = {"off", "high", "balanced"};
-        DebugLog::log("[perf] uiPerformanceMode=%s", kNames[clamped]);
-        applyUiPerformanceBackgroundDensity();
-    }
-    if (saveConfig && changed)
-        m_config.save();
-    if (m_settings)
-        m_settings->setUiPerformanceModeState(clamped);
-}
-
 void WiiUMenuApp::applyBatterySaver(bool enabled) {
     if (m_config.batterySaver != enabled) {
         m_config.batterySaver = enabled;
@@ -10208,25 +10166,17 @@ void WiiUMenuApp::tickFrameTapLightPath(float dt) {
 }
 
 void WiiUMenuApp::onUpdateAwake(float dt) {
-    // Frame-budget meter → IconStreamer art pacing (chrome quality unchanged).
-    // Normalize by swap interval so idle 30 Hz presents (~33 ms) do not poison
-    // the hitch ring (audit #1). Off (0): leave pacing alone for pre-boost feel.
+    // Frame-budget meter for the perf log and debug overlay. Normalize by swap
+    // interval so idle 30 / 20 Hz presents do not count as hitches.
     const uint32_t swapInterval = std::max(1u, app().gpu().swapInterval());
     m_frameHealth.sample(dt / static_cast<float>(swapInterval));
-    if (m_config.uiPerformanceMode <= 0)
-        m_iconStreamer.setFramePace(false, false);
-    else
-        m_iconStreamer.setFramePace(m_frameHealth.soft(), m_frameHealth.stressed());
     if (m_frameHealth.consumeLogPulse()
         && (m_frameHealth.hitchInWindow() > 0 || m_frameHealth.soft())) {
-        static const char* kNames[] = {"off", "high", "balanced"};
-        const int mode = std::clamp(m_config.uiPerformanceMode, 0, 2);
         DebugLog::log(
-            "[perf] avg=%.1fms last=%.1fms hitches=%d/%d soft=%d stressed=%d mode=%s uploads=%d",
+            "[perf] avg=%.1fms last=%.1fms hitches=%d/%d soft=%d stressed=%d uploads=%d",
             m_frameHealth.averageMs(), m_frameHealth.lastMs(),
             m_frameHealth.hitchInWindow(), FrameHealth::kWindow,
             m_frameHealth.soft() ? 1 : 0, m_frameHealth.stressed() ? 1 : 0,
-            kNames[mode],
             m_iconStreamer.lastUploadsThisFrame());
     }
 
@@ -10561,12 +10511,8 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
         && (preferSingleRowPosters() || m_appLayoutMode == AppLayoutMode::Grid)) {
         const bool morphing = m_grid->isLayoutMorphing();
         int budget = morphing ? 2 : (m_pendingNeighborArtBurst ? 4 : 1);
-        if (m_config.uiPerformanceMode >= 2)
-            budget = std::min(budget, morphing ? 1 : 1);
-        if (m_iconStreamer.frameStressed() || m_iconStreamer.lastUploadsThisFrame() > 0)
+        if (m_iconStreamer.lastUploadsThisFrame() > 0)
             budget = 0;
-        else if (m_iconStreamer.frameSoft())
-            budget = std::min(budget, 1);
         if (budget > 0 && promoteBorrowedFolderPeeks(budget) > 0) {
             applyFolderCoversToIcons(m_grid->focusedGlobalIndex(),
                                     std::min(4, budget + 1));
@@ -10581,12 +10527,8 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
         // by folder peek stacks. Cap the drain so it cannot hitch the land frame.
         if (!m_folderPeekBorrowed.empty()
             && (preferSingleRowPosters() || m_appLayoutMode == AppLayoutMode::Grid)
-            && !m_iconStreamer.frameStressed()
             && m_iconStreamer.lastUploadsThisFrame() == 0) {
-            int drain = m_config.uiPerformanceMode >= 2 ? 4 : 8;
-            if (m_iconStreamer.frameSoft())
-                drain = std::min(drain, 2);
-            if (promoteBorrowedFolderPeeks(drain) > 0)
+            if (promoteBorrowedFolderPeeks(8) > 0)
                 applyFolderCoversToIcons(m_grid->focusedGlobalIndex(), 4);
         }
         m_pendingNeighborArtBurst = false;

@@ -306,7 +306,6 @@ void WiiUMenuApp::createSettings() {
     m_settings->setCanvasSize(m_homeLayout.logicalW(), m_homeLayout.logicalH());
     m_settings->setInstantCursorMotion(m_config.cursorMotionMode == 1);
     m_settings->setWireframeState(m_showWireframe);
-    m_settings->setUiPerformanceModeState(m_config.uiPerformanceMode);
     m_settings->setHomeOrientationState(m_config.homeOrientation,
                                         m_config.homeOrientationButton,
                                         m_config.homeOrientationCycle,
@@ -358,10 +357,6 @@ void WiiUMenuApp::createSettings() {
     m_settings->onWireframeChange([this](bool enabled) {
         m_showWireframe = enabled;
         app().renderer().setBoxWireframeEnabled(enabled);
-    });
-    m_settings->onUiPerformanceModeChange([this](int mode) {
-        // applyUiPerformanceMode also trims WaraWara density (audit #3).
-        applyUiPerformanceMode(mode, true);
     });
     m_settings->onHomeOrientationChange([this](HomeOrientation orientation) {
         m_config.homeOrientation = orientation;
@@ -4369,8 +4364,7 @@ void WiiUMenuApp::applyThemeResources(const ThemePreset& preset) {
         backgroundConfig.layout = toBackgroundLayout(preset.background.layout);
         backgroundConfig.shapeSet = toBackgroundShapeSet(preset.background.shapeSet);
         backgroundConfig.symmetry = toBackgroundSymmetry(preset.background.symmetry);
-        backgroundConfig.shapeCount = uiPerformanceShapeCount(
-            preset.background.shapeCount, m_config.uiPerformanceMode);
+        backgroundConfig.shapeCount = std::max(1, preset.background.shapeCount);
         backgroundConfig.gridColumns = preset.background.gridColumns;
         backgroundConfig.gridRows = preset.background.gridRows;
         backgroundConfig.spacingX = preset.background.spacingX;
