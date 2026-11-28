@@ -256,11 +256,12 @@ SettingsScreen::Tab settings::tabs::StorageTab::build(SettingsScreen& screen) {
     uint64_t sdUsed = sdOk ? (sdTotal - sdFree) : 0;
 
     {
-        // One compact deck: System Memory + microSD, each with Capacity/Used/Available.
+        // Side-by-side columns: System Memory | microSD, each with Cap/Used/Available.
         SettingItem deck;
         deck.label = i18n.tr("settings.storage.summary", "Storage");
         deck.type = ItemType::InfoDeck;
         deck.deckColumns = 3;
+        deck.deckSideBySide = true;
         deck.deckEntries.reserve(8);
 
         {

@@ -205,6 +205,8 @@ public:
         // Compact status grid (System / Storage / Internet). Non-focusable.
         std::vector<InfoDeckEntry> deckEntries;
         int deckColumns = 2; // 2 or 3 value cells per row
+        // Storage-style: each header+cells block is a side-by-side column.
+        bool deckSideBySide = false;
 
         bool                     boolVal   = false;
         bool                     suppressToggleSfx = false;
@@ -397,6 +399,8 @@ protected:
     static constexpr float kInfoDeckCellH = 44.f;
     static constexpr float kInfoDeckHeaderH = 30.f;
     static constexpr float kInfoDeckGapY  = 8.f;
+    // Stacked Cap/Used/Available rows inside a side-by-side storage column.
+    static constexpr float kInfoDeckSideRowH = 30.f;
     static constexpr float kTabRowHeight  = 58.f;
     static constexpr float kTabRailInset  = 14.f;
     static constexpr float kPanelRadius   = 26.f;

@@ -1339,6 +1339,13 @@ void TabbedOverlayScreen::onContentUpdate(float dt) {
     }
     m_uiTime += dt;
 
+    // Drive item widgets (loading cube, progress spinners, …). Settings overlays
+    // are not in the activity root tree, so we tick them explicitly.
+    if (m_tabContent)
+        m_tabContent->update(dt);
+    if (m_tabBar)
+        m_tabBar->update(dt);
+
     if (m_active && !m_animating && m_tabIndex >= 0 && m_tabIndex < (int)m_tabs.size()) {
         auto& tab = m_tabs[m_tabIndex];
         if (tab.onUpdate) tab.onUpdate(tab, *this);

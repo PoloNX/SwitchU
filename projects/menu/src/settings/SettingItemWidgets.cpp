@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstdint>
 #include <unordered_map>
+#include <vector>
 
 namespace settings::widgets {
 
@@ -201,21 +202,33 @@ protected:
         nxui::Font* font = (m_ctx.font && *m_ctx.font) ? *m_ctx.font : nullptr;
 
         const nxui::Rect r = rect();
+        constexpr float kCube = 112.f;
+        constexpr float kCaptionGap = 28.f;
+        constexpr float kCaptionScale = 0.88f;
+        const std::string& caption = !m_item.infoText.empty() ? m_item.infoText : m_item.label;
+        float captionH = 0.f;
+        float captionW = 0.f;
+        if (font && !caption.empty()) {
+            const nxui::Vec2 size = font->measure(caption);
+            captionW = size.x * kCaptionScale;
+            captionH = size.y * kCaptionScale;
+        }
+        // Center the cube+caption stack in the pane (cube was frozen because
+        // settings overlays never ticked widget onUpdate until now).
+        const float stackH = kCube + (captionH > 0.f ? kCaptionGap + captionH : 0.f);
+        const float stackTop = r.y + std::max(0.f, (r.height - stackH) * 0.5f);
         const nxui::Vec2 center = {
             r.x + r.width * 0.5f,
-            r.y + r.height * 0.38f
+            stackTop + kCube * 0.5f
         };
-        switchu::ui::drawLoadingCube(ren, center, 112.f, m_time, accent, opacity());
+        switchu::ui::drawLoadingCube(ren, center, kCube, m_time, accent, opacity());
 
-        const std::string& caption = !m_item.infoText.empty() ? m_item.infoText : m_item.label;
         if (font && !caption.empty()) {
-            const float scale = 0.88f;
-            const nxui::Vec2 size = font->measure(caption);
             ren.drawText(caption,
-                         {center.x - size.x * scale * 0.5f, center.y + 108.f},
+                         {center.x - captionW * 0.5f, stackTop + kCube + kCaptionGap},
                          font,
                          text.withAlpha(opacity()),
-                         scale);
+                         kCaptionScale);
         }
     }
 
@@ -555,19 +568,24 @@ protected:
             return;
 
         const nxui::Rect r = rect();
-        const int cols = std::clamp(m_item.deckColumns, 1, 4);
-        constexpr float kGapX = 16.f;
-        constexpr float kGapY = 8.f;
-        constexpr float kCellH = 44.f;
-        constexpr float kHeaderH = 30.f;
-        const float cellW = std::max(36.f, (r.width - kGapX * (float)(cols - 1)) / (float)cols);
-
         const nxui::Color labelCol = theme->textSecondary.withAlpha(theme->textSecondary.a * opacity());
         const nxui::Color valueCol = theme->textPrimary.withAlpha(0.96f * opacity());
         const nxui::Color hair = theme->panelBorder.withAlpha(
             (theme->mode == nxui::ThemeMode::Dark ? 0.16f : 0.12f) * opacity());
         const nxui::Color barTrack = theme->panelBorder.withAlpha(0.18f * opacity());
         const nxui::Color barFill = theme->cursorNormal.withAlpha(0.72f * opacity());
+
+        if (m_item.deckSideBySide) {
+            renderSideBySide(ren, labelFont, valueFont, r, labelCol, valueCol, hair, barTrack, barFill);
+            return;
+        }
+
+        const int cols = std::clamp(m_item.deckColumns, 1, 4);
+        constexpr float kGapX = 16.f;
+        constexpr float kGapY = 8.f;
+        constexpr float kCellH = 44.f;
+        constexpr float kHeaderH = 30.f;
+        const float cellW = std::max(36.f, (r.width - kGapX * (float)(cols - 1)) / (float)cols);
 
         float y = r.y;
         int col = 0;
@@ -615,17 +633,10 @@ protected:
             const std::string value = fitTextToWidth(valueFont, entry.value, kValueScale, cell.width);
             const float labelH = labelFont->measure(label).y * kLabelScale;
             const float valueH = valueFont->measure(value).y * kValueScale;
-            const float labelW = labelFont->measure(label).x * kLabelScale;
-            const float valueW = valueFont->measure(value).x * kValueScale;
             const float stackH = labelH + 2.f + valueH;
             const float ty = cell.y + std::max(0.f, (cell.height - stackH) * 0.5f);
-            // Center label + value in each column so section titles read clearer.
-            ren.drawText(label,
-                         {cell.x + std::max(0.f, (cell.width - labelW) * 0.5f), ty},
-                         labelFont, labelCol, kLabelScale);
-            ren.drawText(value,
-                         {cell.x + std::max(0.f, (cell.width - valueW) * 0.5f), ty + labelH + 2.f},
-                         valueFont, valueCol, kValueScale);
+            ren.drawText(label, {cell.x, ty}, labelFont, labelCol, kLabelScale);
+            ren.drawText(value, {cell.x, ty + labelH + 2.f}, valueFont, valueCol, kValueScale);
 
             ++col;
             if (col >= cols)
@@ -634,6 +645,86 @@ protected:
     }
 
 private:
+    void renderSideBySide(nxui::Renderer& ren,
+                          nxui::Font* labelFont,
+                          nxui::Font* valueFont,
+                          const nxui::Rect& r,
+                          const nxui::Color& labelCol,
+                          const nxui::Color& valueCol,
+                          const nxui::Color& hair,
+                          const nxui::Color& barTrack,
+                          const nxui::Color& barFill) {
+        struct Section {
+            size_t header = 0;
+            size_t firstValue = 0;
+            size_t valueCount = 0;
+        };
+        std::vector<Section> sections;
+        sections.reserve(4);
+        for (size_t i = 0; i < m_item.deckEntries.size(); ++i) {
+            if (m_item.deckEntries[i].header) {
+                sections.push_back({i, i + 1, 0});
+                continue;
+            }
+            if (!sections.empty())
+                ++sections.back().valueCount;
+        }
+        if (sections.empty())
+            return;
+
+        constexpr float kColGap = 22.f;
+        constexpr float kHeaderH = 30.f;
+        constexpr float kRowH = 30.f;
+        constexpr float kGapY = 8.f;
+        const int n = (int)sections.size();
+        const float colW = std::max(80.f, (r.width - kColGap * (float)(n - 1)) / (float)n);
+
+        for (int s = 0; s < n; ++s) {
+            const Section& sec = sections[(size_t)s];
+            const auto& header = m_item.deckEntries[sec.header];
+            const float x = r.x + (float)s * (colW + kColGap);
+            float y = r.y;
+
+            if (s > 0) {
+                ren.drawRect({x - kColGap * 0.5f - 0.5f, r.y + 4.f, 1.f, r.height - 8.f}, hair);
+            }
+
+            constexpr float kHeaderScale = 0.78f;
+            const std::string title = fitTextToWidth(labelFont, header.label, kHeaderScale, colW);
+            ren.drawText(title, {x, y + 2.f}, labelFont, valueCol, kHeaderScale);
+            y += kHeaderH;
+
+            if (header.progress >= 0.f) {
+                const float p = std::clamp(header.progress, 0.f, 1.f);
+                const nxui::Rect track = {x, y, colW, 5.f};
+                ren.drawRoundedRect(track, barTrack, 2.5f);
+                ren.drawRoundedRect({track.x, track.y, track.width * p, track.height},
+                                   barFill, 2.5f);
+                y += 10.f;
+            }
+            y += kGapY;
+
+            constexpr float kLabelScale = 0.66f;
+            constexpr float kValueScale = 0.76f;
+            for (size_t v = 0; v < sec.valueCount; ++v) {
+                const auto& entry = m_item.deckEntries[sec.firstValue + v];
+                const std::string label = fitTextToWidth(labelFont, entry.label, kLabelScale, colW * 0.48f);
+                const std::string value = fitTextToWidth(valueFont, entry.value, kValueScale, colW * 0.52f);
+                const float valueW = valueFont->measure(value).x * kValueScale;
+                const float rowMid = y + kRowH * 0.5f;
+                const float labelH = labelFont->measure(label).y * kLabelScale;
+                const float valueH = valueFont->measure(value).y * kValueScale;
+                ren.drawText(label,
+                             {x, rowMid - labelH * 0.5f},
+                             labelFont, labelCol, kLabelScale);
+                ren.drawText(value,
+                             {x + colW - valueW, rowMid - valueH * 0.5f},
+                             valueFont, valueCol, kValueScale);
+                y += kRowH;
+            }
+        }
+    }
+
     SettingsScreen::SettingItem& m_item;
     SettingWidgetContext m_ctx;
 };

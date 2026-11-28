@@ -711,6 +711,36 @@ float TabbedOverlayScreen::infoDeckHeight(const SettingItem& item) {
     const int count = (int)item.deckEntries.size();
     if (count <= 0)
         return kSectionHeight;
+
+    if (item.deckSideBySide) {
+        // Tallest section column: header (+ bar) + stacked value rows.
+        float maxSection = 0.f;
+        float cur = 0.f;
+        int values = 0;
+        auto endSection = [&]() {
+            if (values > 0 || cur > 0.f) {
+                cur += (float)values * kInfoDeckSideRowH;
+                maxSection = std::max(maxSection, cur);
+            }
+            cur = 0.f;
+            values = 0;
+        };
+        for (int i = 0; i < count; ++i) {
+            const auto& e = item.deckEntries[(size_t)i];
+            if (e.header) {
+                endSection();
+                cur = kInfoDeckHeaderH;
+                if (e.progress >= 0.f)
+                    cur += 10.f;
+                cur += kInfoDeckGapY;
+                continue;
+            }
+            ++values;
+        }
+        endSection();
+        return maxSection + kInfoDeckPadY * 2.f + 8.f;
+    }
+
     const int cols = std::clamp(item.deckColumns, 1, 4);
     float body = 0.f;
     int valueInRow = 0;
@@ -745,7 +775,10 @@ float TabbedOverlayScreen::itemHeight(const SettingItem& item, float contentWidt
     if (item.hidden) return 0.f;
     if (item.type == ItemType::Section) return kSectionHeight;
     if (item.type == ItemType::InfoDeck) return infoDeckHeight(item);
-    if (item.type == ItemType::Loading) return kLoadingHeight;
+    if (item.type == ItemType::Loading) {
+        // Fill the content pane so the cube can sit in true vertical center.
+        return std::max(kLoadingHeight, contentRect().height - 4.f);
+    }
 
     float height = kRowHeight;
     const float labelWidth = std::max(1.f, contentWidth - 104.f);
