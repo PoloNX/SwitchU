@@ -223,6 +223,8 @@ public:
         float                    extraHeight = 0.f;
         nxui::Font*              previewFont = nullptr;
         std::string              previewText;
+        // Destructive actions (delete/uninstall/wipe) — red link, no chevron.
+        bool                     destructive = false;
 
         std::function<void(SettingItem&)> onChange;
         std::function<void(SettingItem&)> onSecondary;

@@ -305,11 +305,17 @@ void FolderOptionsScreen::buildTabs() {
     rename.onChange = [this](SettingItem&) { if (m_renameCb) m_renameCb(); };
     management.items.push_back(std::move(rename));
 
+    SettingItem danger;
+    danger.type = ItemType::Section;
+    danger.label = i18n.tr("folder.danger_zone", "Remove");
+    management.items.push_back(std::move(danger));
+
     SettingItem erase;
     erase.label = i18n.tr("folder.delete", "Delete folder");
     erase.buttonLabel = i18n.tr("button.delete", "Delete");
     erase.description = i18n.tr("folder.delete_desc", "Games inside will return to HOME.");
     erase.type = ItemType::Action;
+    erase.destructive = true;
     erase.onChange = [this](SettingItem&) { if (m_deleteCb) m_deleteCb(); };
     management.items.push_back(std::move(erase));
     m_tabs.push_back(std::move(management));

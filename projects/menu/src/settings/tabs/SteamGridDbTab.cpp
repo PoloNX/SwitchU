@@ -266,6 +266,7 @@ SettingsScreen::Tab settings::tabs::SteamGridDbTab::build(SettingsScreen& screen
     clearUnused.buttonLabel = i18n.tr("button.remove", "Remove");
     clearUnused.description = i18n.tr("settings.steamgriddb.clear_unused_desc",
         "Delete SteamGridDB folders for titles not in your library.");
+    clearUnused.destructive = true;
     clearUnused.onChange = [&screen](SettingItem&) {
         if (screen.m_steamGridDbClearUnusedCb)
             screen.m_steamGridDbClearUnusedCb();
@@ -278,6 +279,7 @@ SettingsScreen::Tab settings::tabs::SteamGridDbTab::build(SettingsScreen& screen
     clearAll.buttonLabel = i18n.tr("button.clear", "Clear");
     clearAll.description = i18n.tr("settings.steamgriddb.clear_all_desc",
         "Delete every downloaded SteamGridDB title folder.");
+    clearAll.destructive = true;
     clearAll.onChange = [&screen](SettingItem&) {
         if (screen.m_steamGridDbClearAllCb)
             screen.m_steamGridDbClearAllCb();
