@@ -9696,6 +9696,9 @@ void WiiUMenuApp::reclaimForFrameTapLaunch(const char* reason) {
 
     m_frameTapLightActive = true;
     applyFrameTapLightHeadroom(true);
+    // Drop poster pitch immediately — otherwise squares sit on poster spacing
+    // (huge gaps) until restoreFrameTapLightBrowse runs.
+    syncSingleRowPosterPresentation(false);
     DebugLog::log("[ft-light] LAUNCH-RECLAIM reason=%s", reason ? reason : "-");
     logFrameTapLightSoak("launch");
 }
@@ -10078,11 +10081,12 @@ void WiiUMenuApp::tickFrameTapLightPath(float dt) {
         // Re-clamp every tick so a drop in process free cannot leave refuse
         // headroom above free (empty clock/menus).
         applyFrameTapLightHeadroom(true);
-        // Remount grace: once NeedHeadroom clears, soft-land browse back so
-        // posters are not empty for the full 30s ACK-only anti-thrash window.
+        // Remount grace: soft-land browse back so posters/neighbours are not
+        // empty for the full 30s ACK-only anti-thrash window. FT often keeps
+        // NeedsHeadroom asserted while the viewer streams — do not wait for
+        // that bit to clear (one hard reclaim per hold already ran).
         // Heap-shrink path waits longer so icon refill can't race the donor map.
         if (!m_ftRemountBrowseRestored
-            && !m_frameTapStatus.needsHeadroom()
             && m_iconStreamer.pageCacheRadiusCap() == 0) {
             const float grace = switchu::menu::heapShrunkForFrameTap()
                 ? kFtDonorMapBrowseGraceSec

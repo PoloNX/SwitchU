@@ -91,22 +91,21 @@ float IconGrid::lineItemSpacing() const {
     // Drag/flick: blend focus + side steps so stick travel matches the shelf.
     if (m_linePosterAspect)
         return (kPosterStepFocus * 0.45f + kPosterStepSide * 0.55f);
-    return kLineIconBase + std::max(8.f, m_padX * 0.4f);
+    return (kLineIconStepFocus * 0.45f + kLineIconStepSide * 0.55f);
 }
 
 float IconGrid::lineCarouselOffsetX(float d) const {
-    if (!m_linePosterAspect) {
-        return d * lineItemSpacing();
-    }
-    // One open step out of focus, then even shelf pitch (Home NX–like 5-up).
+    // One open step out of focus, then even shelf pitch (tiles and posters).
+    const float stepFocus = m_linePosterAspect ? kPosterStepFocus : kLineIconStepFocus;
+    const float stepSide  = m_linePosterAspect ? kPosterStepSide  : kLineIconStepSide;
     const float sign = d >= 0.f ? 1.f : -1.f;
     float rem = std::abs(d);
     float x = 0.f;
     const float take0 = std::min(rem, 1.f);
-    x += take0 * kPosterStepFocus;
+    x += take0 * stepFocus;
     rem -= take0;
     if (rem > 0.f)
-        x += rem * kPosterStepSide;
+        x += rem * stepSide;
     return sign * x;
 }
 
@@ -502,10 +501,11 @@ nxui::Rect IconGrid::dynamicIconRect(int index, float* outScale,
     const float absD = std::abs(d);
     float s = 1.f;
     float a = 1.f;
-    // Home NX–style: near sides flat, outer ±2 taper a bit; modest hero.
-    const float sNear = poster ? 0.84f : 0.82f;
-    const float sFar  = poster ? 0.76f : 0.82f;
-    const float sFocus = poster ? 1.08f : 1.36f;
+    // Posters: Home NX–style near sides + modest hero.
+    // Tiles: flatter scale so neighbours stay large and fill the shelf.
+    const float sNear = poster ? 0.84f : 0.92f;
+    const float sFar  = poster ? 0.76f : 0.86f;
+    const float sFocus = poster ? 1.08f : 1.18f;
     float focusBlend = 0.f;
     if (absD <= 1.0f) {
         // Only the focused (and transitioning) tile grows into near-side size.
@@ -524,8 +524,14 @@ nxui::Rect IconGrid::dynamicIconRect(int index, float* outScale,
             a = std::max(0.0f, 0.88f - (absD - 2.0f) * 1.6f);
         }
     } else {
-        s = std::max(0.54f, sNear - (absD - 1.0f) * 0.12f);
-        a = std::max(0.0f, 0.76f - (absD - 1.0f) * 0.24f);
+        if (absD <= 2.0f) {
+            const float t = std::clamp(absD - 1.0f, 0.f, 1.f);
+            s = sNear + (sFar - sNear) * t;
+            a = 0.90f;
+        } else {
+            s = std::max(0.72f, sFar - (absD - 2.0f) * 0.08f);
+            a = std::max(0.0f, 0.84f - (absD - 2.0f) * 0.22f);
+        }
     }
 
     const float w = baseCellW * s;
