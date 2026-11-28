@@ -24,7 +24,8 @@ static constexpr float kContentCardInsetY = 1.f;
 
 static bool isListChromeFree(TabbedOverlayScreen::ItemType type) {
     return type == TabbedOverlayScreen::ItemType::Section
-        || type == TabbedOverlayScreen::ItemType::InfoDeck;
+        || type == TabbedOverlayScreen::ItemType::InfoDeck
+        || type == TabbedOverlayScreen::ItemType::Loading;
 }
 
 static float contentRowInsetY(TabbedOverlayScreen::ItemType type) {
@@ -32,6 +33,8 @@ static float contentRowInsetY(TabbedOverlayScreen::ItemType type) {
         return 1.f;
     if (type == TabbedOverlayScreen::ItemType::InfoDeck)
         return 4.f;
+    if (type == TabbedOverlayScreen::ItemType::Loading)
+        return 8.f;
     return kContentCardInsetY;
 }
 
@@ -40,6 +43,8 @@ static float contentRowShrink(TabbedOverlayScreen::ItemType type) {
         return 2.f;
     if (type == TabbedOverlayScreen::ItemType::InfoDeck)
         return 8.f;
+    if (type == TabbedOverlayScreen::ItemType::Loading)
+        return 0.f;
     return 2.f;
 }
 
@@ -269,10 +274,11 @@ public:
     void sync(const nxui::Theme* theme, bool selected, float alpha) {
         const bool isSection = (m_item.type == TabbedOverlayScreen::ItemType::Section);
         const bool isDeck = (m_item.type == TabbedOverlayScreen::ItemType::InfoDeck);
+        const bool isLoading = (m_item.type == TabbedOverlayScreen::ItemType::Loading);
 
         // List rows: no per-item outline. Focus wash only when selected.
-        // Info deck: recessed well vs the content sheet. Sections: invisible.
-        setCornerRadius(isDeck ? 18.f : (isSection ? 14.f : 12.f));
+        // Info deck: recessed well vs the content sheet. Sections / loading: invisible.
+        setCornerRadius(isDeck ? 18.f : (isSection || isLoading ? 14.f : 12.f));
         setBorderWidth(isDeck ? 1.f : 0.f);
         setScale(1.f);
 
@@ -288,6 +294,10 @@ public:
                 setBaseColor(well.withAlpha(dark ? 0.80f : 0.84f));
                 setBorderColor(theme->panelBorder.withAlpha(dark ? 0.24f : 0.16f));
                 setHighlightColor(theme->panelHighlight.withAlpha(dark ? 0.08f : 0.22f));
+            } else if (isLoading) {
+                setBaseColor(theme->panelBase.withAlpha(0.f));
+                setBorderColor(theme->panelBorder.withAlpha(0.f));
+                setHighlightColor(theme->panelHighlight.withAlpha(0.f));
             } else {
                 float baseAlpha = selected
                     ? (theme->mode == nxui::ThemeMode::Dark ? 0.42f : 0.50f)
@@ -299,8 +309,8 @@ public:
             }
         }
 
-        float insetX = isSection ? 6.f : (isDeck ? 18.f : 10.f);
-        float insetY = isSection ? 4.f : (isDeck ? 16.f : 4.f);
+        float insetX = isSection ? 6.f : (isDeck ? 18.f : (isLoading ? 0.f : 10.f));
+        float insetY = isSection ? 4.f : (isDeck ? 16.f : (isLoading ? 0.f : 4.f));
         m_content->setRect({
             rect().x + insetX,
             rect().y + insetY,
@@ -735,6 +745,7 @@ float TabbedOverlayScreen::itemHeight(const SettingItem& item, float contentWidt
     if (item.hidden) return 0.f;
     if (item.type == ItemType::Section) return kSectionHeight;
     if (item.type == ItemType::InfoDeck) return infoDeckHeight(item);
+    if (item.type == ItemType::Loading) return kLoadingHeight;
 
     float height = kRowHeight;
     const float labelWidth = std::max(1.f, contentWidth - 104.f);

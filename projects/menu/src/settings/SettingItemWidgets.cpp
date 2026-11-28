@@ -1,5 +1,6 @@
 #include "SettingItemWidgets.hpp"
 #include "widgets/ActionButton.hpp"
+#include "widgets/LoadingCube.hpp"
 
 #include <nxui/core/Renderer.hpp>
 #include <nxui/widgets/Label.hpp>
@@ -173,6 +174,55 @@ protected:
 private:
     SettingWidgetContext m_ctx;
     float m_angle = 0.f;
+};
+
+// Same tumble cube as Theme Shop / Icon Shop catalog loading.
+class LoadingPanelWidget final : public nxui::Box {
+public:
+    LoadingPanelWidget(SettingsScreen::SettingItem& item, const SettingWidgetContext& ctx)
+        : nxui::Box(nxui::Axis::COLUMN)
+        , m_item(item)
+        , m_ctx(ctx) {
+        setWireframeEnabled(false);
+    }
+
+protected:
+    void onUpdate(float dt) override {
+        m_time += dt;
+    }
+
+    void onRender(nxui::Renderer& ren) override {
+        if (!isVisible() || opacity() <= 0.01f)
+            return;
+
+        const nxui::Theme* theme = (m_ctx.theme && *m_ctx.theme) ? *m_ctx.theme : nullptr;
+        const nxui::Color accent = theme ? theme->cursorNormal : nxui::Color::white();
+        const nxui::Color text = theme ? theme->textPrimary : nxui::Color::white();
+        nxui::Font* font = (m_ctx.font && *m_ctx.font) ? *m_ctx.font : nullptr;
+
+        const nxui::Rect r = rect();
+        const nxui::Vec2 center = {
+            r.x + r.width * 0.5f,
+            r.y + r.height * 0.38f
+        };
+        switchu::ui::drawLoadingCube(ren, center, 112.f, m_time, accent, opacity());
+
+        const std::string& caption = !m_item.infoText.empty() ? m_item.infoText : m_item.label;
+        if (font && !caption.empty()) {
+            const float scale = 0.88f;
+            const nxui::Vec2 size = font->measure(caption);
+            ren.drawText(caption,
+                         {center.x - size.x * scale * 0.5f, center.y + 108.f},
+                         font,
+                         text.withAlpha(opacity()),
+                         scale);
+        }
+    }
+
+private:
+    SettingsScreen::SettingItem& m_item;
+    SettingWidgetContext m_ctx;
+    float m_time = 0.f;
 };
 
 class SettingRowBase : public nxui::Box {
@@ -1060,6 +1110,7 @@ std::shared_ptr<nxui::Box> createSettingItemWidget(SettingsScreen::SettingItem& 
         case IT::Section:     return std::make_shared<SectionRowWidget>(item, ctx);
         case IT::Info:        return std::make_shared<InfoRowWidget>(item, ctx);
         case IT::InfoDeck:    return std::make_shared<InfoDeckWidget>(item, ctx);
+        case IT::Loading:     return std::make_shared<LoadingPanelWidget>(item, ctx);
         case IT::Toggle:      return std::make_shared<ToggleRowWidget>(item, ctx);
         case IT::Slider:      return std::make_shared<SliderRowWidget>(item, ctx);
         case IT::Progress:    return std::make_shared<ProgressRowWidget>(item, ctx);

@@ -107,18 +107,22 @@ TabbedOverlayScreen::TabGlyph settingsGlyphForIndex(int tabIndex) {
 
 SettingsScreen::Tab SettingsScreen::makeLoadingTab(int tabIndex) const {
     Tab tab;
+    auto& i18n = nxui::I18n::instance();
     if (tabIndex >= 0 && tabIndex < static_cast<int>(m_tabs.size())) {
         tab.name = m_tabs[static_cast<std::size_t>(tabIndex)].name;
         tab.glyph = m_tabs[static_cast<std::size_t>(tabIndex)].glyph;
     } else {
-        tab.name = nxui::I18n::instance().tr("common.loading", "Loading");
+        tab.name = i18n.tr("common.loading", "Loading");
         tab.glyph = settingsGlyphForIndex(tabIndex);
     }
 
     SettingItem item;
-    item.label = nxui::I18n::instance().tr("common.loading", "Loading...");
-    item.type = ItemType::Info;
-    item.infoText = nxui::I18n::instance().tr("settings.loading_tab", "Loading this section in the background.");
+    item.type = ItemType::Loading;
+    item.label = i18n.tr("common.loading", "Loading...");
+    // Storage scans every title — give it a clearer caption than the generic tab text.
+    item.infoText = (tabIndex == 2)
+        ? i18n.tr("settings.storage.loading", "Scanning installed software...")
+        : i18n.tr("settings.loading_tab", "Loading this section...");
     tab.items.push_back(std::move(item));
     return tab;
 }

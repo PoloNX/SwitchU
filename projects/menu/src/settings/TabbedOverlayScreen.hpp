@@ -184,7 +184,7 @@ public:
     ScreenMode screenMode() const { return m_mode; }
 
     enum class ItemType {
-        Info, InfoDeck, Toggle, Slider, Progress, Selector, Action, Section
+        Info, InfoDeck, Loading, Toggle, Slider, Progress, Selector, Action, Section
     };
 
     struct InfoDeckEntry {
@@ -391,6 +391,8 @@ protected:
     static float infoDeckHeight(const SettingItem& item);
     static constexpr float kRowHeight     = 68.f;
     static constexpr float kSectionHeight = 48.f;
+    // Room for the shared tumble cube + caption (Theme Shop catalog loader).
+    static constexpr float kLoadingHeight = 280.f;
     static constexpr float kInfoDeckPadY  = 16.f;
     static constexpr float kInfoDeckCellH = 44.f;
     static constexpr float kInfoDeckHeaderH = 30.f;

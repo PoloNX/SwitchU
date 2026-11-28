@@ -24,6 +24,7 @@ std::string itemTypeName(TabbedOverlayScreen::ItemType type) {
         case TabbedOverlayScreen::ItemType::Progress: return i18n.tr("accessibility.roles.progress", "progress");
         case TabbedOverlayScreen::ItemType::Info:
         case TabbedOverlayScreen::ItemType::InfoDeck:
+        case TabbedOverlayScreen::ItemType::Loading:
             return i18n.tr("accessibility.roles.info", "information");
         case TabbedOverlayScreen::ItemType::Section: return i18n.tr("accessibility.roles.section", "section");
     }
@@ -52,6 +53,7 @@ std::string itemValueText(const TabbedOverlayScreen::SettingItem& item) {
         case TabbedOverlayScreen::ItemType::Action:
             return item.effectiveButtonLabel();
         case TabbedOverlayScreen::ItemType::Info:
+        case TabbedOverlayScreen::ItemType::Loading:
         case TabbedOverlayScreen::ItemType::Progress:
             return item.infoText;
         case TabbedOverlayScreen::ItemType::InfoDeck:

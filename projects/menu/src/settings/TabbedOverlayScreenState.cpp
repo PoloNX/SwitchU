@@ -201,7 +201,8 @@ bool TabbedOverlayScreen::itemFocusable(const SettingItem& item) const {
         return true;
     const bool isSection = item.type == ItemType::Section;
     const bool isInfoLike = item.type == ItemType::Info
-        || item.type == ItemType::InfoDeck;
+        || item.type == ItemType::InfoDeck
+        || item.type == ItemType::Loading;
     if (!isInfoLike && !isSection)
         return false;
     if (m_accessibilityVoiceEnabled)
