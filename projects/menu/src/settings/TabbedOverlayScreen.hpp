@@ -87,8 +87,8 @@ public:
     virtual void show();
     void hide();
     bool isActive() const { return m_active || m_animating; }
-    /// Reserved band at the panel bottom for the in-window legend.
-    virtual float overlayFooterHeight() const { return 46.f; }
+    /// Content-column band for the in-window legend (~chip height + air).
+    virtual float overlayFooterHeight() const { return 36.f; }
     /// Animated panel footer band (legend lives here).
     nxui::Rect footerRect() const;
     float overlayInnerPad() const { return kInnerPad; }
