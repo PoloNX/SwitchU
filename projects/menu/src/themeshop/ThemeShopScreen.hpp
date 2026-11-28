@@ -240,6 +240,8 @@ public:
     // Linear focus order including inset shop rows, then Sounds/Interface/Lock.
     int currentRailFocusIndex() const;
     bool stepRailFocus(int delta);
+    // Shelf pages for legend (ZL/ZR Page when > 1).
+    int shelfPageCount() const { return pageCount(); }
 
     void setThemeShopState(const std::vector<ThemeShopEntry>& entries,
                            const std::string& activeId);
@@ -337,8 +339,7 @@ private:
         Sort,
         ClearSearch,
         Refresh,
-        PagePrev,
-        PageNext,
+        PageDots,
         GridCard,
         DetailPreviewControl,
         DetailButton,
@@ -604,7 +605,6 @@ private:
     ContentFocusArea m_contentFocusArea = ContentFocusArea::Grid;
     DetailFocusArea m_detailFocusArea = DetailFocusArea::Buttons;
     int m_headerButtonIndex = 0;
-    int m_pageButtonIndex = 1;
     int m_detailButtonIndex = 0;
     int m_detailPreviewButtonIndex = 0;
     int m_detailScreenshotIndex = 0;

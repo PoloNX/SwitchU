@@ -23,7 +23,8 @@ constexpr float kContentInsetY = 12.f;
 constexpr float kHeaderHeight = 58.f;
 constexpr float kGridGapX = 16.f;
 constexpr float kGridGapY = 16.f;
-constexpr float kFooterHintHeight = 64.f;
+// Room for subtle page dots under the shelf (no Prev/Next chrome).
+constexpr float kFooterHintHeight = 36.f;
 // Title + author caption under the cover — tall enough for gap and edge air.
 constexpr float kCardCaptionH = 64.f;
 constexpr float kCaptionPadX = 12.f;
@@ -41,9 +42,8 @@ constexpr float kCompactSearchWidth = 104.f;
 constexpr float kCompactRefreshWidth = 46.f;
 constexpr float kClearButtonWidth = 46.f;
 constexpr float kHeaderButtonGap = 10.f;
-// Match parent tab pitch (kTabRowHeight); shop rows share the divider-rail language.
-constexpr float kPageButtonWidth = 124.f;
-constexpr float kPageCounterWidth = 96.f;
+constexpr float kPageDotRadius = 4.f;
+constexpr float kPageDotGap = 14.f;
 constexpr float kActionButtonRadius = 16.f;
 constexpr size_t kTextMeasureCacheLimit = 1024;
 constexpr size_t kEllipsizeCacheLimit = 1024;
@@ -87,9 +87,7 @@ struct GridLayout {
     nxui::Rect sortButton;
     nxui::Rect searchButton;
     nxui::Rect clearButton;
-    nxui::Rect pagePrevButton;
-    nxui::Rect pageCounter;
-    nxui::Rect pageNextButton;
+    nxui::Rect pageDots;
     nxui::Rect grid;
     float cardW = 0.f;
     float cardH = 0.f;
@@ -149,26 +147,12 @@ GridLayout makeGridLayout(const nxui::Rect& content,
         content.width - kContentInsetX * 2.f,
         content.height - (layout.header.bottom() - content.y) - 12.f - kFooterHintHeight
     };
-    const float pageControlsW = kPageButtonWidth * 2.f + kPageCounterWidth + kHeaderButtonGap * 2.f;
-    const float pageControlsX = layout.grid.x + std::max(0.f, (layout.grid.width - pageControlsW) * 0.5f);
-    const float pageControlsY = layout.grid.bottom() + 8.f;
-    layout.pagePrevButton = {
-        pageControlsX,
-        pageControlsY,
-        kPageButtonWidth,
-        46.f
-    };
-    layout.pageCounter = {
-        layout.pagePrevButton.right() + kHeaderButtonGap,
-        pageControlsY,
-        kPageCounterWidth,
-        46.f
-    };
-    layout.pageNextButton = {
-        layout.pageCounter.right() + kHeaderButtonGap,
-        pageControlsY,
-        kPageButtonWidth,
-        46.f
+    // Hit band for page dots (width filled in at draw time from page count).
+    layout.pageDots = {
+        layout.grid.x,
+        layout.grid.bottom() + 6.f,
+        layout.grid.width,
+        24.f
     };
     layout.cardW = (layout.grid.width - kGridGapX * (layout.cols - 1)) / (float)layout.cols;
     layout.cardH = (layout.grid.height - kGridGapY * (layout.rows - 1)) / (float)layout.rows;
@@ -1873,17 +1857,6 @@ bool ThemeShopScreen::handleCustomPressA() {
         return true;
     }
 
-    if (!m_detailOpen && m_contentFocusArea == ContentFocusArea::Pager) {
-        int before = currentPage();
-        if (m_pageButtonIndex == 0)
-            stepPage(-1);
-        else
-            stepPage(1);
-        if (before != currentPage() && m_navSfxCb)
-            m_navSfxCb();
-        return true;
-    }
-
     if (m_detailOpen) {
         if (m_detailFullscreen) {
             m_detailFullscreen = false;
@@ -2039,12 +2012,7 @@ void ThemeShopScreen::currentAccessibilityParts(std::string& context,
         return;
     }
 
-    if (m_contentFocusArea == ContentFocusArea::Pager) {
-        summary = i18n.tr("themeshop.accessibility.pagination", "Pagination");
-        if (m_accessibilitySpeakHints)
-            summary += ". " + i18n.tr("themeshop.accessibility.pagination_actions", "Left and right to change button. A to change page. Up to the grid.");
-        return;
-    }
+    // Pager focus is retired — fall through as grid for accessibility copy.
 
     std::string themeName;
     std::string detail;
@@ -2189,18 +2157,8 @@ bool ThemeShopScreen::handleCustomNavUp() {
         return true;
     }
 
-    if (m_contentFocusArea == ContentFocusArea::Pager) {
-        if (currentEntryCount() > 0) {
-            m_contentFocusArea = ContentFocusArea::Grid;
-            int pageStart = currentPage() * shelfEntriesPerPage();
-            int target = std::min(currentEntryCount() - 1,
-                                  pageStart + (shelfVisibleRows() - 1) * shelfGridCols() + m_pageButtonIndex);
-            setCurrentSelectedIndex(target);
-            ensureSelectionVisible();
-        }
-        if (m_navSfxCb) m_navSfxCb();
-        return true;
-    }
+    if (m_contentFocusArea == ContentFocusArea::Pager)
+        m_contentFocusArea = ContentFocusArea::Grid;
 
     int count = currentEntryCount();
     if (count <= 0)
@@ -2301,7 +2259,7 @@ bool ThemeShopScreen::handleCustomNavDown() {
     }
 
     if (m_contentFocusArea == ContentFocusArea::Pager)
-        return true;
+        m_contentFocusArea = ContentFocusArea::Grid;
 
     int count = currentEntryCount();
     if (count <= 0)
@@ -2313,11 +2271,8 @@ bool ThemeShopScreen::handleCustomNavDown() {
         setCurrentSelectedIndex(selected + shelfGridCols());
         ensureSelectionVisible();
         if (m_navSfxCb) m_navSfxCb();
-    } else {
-        m_contentFocusArea = ContentFocusArea::Pager;
-        m_pageButtonIndex = std::clamp(selected % shelfGridCols(), 0, 1);
-        if (m_navSfxCb) m_navSfxCb();
     }
+    // Bottom of the shelf: stay put — ZL/ZR (and page dots) own paging.
     return true;
 }
 
@@ -2406,16 +2361,8 @@ bool ThemeShopScreen::handleCustomNavLeft() {
         return true;
     }
 
-    if (m_contentFocusArea == ContentFocusArea::Pager) {
-        if (m_pageButtonIndex > 0)
-            --m_pageButtonIndex;
-        else if (!useTopTabRail()) {
-            m_focusArea = FocusArea::Tabs;
-            m_shopBranchFocused = showsShelfBranch() && activeShelfMode() == ShelfMode::Shop;
-        }
-        if (m_navSfxCb) m_navSfxCb();
-        return true;
-    }
+    if (m_contentFocusArea == ContentFocusArea::Pager)
+        m_contentFocusArea = ContentFocusArea::Grid;
 
     int count = currentEntryCount();
     if (count <= 0)
@@ -2534,12 +2481,8 @@ bool ThemeShopScreen::handleCustomNavRight() {
         return true;
     }
 
-    if (m_contentFocusArea == ContentFocusArea::Pager) {
-        if (m_pageButtonIndex < 1)
-            ++m_pageButtonIndex;
-        if (m_navSfxCb) m_navSfxCb();
-        return true;
-    }
+    if (m_contentFocusArea == ContentFocusArea::Pager)
+        m_contentFocusArea = ContentFocusArea::Grid;
 
     int count = currentEntryCount();
     if (count <= 0)
@@ -2592,13 +2535,20 @@ bool ThemeShopScreen::handleCustomTouch(nxui::Input& input, const nxui::Rect&, c
         return showsCatalogRefresh()
             && headerLayout().refreshButton.contains(x, y);
     };
-    auto pagePrevHit = [&](float x, float y) {
-        return pageCount() > 1
-            && headerLayout().pagePrevButton.contains(x, y);
-    };
-    auto pageNextHit = [&](float x, float y) {
-        return pageCount() > 1
-            && headerLayout().pageNextButton.contains(x, y);
+    auto pageDotsHitIndex = [&](float x, float y) {
+        const int pages = pageCount();
+        if (pages <= 1)
+            return -1;
+        const auto layout = headerLayout();
+        if (!layout.pageDots.contains(x, y))
+            return -1;
+        const float dotsW = pages * kPageDotRadius * 2.f + (pages - 1) * kPageDotGap;
+        const float startX = layout.pageDots.x + (layout.pageDots.width - dotsW) * 0.5f;
+        if (x < startX - 8.f || x > startX + dotsW + 8.f)
+            return -1;
+        const float slot = kPageDotRadius * 2.f + kPageDotGap;
+        int idx = (int)std::floor((x - startX) / std::max(1.f, slot));
+        return std::clamp(idx, 0, pages - 1);
     };
     auto installedHasCover = [&]() {
         const auto* entry = selectedThemeShopEntry();
@@ -2756,14 +2706,13 @@ bool ThemeShopScreen::handleCustomTouch(nxui::Input& input, const nxui::Rect&, c
             return true;
         }
 
-        if (pagePrevHit(x, y)) {
-            m_themeTouchTarget = ThemeTouchTarget::PagePrev;
-            return true;
-        }
-
-        if (pageNextHit(x, y)) {
-            m_themeTouchTarget = ThemeTouchTarget::PageNext;
-            return true;
+        {
+            const int dot = pageDotsHitIndex(x, y);
+            if (dot >= 0) {
+                m_themeTouchTarget = ThemeTouchTarget::PageDots;
+                m_themeTouchIndex = dot;
+                return true;
+            }
         }
 
         int hit = hitTestGridCard(content, x, y);
@@ -2850,21 +2799,10 @@ bool ThemeShopScreen::handleCustomTouch(nxui::Input& input, const nxui::Rect&, c
                     if (m_activateSfxCb) m_activateSfxCb();
                 }
                 return true;
-            case ThemeTouchTarget::PagePrev:
-                if (pagePrevHit(x, y)) {
-                    m_contentFocusArea = ContentFocusArea::Pager;
-                    m_pageButtonIndex = 0;
+            case ThemeTouchTarget::PageDots:
+                if (pageDotsHitIndex(x, y) == hitIndex && hitIndex >= 0) {
                     int before = currentPage();
-                    stepPage(-1);
-                    if (before != currentPage() && m_navSfxCb) m_navSfxCb();
-                }
-                return true;
-            case ThemeTouchTarget::PageNext:
-                if (pageNextHit(x, y)) {
-                    m_contentFocusArea = ContentFocusArea::Pager;
-                    m_pageButtonIndex = 1;
-                    int before = currentPage();
-                    stepPage(1);
+                    setCurrentPage(hitIndex);
                     if (before != currentPage() && m_navSfxCb) m_navSfxCb();
                 }
                 return true;
@@ -3034,9 +2972,7 @@ void ThemeShopScreen::drawCustomContent(nxui::Renderer& ren, const nxui::Rect&, 
     layout.sortButton.y += slideOffset;
     layout.searchButton.y += slideOffset;
     layout.clearButton.y += slideOffset;
-    layout.pagePrevButton.y += slideOffset;
-    layout.pageCounter.y += slideOffset;
-    layout.pageNextButton.y += slideOffset;
+    layout.pageDots.y += slideOffset;
     layout.grid.y += slideOffset;
 
     std::string title;
@@ -3056,19 +2992,27 @@ void ThemeShopScreen::drawCustomContent(nxui::Renderer& ren, const nxui::Rect&, 
         subtitle = i18n.tr("themeshop.themes.subtitle_installed", "Themes on this console.");
     }
 
-    std::string counterText;
+    // Secondary line: total count (no page fraction). Loading / empty keep copy.
+    const bool catalogLoading = (isCommunityTab() || isIconsShopMode())
+        && count == 0
+        && m_searchQuery.empty()
+        && !m_communityTransferState.hasFailed()
+        && (m_communityTransferState.isRunning() || m_communityRevision == 0);
     if (count > 0) {
-        const int selected = std::max(0, currentSelectedIndex()) + 1;
-        counterText = std::to_string(selected) + "/" + std::to_string(count);
-    } else if ((isCommunityTab() || isIconsShopMode())
-               && m_searchQuery.empty()
-               && !m_communityTransferState.hasFailed()
-               && (m_communityTransferState.isRunning() || m_communityRevision == 0)) {
-        counterText = i18n.tr("themeshop.community.counter_loading", "Loading");
-    } else {
-        counterText = "0/0";
+        if (isIconsTab()) {
+            subtitle = (count == 1)
+                ? i18n.tr("themeshop.count.icon_one", "1 icon")
+                : (std::to_string(count) + " "
+                   + i18n.tr("themeshop.count.icons", "icons"));
+        } else {
+            subtitle = (count == 1)
+                ? i18n.tr("themeshop.count.theme_one", "1 theme")
+                : (std::to_string(count) + " "
+                   + i18n.tr("themeshop.count.themes", "themes"));
+        }
+    } else if (catalogLoading) {
+        subtitle = i18n.tr("themeshop.community.counter_loading", "Loading");
     }
-    title += " (" + counterText + ")";
 
     // Keep the title from colliding with header actions.
     float titleMaxWidth = layout.sortButton.x - layout.header.x - 16.f;
@@ -3246,44 +3190,17 @@ void ThemeShopScreen::drawCustomContent(nxui::Renderer& ren, const nxui::Rect&, 
 
     const int pages = pageCount();
     const int page = currentPage();
-    const bool canPagePrev = page > 0;
-    const bool canPageNext = page + 1 < pages;
-    const bool pagerFocused = !m_detailOpen
-        && m_focusArea == FocusArea::Content
-        && m_contentFocusArea == ContentFocusArea::Pager;
-    drawActionButtonChip(ren,
-                         m_smallFont,
-                         layout.pagePrevButton,
-                         i18n.tr("themeshop.page.prev", "Previous"),
-                         m_theme,
-                         canPagePrev ? m_theme->textPrimary : m_theme->textSecondary,
-                         contentOpacity,
-                         pagerFocused && m_pageButtonIndex == 0 ? 1.f : 0.f,
-                         canPagePrev ? (pagerFocused && m_pageButtonIndex == 0 ? 1.f : 0.18f) : 0.f,
-                         0.74f);
-    drawChip(ren,
-             m_smallFont,
-             layout.pageCounter,
-             std::to_string(page + 1) + " / " + std::to_string(pages),
-             m_theme->panelBase.withAlpha(0.16f),
-             m_theme->panelBorder.withAlpha(0.24f),
-             m_theme->textPrimary,
-             contentOpacity,
-             0.74f);
-    drawActionButtonChip(ren,
-                         m_smallFont,
-                         layout.pageNextButton,
-                         i18n.tr("themeshop.page.next", "Next"),
-                         m_theme,
-                         canPageNext ? m_theme->textPrimary : m_theme->textSecondary,
-                         contentOpacity,
-                         pagerFocused && m_pageButtonIndex == 1 ? 1.f : 0.f,
-                         canPageNext ? (pagerFocused && m_pageButtonIndex == 1 ? 1.f : 0.18f) : 0.f,
-                         0.74f);
-
-    if (pagerFocused) {
-        nxui::Rect target = m_pageButtonIndex == 0 ? layout.pagePrevButton : layout.pageNextButton;
-        m_focusCursor.moveTo(target.expanded(2.f), 20.f, 0.08f);
+    if (pages > 1 && !m_detailOpen) {
+        const float dotsW = pages * kPageDotRadius * 2.f + (pages - 1) * kPageDotGap;
+        const float startX = layout.pageDots.x + (layout.pageDots.width - dotsW) * 0.5f;
+        const float cy = layout.pageDots.y + layout.pageDots.height * 0.5f;
+        const nxui::Color inactive = m_theme->pageIndicator;
+        const nxui::Color active = m_theme->pageIndicatorActive;
+        for (int i = 0; i < pages; ++i) {
+            const float cx = startX + i * (kPageDotRadius * 2.f + kPageDotGap) + kPageDotRadius;
+            const nxui::Color c = (i == page) ? active : inactive;
+            ren.drawCircle({cx, cy}, kPageDotRadius, c.withAlpha(c.a * contentOpacity), 16);
+        }
     }
 
     if ((isCommunityTab() || isIconsShopMode())
@@ -3705,15 +3622,6 @@ void ThemeShopScreen::drawCustomContent(nxui::Renderer& ren, const nxui::Rect&, 
             m_focusCursor.moveTo(headerButtons[(size_t)headerIndex].expanded(2.f), 20.f, 0.08f);
         }
     }
-
-    int firstVisible = start + 1;
-    int lastVisible = end;
-    std::string footer = std::to_string(firstVisible) + "-" + std::to_string(lastVisible) + " / " + std::to_string(count);
-    ren.drawText(footer,
-                 {layout.grid.x, layout.grid.bottom() + 15.f},
-                 m_smallFont,
-                 m_theme->textSecondary.withAlpha(0.84f * contentOpacity),
-                 0.76f);
 
     float detailT = std::clamp(m_detailSheetAnim.value(), 0.f, 1.f);
     if (!m_detailOpen && detailT <= 0.01f)

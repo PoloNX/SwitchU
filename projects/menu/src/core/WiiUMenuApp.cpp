@@ -233,10 +233,10 @@ static constexpr int   kHintMaxItems  = 8;
 static constexpr float kHintWidthDur  = 0.22f;
 static constexpr float kHintSwapDur   = 0.18f;
 
-// Page arrows flanking the grid.
+// Page arrows flanking the grid (~60% of the old triangle).
 static constexpr float kPageArrowInset = 152.f;
-static constexpr float kPageArrowW     = 54.f;
-static constexpr float kPageArrowH     = 72.f;
+static constexpr float kPageArrowW     = 32.f;
+static constexpr float kPageArrowH     = 43.f;
 static constexpr float kPageArrowFade  = 0.20f;
 static constexpr float kPageArrowKick  = 0.32f;
 static constexpr float kAddPageHoldDur = 1.0f;
@@ -11640,6 +11640,11 @@ std::vector<WiiUMenuApp::ActionHint> WiiUMenuApp::buildScreenActionHints() {
         add(buttonGlyph(nxui::Button::A), i18n.tr("hint.select", "Select"));
         add(buttonGlyph(nxui::Button::B), i18n.tr("hint.back", "Back"));
         add(buttonGlyph(nxui::Button::X), i18n.tr("hint.search", "Search"));
+        // L/R cycle tabs; ZL/ZR page shelves when there is more than one page.
+        if (m_themeShop->shelfPageCount() > 1) {
+            add(buttonGlyph(nxui::Button::ZL) + buttonGlyph(nxui::Button::ZR),
+                i18n.tr("hint.page", "Page"));
+        }
         addVoiceControls();
         return hints;
     }
@@ -12747,7 +12752,8 @@ bool WiiUMenuApp::flipPage(int dir) {
 }
 
 void WiiUMenuApp::renderPageArrows(nxui::Renderer& ren) {
-    constexpr float kGlyphScale = 0.70f;
+    // Match hint-bar glyph size; default chevron uses soft textPrimary tint.
+    constexpr float kGlyphScale = kHintIconScale;
 
     auto drawArrow = [&](bool left, const nxui::Texture& tex,
                          const PageArrowAnim& anim, const std::string& glyph,
@@ -12799,7 +12805,7 @@ void WiiUMenuApp::renderPageArrows(nxui::Renderer& ren) {
             }
         } else {
             ren.drawTexture(&tex, {cx - w * 0.5f, cy - h * 0.5f, w, h},
-                            nxui::Color(1.f, 1.f, 1.f, e));
+                            m_theme.textPrimary.withAlpha(0.70f * e));
         }
 
         const nxui::Vec2 gs = m_fontIcons.measure(glyph);
