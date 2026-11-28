@@ -79,14 +79,28 @@ public:
               bool focused,
               float uiTime,
               float accentWidth) {
-        (void)uiTime;
+        (void)accentWidth;
         m_selected = selected;
         m_focused = focused;
-        m_accentWidth = accentWidth;
         m_accentColor = theme ? theme->cursorNormal : nxui::Color::white();
         m_iconColor = theme
             ? (selected ? theme->textPrimary : theme->textSecondary)
             : nxui::Color::white();
+
+        // Tab widgets are render-synced (not in the update tree) — advance the
+        // accent reveal/pulse from the screen uiTime here.
+        if (m_lastUiTime < 0.f)
+            m_lastUiTime = uiTime;
+        const float dt = std::clamp(uiTime - m_lastUiTime, 0.f, 0.05f);
+        m_lastUiTime = uiTime;
+        m_accentTime = uiTime;
+        const float accentTarget = (selected && !focused && !m_topRail) ? 1.f : 0.f;
+        constexpr float kRevealDur = 0.18f;
+        const float step = (kRevealDur > 0.001f) ? (dt / kRevealDur) : 1.f;
+        if (m_accentReveal < accentTarget)
+            m_accentReveal = std::min(accentTarget, m_accentReveal + step);
+        else if (m_accentReveal > accentTarget)
+            m_accentReveal = std::max(accentTarget, m_accentReveal - step);
 
         if (font != m_cachedFont) {
             m_cachedFont = font;
@@ -173,10 +187,12 @@ protected:
             }
         }
 
-        if (!m_selected || opacity() <= 0.01f)
+        if (opacity() <= 0.01f)
             return;
 
         if (m_topRail) {
+            if (!m_selected)
+                return;
             const float underlineW = m_iconOnly
                 ? std::max(14.f, r.width * 0.42f)
                 : std::max(20.f, r.width * 0.55f);
@@ -190,15 +206,23 @@ protected:
             return;
         }
 
-        // Side rail: left accent when selected but focus is in the content pane
-        // (focus outline already marks the tab while the rail has focus).
-        if (!m_focused) {
-            float accentH = std::max(16.f, r.height * 0.46f);
-            float accentY = r.y + (r.height - accentH) * 0.5f;
-            float accentW = std::clamp(m_accentWidth, 2.f, std::max(2.f, r.width * 0.12f));
-            nxui::Rect accent = {r.x + 8.f, accentY, accentW, accentH};
-            ren.drawRoundedRect(accent, m_accentColor.withAlpha(0.92f * opacity()), 2.f);
-        }
+        if (m_accentReveal <= 0.01f)
+            return;
+
+        // Match SelectionCursor settings border (2.6) + its sin pulse alphas.
+        constexpr float kAccentW = 2.6f;
+        constexpr float kWaveSpeed = 3.5f;
+        const float wave = std::sin(m_accentTime * kWaveSpeed) * 0.5f + 0.5f;
+        const float reveal = m_accentReveal;
+        const float outerAlpha = (0.28f + 0.22f * wave) * opacity() * reveal;
+        const float innerAlpha = (0.72f + 0.20f * wave) * opacity() * reveal;
+
+        float accentH = std::max(16.f, r.height * 0.46f);
+        float accentY = r.y + (r.height - accentH) * 0.5f;
+        nxui::Rect inner = {r.x + 8.f, accentY, kAccentW, accentH};
+        nxui::Rect outer = {inner.x - 1.5f, accentY - 2.f, kAccentW + 3.f, accentH + 4.f};
+        ren.drawRoundedRect(outer, m_accentColor.withAlpha(outerAlpha * 0.55f), 2.f);
+        ren.drawRoundedRect(inner, m_accentColor.withAlpha(innerAlpha), 1.5f);
     }
 
 private:
@@ -209,7 +233,9 @@ private:
     bool m_iconOnly = false;
     TabbedOverlayScreen::TabGlyph m_glyph = TabbedOverlayScreen::TabGlyph::None;
     nxui::Font* m_iconFont = nullptr;
-    float m_accentWidth = 3.f;
+    float m_accentReveal = 0.f;
+    float m_accentTime = 0.f;
+    float m_lastUiTime = -1.f;
     nxui::Color m_accentColor = nxui::Color::white();
     nxui::Color m_iconColor = nxui::Color::white();
     nxui::Font* m_cachedFont = nullptr;
