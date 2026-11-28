@@ -12000,13 +12000,7 @@ void WiiUMenuApp::renderActionHintBar(nxui::Renderer& ren) {
             }
             return;
         }
-        // Hero Save/Cancel sit bottom-right — keep the legend on the left so
-        // the capsules do not cover the primary actions.
-        const bool legendStartLeft =
-            (m_heroCustomize && m_heroCustomize->isActive());
-        float x = forceOneRow
-            ? (legendStartLeft ? kHintEdgeX : (canvasW - kHintEdgeX - rowW))
-            : (canvasW - rowW) * 0.5f;
+        float x = forceOneRow ? canvasW - kHintEdgeX - rowW : (canvasW - rowW) * 0.5f;
         const float y = canvasH - kHintEdgeY - kHintCapH + (1.f - reveal) * 4.f;
         for (size_t i = 0; i < slots.size(); ++i) {
             if (!keep[i]) continue;

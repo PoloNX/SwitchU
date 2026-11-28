@@ -15,6 +15,8 @@ constexpr float kTabRowHeight = 58.f;
 constexpr float kTabRailInset = 14.f;
 constexpr float kTabCardGap = 8.f;
 constexpr float kInnerPad = 30.f;
+// Keep Save/Cancel above the universal legend capsules at the screen edge.
+constexpr float kLegendReserve = 52.f;
 constexpr float kZoomMin = 1.f;
 constexpr float kZoomMax = 2.5f;
 
@@ -321,7 +323,7 @@ nxui::Rect HeroCustomizeScreen::tabsRect(const nxui::Rect& panel) const {
     return {panel.x + 18.f,
             panel.y + headerH,
             kTabWidth,
-            panel.height - headerH - 24.f};
+            panel.height - headerH - 24.f - kLegendReserve};
 }
 
 nxui::Rect HeroCustomizeScreen::contentRect(const nxui::Rect& panel) const {
@@ -333,12 +335,12 @@ nxui::Rect HeroCustomizeScreen::contentRect(const nxui::Rect& panel) const {
         return {panel.x + kInnerPad,
                 top,
                 panel.width - kInnerPad * 2.f,
-                panel.bottom() - 24.f - top};
+                panel.bottom() - 24.f - kLegendReserve - top};
     }
     return {tabs.right() + 18.f,
             panel.y + headerH,
             panel.right() - 24.f - (tabs.right() + 18.f),
-            panel.height - headerH - 24.f};
+            panel.height - headerH - 24.f - kLegendReserve};
 }
 
 nxui::Rect HeroCustomizeScreen::previewFrame(const nxui::Rect& content) const {
