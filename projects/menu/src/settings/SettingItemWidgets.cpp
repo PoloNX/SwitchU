@@ -632,30 +632,6 @@ protected:
         const nxui::Theme* rowTheme = theme();
 
         float t = std::clamp(m_item.anim01, 0.f, 1.f);
-        float pctW = 44.f;
-        float trackW = std::clamp(rightRect.width - pctW - 10.f, 110.f, 260.f);
-
-        float fillW = (trackW - kKnobW) * t;
-
-        nxui::Rect pctRect = {
-            rightRect.right() - pctW,
-            rightRect.y,
-            pctW,
-            rightRect.height
-        };
-        nxui::Rect trackRect = {
-            pctRect.x - 10.f - trackW,
-            rightRect.y + (rightRect.height - 14.f) * 0.5f,
-            trackW,
-            14.f
-        };
-
-        if (rowTheme) {
-            m_track->setBaseColor(nxui::Color(0.3f, 0.3f, 0.35f, 0.5f * opacity()));
-            m_fill->setBaseColor(rowTheme->cursorNormal.withAlpha(0.9f * opacity()));
-            m_knob->setBaseColor(nxui::Color(1.f, 1.f, 1.f, opacity()));
-            m_pct->setTextColor(rowTheme->textPrimary);
-        }
 
         int pct = (int)std::round(t * 100.f);
         std::string pctText = m_item.infoText.empty() ? (std::to_string(pct) + "%") : m_item.infoText;
@@ -667,6 +643,38 @@ protected:
             m_cachedPctFont = rowSmallFont;
             if (rowSmallFont)
                 m_pct->setFont(rowSmallFont);
+        }
+
+        // Size the value column to the label ("100%" or "190 wpm") so long
+        // suffixes never paint over the track.
+        constexpr float kValueScale = 0.84f;
+        constexpr float kGap = 10.f;
+        float pctW = 44.f;
+        if (rowSmallFont && !m_cachedPctText.empty())
+            pctW = std::max(44.f, rowSmallFont->measure(m_cachedPctText).x * kValueScale + 2.f);
+        pctW = std::min(pctW, std::max(44.f, rightRect.width * 0.45f));
+        float trackW = std::clamp(rightRect.width - pctW - kGap, 80.f, 260.f);
+
+        float fillW = (trackW - kKnobW) * t;
+
+        nxui::Rect pctRect = {
+            rightRect.right() - pctW,
+            rightRect.y,
+            pctW,
+            rightRect.height
+        };
+        nxui::Rect trackRect = {
+            pctRect.x - kGap - trackW,
+            rightRect.y + (rightRect.height - 14.f) * 0.5f,
+            trackW,
+            14.f
+        };
+
+        if (rowTheme) {
+            m_track->setBaseColor(nxui::Color(0.3f, 0.3f, 0.35f, 0.5f * opacity()));
+            m_fill->setBaseColor(rowTheme->cursorNormal.withAlpha(0.9f * opacity()));
+            m_knob->setBaseColor(nxui::Color(1.f, 1.f, 1.f, opacity()));
+            m_pct->setTextColor(rowTheme->textPrimary);
         }
 
         m_track->setRect(trackRect);
