@@ -209,9 +209,10 @@ protected:
         if (m_accentReveal <= 0.01f)
             return;
 
-        // Match SelectionCursor settings border (2.6) + its sin pulse alphas.
-        // Grow/shrink from the tab center over the full tab height.
-        constexpr float kAccentW = 2.6f;
+        // Dissected focus ring: same geometry/pulse as SelectionCursor, clipped
+        // to the left edge so only the curved left stroke remains.
+        constexpr float kBorderW = 2.6f;
+        constexpr float kCornerR = 16.f; // matches moveTo(..., 16.f, ...) on tabs
         constexpr float kWaveSpeed = 3.5f;
         const float reveal = m_accentReveal;
         const float grow = 1.f - (1.f - reveal) * (1.f - reveal) * (1.f - reveal); // outCubic
@@ -219,14 +220,32 @@ protected:
         const float outerAlpha = (0.28f + 0.22f * wave) * opacity() * grow;
         const float innerAlpha = (0.72f + 0.20f * wave) * opacity() * grow;
 
-        const float fullH = r.height;
-        const float accentH = std::max(1.f, fullH * grow);
-        const float accentY = r.y + (fullH - accentH) * 0.5f;
-        const float accentW = std::max(0.75f, kAccentW * std::max(0.25f, grow));
-        nxui::Rect inner = {r.x + 8.f, accentY, accentW, accentH};
-        nxui::Rect outer = {inner.x - 1.5f, accentY, accentW + 3.f, accentH};
-        ren.drawRoundedRect(outer, m_accentColor.withAlpha(outerAlpha * 0.55f), 2.f);
-        ren.drawRoundedRect(inner, m_accentColor.withAlpha(innerAlpha), 1.5f);
+        // Same base rect the focus cursor uses for tabs (expanded 1px).
+        nxui::Rect base = r.expanded(1.f);
+        nxui::Rect outerR = base.expanded(5.f);
+        nxui::Rect innerR = base.expanded(2.f);
+
+        // Grow/shrink the visible band from the vertical center.
+        const float fullH = outerR.height;
+        const float bandH = std::max(1.f, fullH * grow);
+        const float bandY = outerR.y + (fullH - bandH) * 0.5f;
+        // Wide enough for the left rounded corners + stroke, nothing past mid-tab.
+        const float clipW = kCornerR + kBorderW + 10.f;
+        nxui::Rect leftClip = {
+            outerR.x - 3.f,
+            bandY,
+            clipW,
+            bandH
+        };
+
+        ren.pushClipRect(leftClip);
+        ren.drawRoundedRectOutline(outerR,
+                                   m_accentColor.withAlpha(outerAlpha * 0.55f),
+                                   kCornerR + 5.f, kBorderW + 1.5f);
+        ren.drawRoundedRectOutline(innerR,
+                                   m_accentColor.withAlpha(innerAlpha),
+                                   kCornerR + 2.f, kBorderW);
+        ren.popClipRect();
     }
 
 private:
