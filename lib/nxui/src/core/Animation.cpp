@@ -22,6 +22,11 @@ void AnimationManager::update(float dt) {
 }
 
 void AnimationManager::add(std::shared_ptr<Animation> a) { m_anims.push_back(std::move(a)); }
+
+bool AnimationManager::anyMoving() const {
+    return std::any_of(m_anims.begin(), m_anims.end(),
+        [](const auto& a) { return a->isMoving(); });
+}
 void AnimationManager::clear() { m_anims.clear(); }
 
 } // namespace nxui

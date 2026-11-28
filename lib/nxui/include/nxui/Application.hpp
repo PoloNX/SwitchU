@@ -19,7 +19,8 @@ struct FrameStats {
     uint32_t missed      = 0;     // intervals that missed their vblank
     float    maxUpdateMs = 0.f;   // input + activity/widget update
     float    maxRenderMs = 0.f;   // record + submit + present (vblank wait excluded)
-    uint32_t idleFrames  = 0;     // frames presented at the idle half rate
+    uint32_t idleFrames  = 0;     // frames presented at an idle rate (30 or 20 Hz)
+    uint32_t longIdleFrames = 0;  // of those, frames at the long-idle 20 Hz
 };
 
 /// Top-level application object.
@@ -66,8 +67,9 @@ public:
     bool renderEnabled() const    { return m_renderEnabled; }
 
     /// Low-power console sleep.  No frame is presented, no input is dispatched
-    /// and the loop parks on a 50 ms tick; the activity is still updated slowly
-    /// so it can read the wake notification and resume.
+    /// and the loop parks until the next daemon message (or a 50 ms tick where
+    /// that wait is unavailable); the activity is still updated so it can read
+    /// the wake notification and resume.
     void setSleeping(bool s) { m_sleeping = s; }
     bool sleeping() const    { return m_sleeping; }
 

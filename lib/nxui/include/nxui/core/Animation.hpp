@@ -56,6 +56,8 @@ public:
     virtual void update(float dt) = 0;
     virtual bool isFinished() const = 0;
     virtual void reset() = 0;
+    /// True while this animation changes what is on screen every frame.
+    virtual bool isMoving() const { return m_running && !isFinished(); }
     void stop()  { m_running = false; }
     void start() { m_running = true; }
     bool isRunning() const { return m_running; }
@@ -87,6 +89,7 @@ public:
         }
     }
     bool isFinished() const override { return (m_delay <= 0.f && m_elapsed >= m_dur) || !m_valid; }
+    bool isMoving() const override { return m_running && m_delay <= 0.f && !isFinished(); }
     void reset() override { m_elapsed = 0; m_completed = false; if (m_valid) *m_target = m_from; }
     Tween& onComplete(VoidCallback cb) { m_onComplete = cb; return *this; }
 
@@ -116,6 +119,7 @@ public:
         if (m_remaining <= 0.f) { m_fired = true; if (m_cb) m_cb(); }
     }
     bool isFinished() const override { return m_fired; }
+    bool isMoving() const override { return false; }
     void reset() override { m_fired = false; }
 private:
     float m_remaining;
@@ -139,6 +143,8 @@ public:
         d->start(); m_anims.push_back(d); return d;
     }
     void clear();
+    /// Any tween currently moving (delays and timers don't count).
+    bool anyMoving() const;
 private:
     AnimationManager() = default;
     std::vector<std::shared_ptr<Animation>> m_anims;

@@ -1257,9 +1257,9 @@ bool WiiUMenuApp::onCreate() {
                           s.maxUpdateMs, s.maxRenderMs, s.maxMs);
             return;
         }
-        DebugLog::log("[perf] %u frames in %.1fs (%u idle 30 Hz): avg=%.1fms max=%.1fms "
+        DebugLog::log("[perf] %u frames in %.1fs (%u idle, %u at 20 Hz): avg=%.1fms max=%.1fms "
                       "missed=%u maxUpdate=%.1fms maxRender=%.1fms",
-                      s.frames, s.seconds, s.idleFrames, s.avgMs, s.maxMs,
+                      s.frames, s.seconds, s.idleFrames, s.longIdleFrames, s.avgMs, s.maxMs,
                       s.missed, s.maxUpdateMs, s.maxRenderMs);
     });
 
