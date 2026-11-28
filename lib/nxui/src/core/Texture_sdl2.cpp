@@ -170,3 +170,5 @@ bool Texture::loadFromSurface(GpuDevice& gpu, Renderer& ren,
 }
 
 } // namespace nxui
+
+#include "GifDecode.inl"

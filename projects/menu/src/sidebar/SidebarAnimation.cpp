@@ -1,6 +1,6 @@
 #include "SidebarAnimation.hpp"
 #include "core/DebugLog.hpp"
-#include <nxui/third_party/stb/stb_image.h>
+#include <nxui/core/GifDecode.hpp>
 #include <webp/demux.h>
 #include <fstream>
 #include <cmath>
@@ -70,23 +70,27 @@ bool SidebarAnimation::load(nxui::GpuDevice& gpu, nxui::Renderer& ren,
     std::transform(lowerPath.begin(), lowerPath.end(), lowerPath.begin(),
         [](unsigned char value) { return static_cast<char>(std::tolower(value)); });
     if (lowerPath.ends_with(".gif")) {
-        int* delays = nullptr;
-        int width = 0;
-        int height = 0;
-        int frameCount = 0;
-        int channels = 0;
-        stbi_uc* decoded = stbi_load_gif_from_memory(
-            bytes.data(), static_cast<int>(bytes.size()), &delays,
-            &width, &height, &frameCount, &channels, 4);
-        if (!decoded || width <= 0 || height <= 0 || frameCount <= 0) {
-            if (decoded) stbi_image_free(decoded);
-            if (delays) stbi_image_free(delays);
+        nxui::gif::Info info;
+        if (!nxui::gif::probe(bytes.data(), bytes.size(), info)) {
+            DebugLog::log("[sidebar-anim] GIF probe failed: %s", webpPath.c_str());
+            return false;
+        }
+        constexpr std::int64_t kMaxPixels = 3840ll * 2160ll;
+        if (static_cast<std::int64_t>(info.width) * info.height > kMaxPixels) {
+            DebugLog::log("[sidebar-anim] refused GIF %dx%d (>%dx%d): %s",
+                          info.width, info.height, 3840, 2160, webpPath.c_str());
             return false;
         }
 
+        const bool stillOnly = info.frameCount > 1000;
+        if (stillOnly) {
+            DebugLog::log("[sidebar-anim] %d GIF frames > 1000; still first frame: %s",
+                          info.frameCount, webpPath.c_str());
+        }
+
         const int uploadSideLimit = maximumSide > 0 ? maximumSide : 384;
-        int uploadWidth = width;
-        int uploadHeight = height;
+        int uploadWidth = info.width;
+        int uploadHeight = info.height;
         if (uploadWidth > uploadSideLimit || uploadHeight > uploadSideLimit) {
             const float scale = std::min(
                 static_cast<float>(uploadSideLimit) / uploadWidth,
@@ -98,50 +102,86 @@ bool SidebarAnimation::load(nxui::GpuDevice& gpu, nxui::Renderer& ren,
             ? maximumGpuBytes : 12u * 1024u * 1024u;
         const std::size_t bytesPerFrame = static_cast<std::size_t>(uploadWidth) *
             uploadHeight * 4u;
-        const int framesToUpload = std::min(frameCount, static_cast<int>(
+        const int framesToUpload = stillOnly ? 1 : std::min(info.frameCount, static_cast<int>(
             std::max<std::size_t>(1u, uploadBudget /
                 std::max<std::size_t>(1u, bytesPerFrame))));
+
         std::vector<std::uint8_t> scaled(bytesPerFrame);
         m_frames.reserve(static_cast<std::size_t>(framesToUpload));
         m_durationsMs.reserve(static_cast<std::size_t>(framesToUpload));
-        for (int frame = 0; frame < framesToUpload; ++frame) {
-            const int sourceFrame = frame * frameCount / framesToUpload;
-            const int nextSourceFrame = (frame + 1) * frameCount / framesToUpload;
-            const stbi_uc* source = decoded +
-                static_cast<std::size_t>(sourceFrame) * width * height * 4u;
-            if (uploadWidth != width || uploadHeight != height) {
-                for (int y = 0; y < uploadHeight; ++y) {
-                    const int sourceY = y * height / uploadHeight;
-                    for (int x = 0; x < uploadWidth; ++x) {
-                        const int sourceX = x * width / uploadWidth;
-                        const auto* pixel = source +
-                            (static_cast<std::size_t>(sourceY) * width + sourceX) * 4u;
-                        auto* target = scaled.data() +
-                            (static_cast<std::size_t>(y) * uploadWidth + x) * 4u;
-                        std::copy_n(pixel, 4, target);
-                    }
+
+        int keepCursor = 0;
+        int durationAccum = 0;
+        bool holding = false;
+        bool uploadOk = true;
+
+        const bool streamed = nxui::gif::decode(
+            bytes.data(), bytes.size(),
+            [&](const std::uint8_t* rgba, int width, int height, int delayMs, int index) {
+                if (!uploadOk)
+                    return false;
+                if (stillOnly) {
+                    if (index > 0)
+                        return false;
+                } else if (keepCursor >= framesToUpload) {
+                    return false;
                 }
-            } else {
-                std::memcpy(scaled.data(), source, bytesPerFrame);
-            }
-            repairWireframeAlpha(scaled.data(), uploadWidth, uploadHeight);
-            nxui::Texture texture;
-            if (!texture.loadFromPixels(
-                    gpu, ren, scaled.data(), uploadWidth, uploadHeight))
-                break;
-            m_frames.push_back(std::move(texture));
-            int sampledDuration = 0;
-            for (int sourceIndex = sourceFrame;
-                 sourceIndex < nextSourceFrame; ++sourceIndex)
-                sampledDuration += delays ? delays[sourceIndex] : 100;
-            m_durationsMs.push_back(std::max(20, sampledDuration));
+
+                const int sourceFrame = keepCursor * info.frameCount / framesToUpload;
+                const int nextSourceFrame = (keepCursor + 1) * info.frameCount / framesToUpload;
+
+                if (index == sourceFrame) {
+                    if (uploadWidth != width || uploadHeight != height) {
+                        for (int y = 0; y < uploadHeight; ++y) {
+                            const int sourceY = y * height / uploadHeight;
+                            for (int x = 0; x < uploadWidth; ++x) {
+                                const int sourceX = x * width / uploadWidth;
+                                const auto* pixel = rgba +
+                                    (static_cast<std::size_t>(sourceY) * width + sourceX) * 4u;
+                                auto* target = scaled.data() +
+                                    (static_cast<std::size_t>(y) * uploadWidth + x) * 4u;
+                                std::copy_n(pixel, 4, target);
+                            }
+                        }
+                    } else {
+                        std::memcpy(scaled.data(), rgba, bytesPerFrame);
+                    }
+                    durationAccum = delayMs;
+                    holding = true;
+                } else if (holding && index > sourceFrame && index < nextSourceFrame) {
+                    durationAccum += delayMs;
+                }
+
+                if (holding && (index + 1 >= nextSourceFrame || stillOnly)) {
+                    repairWireframeAlpha(scaled.data(), uploadWidth, uploadHeight);
+                    nxui::Texture texture;
+                    if (!texture.loadFromPixels(
+                            gpu, ren, scaled.data(), uploadWidth, uploadHeight)) {
+                        uploadOk = false;
+                        return false;
+                    }
+                    m_frames.push_back(std::move(texture));
+                    m_durationsMs.push_back(std::max(20, durationAccum));
+                    ++keepCursor;
+                    holding = false;
+                    durationAccum = 0;
+                    if (stillOnly || keepCursor >= framesToUpload)
+                        return false;
+                }
+                return true;
+            });
+
+        if (!streamed || m_frames.empty()) {
+            m_frames.clear();
+            m_durationsMs.clear();
+            if (!streamed)
+                DebugLog::log("[sidebar-anim] GIF decode failed: %s", webpPath.c_str());
+            return false;
         }
-        stbi_image_free(decoded);
-        if (delays) stbi_image_free(delays);
         DebugLog::log("[sidebar-anim] loaded GIF frames=%d/%d size=%dx%d from %s",
-                      static_cast<int>(m_frames.size()), frameCount,
+                      static_cast<int>(m_frames.size()), info.frameCount,
                       uploadWidth, uploadHeight, webpPath.c_str());
-        return !m_frames.empty();
+        return true;
     }
 
     WebPData webpData;

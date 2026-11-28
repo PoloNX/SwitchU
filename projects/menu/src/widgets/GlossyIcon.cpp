@@ -8,14 +8,15 @@
 #include "core/UiMetrics.hpp"
 #include <nxui/core/Renderer.hpp>
 #include <nxui/core/Font.hpp>
+#include <nxui/core/GifDecode.hpp>
 #include <nxui/core/ThreadPool.hpp>
-#include <nxui/third_party/stb/stb_image.h>
 #include <algorithm>
 #include <atomic>
 #include <cctype>
 #include <chrono>
 #include <ctime>
 #include <cmath>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 struct WidgetGifDecodeState {
@@ -84,22 +85,26 @@ void decodeWidgetGif(const std::string& path,
         state->cancelled.load())
         return;
 
-    int* delays = nullptr;
-    int width = 0;
-    int height = 0;
-    int frameCount = 0;
-    int channels = 0;
-    stbi_uc* decoded = stbi_load_gif_from_memory(
-        bytes.data(), static_cast<int>(bytes.size()), &delays,
-        &width, &height, &frameCount, &channels, 4);
-    if (!decoded || width <= 0 || height <= 0 || frameCount <= 0) {
-        if (decoded) stbi_image_free(decoded);
-        if (delays) stbi_image_free(delays);
+    nxui::gif::Info info;
+    if (!nxui::gif::probe(bytes.data(), bytes.size(), info)) {
+        DebugLog::log("[widget-gif] probe failed path=%s", path.c_str());
+        return;
+    }
+    constexpr std::int64_t kMaxPixels = 3840ll * 2160ll;
+    if (static_cast<std::int64_t>(info.width) * info.height > kMaxPixels) {
+        DebugLog::log("[widget-gif] refused %dx%d (>%dx%d) path=%s",
+                      info.width, info.height, 3840, 2160, path.c_str());
         return;
     }
 
-    int outputWidth = width;
-    int outputHeight = height;
+    const bool stillOnly = info.frameCount > 1000;
+    if (stillOnly) {
+        DebugLog::log("[widget-gif] %d frames > 1000; keeping still first frame path=%s",
+                      info.frameCount, path.c_str());
+    }
+
+    int outputWidth = info.width;
+    int outputHeight = info.height;
     if (outputWidth > kWidgetAnimationMaximumSide ||
         outputHeight > kWidgetAnimationMaximumSide) {
         const float scale = std::min(
@@ -110,7 +115,7 @@ void decodeWidgetGif(const std::string& path,
     }
     const std::size_t bytesPerFrame = static_cast<std::size_t>(outputWidth) *
         outputHeight * 4u;
-    const int selectedFrameCount = std::min(frameCount, static_cast<int>(
+    const int selectedFrameCount = stillOnly ? 1 : std::min(info.frameCount, static_cast<int>(
         std::max<std::size_t>(1u, kWidgetAnimationGpuBytes /
             std::max<std::size_t>(1u, bytesPerFrame))));
 
@@ -118,39 +123,66 @@ void decodeWidgetGif(const std::string& path,
     state->height = outputHeight;
     state->frames.reserve(static_cast<std::size_t>(selectedFrameCount));
     state->durationsMs.reserve(static_cast<std::size_t>(selectedFrameCount));
-    for (int frame = 0; frame < selectedFrameCount && !state->cancelled.load(); ++frame) {
-        const int sourceFrame = frame * frameCount / selectedFrameCount;
-        const int nextSourceFrame = (frame + 1) * frameCount / selectedFrameCount;
-        const auto* source = decoded +
-            static_cast<std::size_t>(sourceFrame) * width * height * 4u;
-        std::vector<std::uint8_t> pixels(bytesPerFrame);
-        if (outputWidth == width && outputHeight == height) {
-            std::copy_n(source, bytesPerFrame, pixels.data());
-        } else {
-            for (int y = 0; y < outputHeight; ++y) {
-                const int sourceY = y * height / outputHeight;
-                for (int x = 0; x < outputWidth; ++x) {
-                    const int sourceX = x * width / outputWidth;
-                    const auto* pixel = source +
-                        (static_cast<std::size_t>(sourceY) * width + sourceX) * 4u;
-                    auto* target = pixels.data() +
-                        (static_cast<std::size_t>(y) * outputWidth + x) * 4u;
-                    std::copy_n(pixel, 4, target);
-                }
+
+    int keepCursor = 0;
+    int durationAccum = 0;
+    bool holding = false;
+    std::vector<std::uint8_t> held(bytesPerFrame);
+
+    const bool streamed = nxui::gif::decode(
+        bytes.data(), bytes.size(),
+        [&](const std::uint8_t* rgba, int width, int height, int delayMs, int index) {
+            if (state->cancelled.load())
+                return false;
+            if (stillOnly) {
+                if (index > 0)
+                    return false;
+            } else if (keepCursor >= selectedFrameCount) {
+                return false;
             }
-        }
-        int duration = 0;
-        for (int sourceIndex = sourceFrame;
-             sourceIndex < nextSourceFrame; ++sourceIndex)
-            duration += delays ? delays[sourceIndex] : 100;
-        state->frames.push_back(std::move(pixels));
-        state->durationsMs.push_back(std::max(20, duration));
-    }
-    stbi_image_free(decoded);
-    if (delays) stbi_image_free(delays);
-    if (state->cancelled.load()) {
+
+            const int sourceFrame = keepCursor * info.frameCount / selectedFrameCount;
+            const int nextSourceFrame = (keepCursor + 1) * info.frameCount / selectedFrameCount;
+
+            if (index == sourceFrame) {
+                if (outputWidth == width && outputHeight == height) {
+                    std::copy_n(rgba, bytesPerFrame, held.data());
+                } else {
+                    for (int y = 0; y < outputHeight; ++y) {
+                        const int sourceY = y * height / outputHeight;
+                        for (int x = 0; x < outputWidth; ++x) {
+                            const int sourceX = x * width / outputWidth;
+                            const auto* pixel = rgba +
+                                (static_cast<std::size_t>(sourceY) * width + sourceX) * 4u;
+                            auto* target = held.data() +
+                                (static_cast<std::size_t>(y) * outputWidth + x) * 4u;
+                            std::copy_n(pixel, 4, target);
+                        }
+                    }
+                }
+                durationAccum = delayMs;
+                holding = true;
+            } else if (holding && index > sourceFrame && index < nextSourceFrame) {
+                durationAccum += delayMs;
+            }
+
+            if (holding && (index + 1 >= nextSourceFrame || stillOnly)) {
+                state->frames.push_back(held);
+                state->durationsMs.push_back(std::max(20, durationAccum));
+                ++keepCursor;
+                holding = false;
+                durationAccum = 0;
+                if (stillOnly || keepCursor >= selectedFrameCount)
+                    return false;
+            }
+            return true;
+        });
+
+    if (!streamed || state->frames.empty() || state->cancelled.load()) {
         state->frames.clear();
         state->durationsMs.clear();
+        if (!streamed && !state->cancelled.load())
+            DebugLog::log("[widget-gif] decode failed path=%s", path.c_str());
     }
     state->decodeMilliseconds = std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::steady_clock::now() - started).count();
