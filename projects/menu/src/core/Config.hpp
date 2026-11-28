@@ -49,6 +49,9 @@ struct AppConfig {
     bool  clockUse12Hour = false;
     // R3 "Info" toggle: show/hide the controller-button legend (Info stays).
     bool  actionHintsVisible = true;
+    // HOME page chevrons beside the grid. ZL/ZR and swipe still page when off;
+    // the add-page (+) and delete-page affordances stay visible.
+    bool  showPageArrows = true;
     // Alternate to Nintendo auto clock correction: HTTPS Date sync on boot.
     bool  webClockSyncEnabled = false;
     bool  accessibilityEnabled = true;

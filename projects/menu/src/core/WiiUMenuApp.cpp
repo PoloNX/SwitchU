@@ -10685,8 +10685,9 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
             a.press = std::max(0.f, a.press - dt / kPageArrowKick);
         };
         m_addPageMode = addPageAvailable();
-        step(m_arrowAnimLeft, paging && page > 0);
-        step(m_arrowAnimRight, (paging && page < total - 1) || m_addPageMode);
+        step(m_arrowAnimLeft, paging && page > 0 && m_config.showPageArrows);
+        step(m_arrowAnimRight,
+             (paging && page < total - 1 && m_config.showPageArrows) || m_addPageMode);
 
         {
             const float d = dt / kPageArrowFade;

@@ -322,6 +322,8 @@
       "performance_balanced": "Balanced",
       "orientation_button": "HOME Orientation Button",
       "orientation_button_desc": "Cycle orientation button next to Change View on HOME.",
+      "page_arrows": "Page arrows",
+      "page_arrows_desc": "Show the arrows beside HOME pages. ZL/ZR still turn pages.",
       "cycle_landscape": "Landscape",
       "cycle_rot90": "Portrait (90°)",
       "cycle_rot180": "Landscape Flipped (180°)",

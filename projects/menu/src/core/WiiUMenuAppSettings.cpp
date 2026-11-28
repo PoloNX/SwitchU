@@ -307,6 +307,7 @@ void WiiUMenuApp::createSettings() {
     m_settings->setInstantCursorMotion(m_config.cursorMotionMode == 1);
     m_settings->setWireframeState(m_showWireframe);
     m_settings->setUiPerformanceModeState(m_config.uiPerformanceMode);
+    m_settings->setShowPageArrowsState(m_config.showPageArrows);
     m_settings->setHomeOrientationState(m_config.homeOrientation,
                                         m_config.homeOrientationButton,
                                         m_config.homeOrientationCycle,
@@ -386,6 +387,12 @@ void WiiUMenuApp::createSettings() {
                                                 m_config.homeOrientationCycle,
                                                 m_config.separatePortraitLayout);
         }
+    });
+    m_settings->onShowPageArrowsChange([this](bool enabled) {
+        if (m_config.showPageArrows == enabled)
+            return;
+        m_config.showPageArrows = enabled;
+        m_config.save();
     });
     m_settings->onHomeOrientationCycleChange([this](std::uint8_t mask) {
         m_config.homeOrientationCycle = mask;
