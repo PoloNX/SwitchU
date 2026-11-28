@@ -3,6 +3,7 @@
 #include "core/ChunkedIo.hpp"
 #include "core/DebugLog.hpp"
 
+#include <nxui/core/ImageDecode.hpp>
 #include <nxui/third_party/stb/stb_image.h>
 
 #include <algorithm>
@@ -41,6 +42,7 @@ static_assert(sizeof(ArtworkCacheHeader) == 40);
 // stbi_load reads through stdio about a kilobyte at a time, so a multi-MB
 // SteamGridDB PNG cost thousands of SD round trips (load=561ms for a 4.4 MB
 // logo). Read the file in large chunks and decode from memory instead.
+// Size first: over 3840x2160 refused; 2 MiP+ decode one at a time.
 stbi_uc* loadSourceRgba(const std::string& source, int& width, int& height,
                         int& channels) {
     std::ifstream input(source, std::ios::binary | std::ios::ate);
@@ -50,6 +52,12 @@ stbi_uc* loadSourceRgba(const std::string& source, int& width, int& height,
     input.seekg(0);
     std::vector<stbi_uc> bytes(static_cast<std::size_t>(size));
     if (!switchu::io::readChunked(input, bytes.data(), bytes.size())) return nullptr;
+    if (!stbi_info_from_memory(bytes.data(), static_cast<int>(bytes.size()),
+                               &width, &height, &channels)
+        || !nxui::image::sizeAllowed(width, height, source.c_str())) {
+        return nullptr;
+    }
+    nxui::image::BigDecode one(width, height);
     return stbi_load_from_memory(bytes.data(), static_cast<int>(bytes.size()),
                                  &width, &height, &channels, 4);
 }

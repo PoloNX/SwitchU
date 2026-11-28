@@ -3,6 +3,7 @@
 #include "themeshop/ThemeHttp.hpp"
 
 #include <nxui/core/I18n.hpp>
+#include <nxui/core/ImageDecode.hpp>
 #include <nxui/core/Input.hpp>
 #include <nxui/core/Renderer.hpp>
 #include <nxui/third_party/stb/stb_image.h>
@@ -388,6 +389,12 @@ SteamGridDbPickerScreen::DecodedImage SteamGridDbPickerScreen::decodePreview(
     DecodedImage out;
     if (bytes.empty() || maxW <= 0 || maxH <= 0) return out;
     int width = 0, height = 0, channels = 0;
+    if (!stbi_info_from_memory(bytes.data(), static_cast<int>(bytes.size()),
+                               &width, &height, &channels)
+        || !nxui::image::sizeAllowed(width, height, "(sgdb preview)")) {
+        return out;
+    }
+    nxui::image::BigDecode one(width, height);
     stbi_uc* raw = stbi_load_from_memory(bytes.data(), static_cast<int>(bytes.size()),
                                          &width, &height, &channels, 4);
     if (!raw || width <= 0 || height <= 0) {

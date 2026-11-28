@@ -11,6 +11,7 @@
 
 #include <nxui/core/GpuDevice.hpp>
 #include <nxui/core/I18n.hpp>
+#include <nxui/core/ImageDecode.hpp>
 #include <nxui/core/Renderer.hpp>
 #include <nxui/core/ThreadPool.hpp>
 #include <nxui/third_party/stb/stb_image.h>
@@ -66,48 +67,18 @@ bool decodeCommunityCoverPixels(const std::vector<std::uint8_t>& bytes,
     if (bytes.empty())
         return false;
 
-    int w = 0, h = 0, ch = 0;
-    std::uint8_t* pixels = stbi_load_from_memory(
-        bytes.data(), static_cast<int>(bytes.size()), &w, &h, &ch, 4);
-    if (!pixels || w <= 0 || h <= 0) {
-        if (pixels)
-            stbi_image_free(pixels);
+    int w = 0, h = 0;
+    std::uint8_t* owned = nxui::image::decodeMemory(
+        bytes.data(), bytes.size(), maxSide, w, h);
+    if (!owned || w <= 0 || h <= 0) {
+        if (owned)
+            std::free(owned);
         return false;
-    }
-
-    std::uint8_t* owned = pixels;
-    bool stbiOwned = true;
-    if (maxSide > 0 && (w > maxSide || h > maxSide)) {
-        const float scale = std::min(static_cast<float>(maxSide) / static_cast<float>(w),
-                                     static_cast<float>(maxSide) / static_cast<float>(h));
-        const int dw = std::max(1, static_cast<int>(w * scale));
-        const int dh = std::max(1, static_cast<int>(h * scale));
-        auto* scaled = static_cast<std::uint8_t*>(
-            std::malloc(static_cast<std::size_t>(dw) * static_cast<std::size_t>(dh) * 4u));
-        if (scaled) {
-            for (int y = 0; y < dh; ++y) {
-                const int sy = y * h / dh;
-                for (int x = 0; x < dw; ++x) {
-                    const int sx = x * w / dw;
-                    std::memcpy(scaled + (static_cast<std::size_t>(y) * dw + x) * 4u,
-                                pixels + (static_cast<std::size_t>(sy) * w + sx) * 4u,
-                                4u);
-                }
-            }
-            stbi_image_free(pixels);
-            owned = scaled;
-            stbiOwned = false;
-            w = dw;
-            h = dh;
-        }
     }
 
     outPixels.resize(static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4u);
     std::memcpy(outPixels.data(), owned, outPixels.size());
-    if (stbiOwned)
-        stbi_image_free(owned);
-    else
-        std::free(owned);
+    std::free(owned);
     outW = w;
     outH = h;
     return true;
