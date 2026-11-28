@@ -615,10 +615,17 @@ protected:
             const std::string value = fitTextToWidth(valueFont, entry.value, kValueScale, cell.width);
             const float labelH = labelFont->measure(label).y * kLabelScale;
             const float valueH = valueFont->measure(value).y * kValueScale;
+            const float labelW = labelFont->measure(label).x * kLabelScale;
+            const float valueW = valueFont->measure(value).x * kValueScale;
             const float stackH = labelH + 2.f + valueH;
             const float ty = cell.y + std::max(0.f, (cell.height - stackH) * 0.5f);
-            ren.drawText(label, {cell.x, ty}, labelFont, labelCol, kLabelScale);
-            ren.drawText(value, {cell.x, ty + labelH + 2.f}, valueFont, valueCol, kValueScale);
+            // Center label + value in each column so section titles read clearer.
+            ren.drawText(label,
+                         {cell.x + std::max(0.f, (cell.width - labelW) * 0.5f), ty},
+                         labelFont, labelCol, kLabelScale);
+            ren.drawText(value,
+                         {cell.x + std::max(0.f, (cell.width - valueW) * 0.5f), ty + labelH + 2.f},
+                         valueFont, valueCol, kValueScale);
 
             ++col;
             if (col >= cols)

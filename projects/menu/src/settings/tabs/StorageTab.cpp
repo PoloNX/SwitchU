@@ -256,7 +256,7 @@ SettingsScreen::Tab settings::tabs::StorageTab::build(SettingsScreen& screen) {
     uint64_t sdUsed = sdOk ? (sdTotal - sdFree) : 0;
 
     {
-        // One compact deck: System Memory + microSD, each with Capacity/Available/Used on one row.
+        // One compact deck: System Memory + microSD, each with Capacity/Used/Available.
         SettingItem deck;
         deck.label = i18n.tr("settings.storage.summary", "Storage");
         deck.type = ItemType::InfoDeck;
@@ -275,9 +275,9 @@ SettingsScreen::Tab settings::tabs::StorageTab::build(SettingsScreen& screen) {
             deck.deckEntries.push_back({
                 i18n.tr("settings.storage.capacity", "Capacity"), formatBytes(internalTotal)});
             deck.deckEntries.push_back({
-                i18n.tr("settings.storage.available", "Available"), formatBytes(internalFree)});
-            deck.deckEntries.push_back({
                 i18n.tr("settings.storage.used", "Used"), formatBytes(internalUsed)});
+            deck.deckEntries.push_back({
+                i18n.tr("settings.storage.available", "Available"), formatBytes(internalFree)});
         } else {
             deck.deckEntries.push_back({
                 i18n.tr("settings.storage.summary", "Summary"),
@@ -297,9 +297,9 @@ SettingsScreen::Tab settings::tabs::StorageTab::build(SettingsScreen& screen) {
             deck.deckEntries.push_back({
                 i18n.tr("settings.storage.capacity", "Capacity"), formatBytes(sdTotal)});
             deck.deckEntries.push_back({
-                i18n.tr("settings.storage.available", "Available"), formatBytes(sdFree)});
-            deck.deckEntries.push_back({
                 i18n.tr("settings.storage.used", "Used"), formatBytes(sdUsed)});
+            deck.deckEntries.push_back({
+                i18n.tr("settings.storage.available", "Available"), formatBytes(sdFree)});
         } else {
             deck.deckEntries.push_back({
                 i18n.tr("settings.storage.summary", "Summary"),
