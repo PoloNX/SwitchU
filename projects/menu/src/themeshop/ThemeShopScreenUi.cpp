@@ -3001,9 +3001,9 @@ void ThemeShopScreen::drawCustomContent(nxui::Renderer& ren, const nxui::Rect&, 
     if (count > 0) {
         if (isIconsTab()) {
             subtitle = (count == 1)
-                ? i18n.tr("themeshop.count.icon_one", "1 icon")
+                ? i18n.tr("themeshop.count.icon_pack_one", "1 icon pack")
                 : (std::to_string(count) + " "
-                   + i18n.tr("themeshop.count.icons", "icons"));
+                   + i18n.tr("themeshop.count.icon_packs", "icon packs"));
         } else {
             subtitle = (count == 1)
                 ? i18n.tr("themeshop.count.theme_one", "1 theme")
@@ -3203,15 +3203,8 @@ void ThemeShopScreen::drawCustomContent(nxui::Renderer& ren, const nxui::Rect&, 
         }
     }
 
-    if ((isCommunityTab() || isIconsShopMode())
-        && !m_communityTransferState.label().empty()
-        && m_packageTransferState.label().empty()) {
-        ren.drawText(m_communityTransferState.label(),
-                     {layout.header.x, layout.header.bottom() - 6.f},
-                     m_smallFont,
-                     m_theme->textSecondary.withAlpha(0.78f * contentOpacity),
-                     0.72f);
-    }
+    // Catalog success used to print "N themes available." under the title; the
+    // count subtitle owns that slot now (Refresh chrome covers in-flight state).
 
     // Same catalog cube for Theme Shop Community and Icon Shop — including the
     // brief window before the first fetch has started (revision still 0).
