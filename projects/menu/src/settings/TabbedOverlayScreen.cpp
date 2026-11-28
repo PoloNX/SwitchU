@@ -209,42 +209,29 @@ protected:
         if (m_accentReveal <= 0.01f)
             return;
 
-        // Dissected focus ring: same geometry/pulse as SelectionCursor, clipped
-        // to the left edge so only the curved left stroke remains.
-        constexpr float kBorderW = 2.6f;
+        // Fill the dissected focus-ring left edge: draw the same rounded body the
+        // cursor uses, clipped to a narrow left cap that grows from center.
         constexpr float kCornerR = 16.f; // matches moveTo(..., 16.f, ...) on tabs
+        constexpr float kCapW = 8.f;
         constexpr float kWaveSpeed = 3.5f;
         const float reveal = m_accentReveal;
         const float grow = 1.f - (1.f - reveal) * (1.f - reveal) * (1.f - reveal); // outCubic
         const float wave = std::sin(m_accentTime * kWaveSpeed) * 0.5f + 0.5f;
-        const float outerAlpha = (0.28f + 0.22f * wave) * opacity() * grow;
-        const float innerAlpha = (0.72f + 0.20f * wave) * opacity() * grow;
+        const float softAlpha = (0.28f + 0.22f * wave) * opacity() * grow;
+        const float fillAlpha = (0.72f + 0.20f * wave) * opacity() * grow;
 
-        // Same base rect the focus cursor uses for tabs (expanded 1px).
         nxui::Rect base = r.expanded(1.f);
-        nxui::Rect outerR = base.expanded(5.f);
-        nxui::Rect innerR = base.expanded(2.f);
+        nxui::Rect softR = base.expanded(5.f);
+        nxui::Rect fillR = base.expanded(2.f);
 
-        // Grow/shrink the visible band from the vertical center.
-        const float fullH = outerR.height;
+        const float fullH = fillR.height;
         const float bandH = std::max(1.f, fullH * grow);
-        const float bandY = outerR.y + (fullH - bandH) * 0.5f;
-        // Wide enough for the left rounded corners + stroke, nothing past mid-tab.
-        const float clipW = kCornerR + kBorderW + 10.f;
-        nxui::Rect leftClip = {
-            outerR.x - 3.f,
-            bandY,
-            clipW,
-            bandH
-        };
+        const float bandY = fillR.y + (fullH - bandH) * 0.5f;
+        const float capW = std::max(2.f, kCapW * std::max(0.35f, grow));
 
-        ren.pushClipRect(leftClip);
-        ren.drawRoundedRectOutline(outerR,
-                                   m_accentColor.withAlpha(outerAlpha * 0.55f),
-                                   kCornerR + 5.f, kBorderW + 1.5f);
-        ren.drawRoundedRectOutline(innerR,
-                                   m_accentColor.withAlpha(innerAlpha),
-                                   kCornerR + 2.f, kBorderW);
+        ren.pushClipRect({softR.x - 2.f, bandY - 2.f, capW + 4.f, bandH + 4.f});
+        ren.drawRoundedRect(softR, m_accentColor.withAlpha(softAlpha * 0.45f), kCornerR + 5.f);
+        ren.drawRoundedRect(fillR, m_accentColor.withAlpha(fillAlpha), kCornerR + 2.f);
         ren.popClipRect();
     }
 
