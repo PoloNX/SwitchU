@@ -710,39 +710,7 @@ void HeroCustomizeScreen::onRender(nxui::Renderer& renderer) {
             : i18n.tr("game.steamgriddb.hero_fit_fit", "Fit");
         const nxui::Rect crop = cropButtonRect(content, frame);
         drawActionButton(renderer, crop, fitLabel, true, false);
-        if (m_smallFont) {
-            const std::string hint = i18n.tr(
-                "game.steamgriddb.customize_hero_adjust_hints",
-                "Drag/Stick pan  ·  Pinch/R-Stick zoom  ·  X crop  ·  Y reset  ·  A/B done");
-            constexpr float hintScale = 0.86f;
-            const float tw = m_smallFont->measure(hint).x * hintScale;
-            const float th = std::max(16.f, m_smallFont->measure(hint).y * hintScale);
-            if (isPortraitCanvas()) {
-                // Flip-Grip: Fill is on the Save row — legend gets the full
-                // width under the preview so the long hint isn't crushed.
-                const float hintX = content.x + std::max(0.f, (content.width - tw) * 0.5f);
-                renderer.drawText(hint,
-                                  {hintX, frame.bottom() + 10.f},
-                                  m_smallFont, m_theme->textSecondary, hintScale);
-            } else {
-                // Landscape HOME: Fill under preview; legend in the remaining span.
-                const float legendLeft = crop.right() + 16.f;
-                const float legendSpan = std::max(0.f, content.right() - legendLeft);
-                const float hintX = legendLeft + std::max(0.f, (legendSpan - tw) * 0.5f);
-                renderer.drawText(hint,
-                                  {hintX, crop.y + (crop.height - th) * 0.5f},
-                                  m_smallFont, m_theme->textSecondary, hintScale);
-            }
-        }
-    } else if (m_focus == FocusItem::Preview && m_smallFont) {
-        const std::string hint = i18n.tr(
-            "game.steamgriddb.customize_hero_select_hint",
-            "A to adjust image");
-        constexpr float selectScale = 0.88f;
-        const float tw = m_smallFont->measure(hint).x * selectScale;
-        renderer.drawText(hint,
-                          {frame.x + (frame.width - tw) * 0.5f, frame.bottom() + 8.f},
-                          m_smallFont, m_theme->textSecondary, selectScale);
+        // Adjust / select hints live in the universal legend (no baked caption).
     }
 
     drawActionButton(renderer, saveButtonRect(content),

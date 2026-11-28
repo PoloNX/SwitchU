@@ -929,17 +929,15 @@ public:
         m_secondaryBtn->addChild(m_secondaryLabel);
         m_right->addChild(m_secondaryBtn);
 
-        // Primary action is a value-style link (no button box).
+        m_btn = std::make_shared<ActionButton>();
+        m_btn->setCornerRadius(9.f);
         m_btnLabel = std::make_shared<nxui::Label>(item.effectiveButtonLabel());
-        m_btnLabel->setScale(0.82f);
-        m_btnLabel->setHAlign(nxui::Label::HAlign::Right);
+        m_btnLabel->setScale(0.84f);
+        m_btnLabel->setHAlign(nxui::Label::HAlign::Center);
         m_btnLabel->setVAlign(nxui::Label::VAlign::Center);
-        m_chevron = std::make_shared<nxui::Label>("\u203A");
-        m_chevron->setScale(0.82f);
-        m_chevron->setHAlign(nxui::Label::HAlign::Left);
-        m_chevron->setVAlign(nxui::Label::VAlign::Center);
-        m_right->addChild(m_btnLabel);
-        m_right->addChild(m_chevron);
+        m_btnLabel->setGrow(1.f);
+        m_btn->addChild(m_btnLabel);
+        m_right->addChild(m_btn);
     }
 protected:
     float preferredRightWidth(float rowWidth) const override {
@@ -954,15 +952,11 @@ protected:
         const float alpha = contentOpacity();
         const bool hasSecondary = !m_item.secondaryButtonLabel.empty();
         const bool destructive = m_item.destructive;
-        constexpr float kValueScale = 0.82f;
-        constexpr float kChevronGap = 6.f;
-        constexpr float kBtnGap = 8.f;
 
         if (rowSmallFont != m_cachedLabelFont) {
             m_cachedLabelFont = rowSmallFont;
             if (rowSmallFont) {
                 m_btnLabel->setFont(rowSmallFont);
-                m_chevron->setFont(rowSmallFont);
                 m_secondaryLabel->setFont(rowSmallFont);
             }
         }
@@ -978,60 +972,60 @@ protected:
 
         m_secondaryBtn->setVisible(hasSecondary);
         m_secondaryLabel->setVisible(hasSecondary);
-        m_chevron->setVisible(!destructive);
 
         float btnH = std::max(30.f, rect().height - 16.f);
+        float primaryW = std::max(120.f, std::min(rightRect.width * (hasSecondary ? 0.58f : 1.f),
+                                                   rect().width * 0.28f));
         float secondaryW = hasSecondary ? std::max(48.f, std::min(64.f, rightRect.width * 0.22f)) : 0.f;
-        float linkMaxW = std::max(80.f, rightRect.width - (hasSecondary ? secondaryW + kBtnGap : 0.f));
-
-        float chevronW = 0.f;
-        if (!destructive && rowSmallFont)
-            chevronW = std::max(8.f, rowSmallFont->measure("\u203A").x * kValueScale);
-        float labelMaxW = std::max(0.f, linkMaxW - (destructive ? 0.f : chevronW + kChevronGap));
-        std::string fitted = fitTextToWidth(rowSmallFont, m_cachedButtonText, kValueScale, labelMaxW);
-        if (fitted != m_cachedFittedText) {
-            m_cachedFittedText = fitted;
-            m_btnLabel->setText(m_cachedFittedText);
+        constexpr float kBtnGap = 8.f;
+        float totalW = primaryW + (hasSecondary ? secondaryW + kBtnGap : 0.f);
+        if (totalW > rightRect.width) {
+            const float scale = rightRect.width / std::max(1.f, totalW);
+            primaryW *= scale;
+            secondaryW *= scale;
+            totalW = rightRect.width;
         }
-        float labelW = 0.f;
-        if (rowSmallFont && !m_cachedFittedText.empty())
-            labelW = std::min(labelMaxW, rowSmallFont->measure(m_cachedFittedText).x * kValueScale);
 
+        // Select on the left, × on the right of the pair.
         nxui::Rect secondaryRect = {
             rightRect.right() - secondaryW,
             rightRect.y + (rightRect.height - btnH) * 0.5f,
             secondaryW,
             btnH
         };
-        const float linkRight = hasSecondary ? secondaryRect.x - kBtnGap : rightRect.right();
-        const float chevronX = destructive ? linkRight : (linkRight - chevronW);
-        const float labelX = chevronX - (destructive ? 0.f : kChevronGap) - labelW;
         nxui::Rect primaryRect = {
-            labelX,
+            hasSecondary ? secondaryRect.x - kBtnGap - primaryW
+                         : rightRect.right() - primaryW,
             rightRect.y + (rightRect.height - btnH) * 0.5f,
-            (destructive ? labelW : (labelW + kChevronGap + chevronW)),
+            primaryW,
             btnH
         };
 
+        // Single-button rows keep the normal full-row focus treatment (card +
+        // cursor). Dual-button rows light only the focused Select/× control.
+        const bool primaryFocused = hasSecondary && m_item.contentFocused
+            && m_item.actionButtonFocus == 0;
         const bool secondaryFocused = hasSecondary && m_item.contentFocused
             && m_item.actionButtonFocus == 1;
 
+        m_btn->setTheme(rowTheme);
+        m_btn->setDanger(destructive);
+        m_btn->setVisualState(alpha, primaryFocused ? 1.f : 0.f, 1.f);
+        m_btn->setRect(primaryRect);
         m_btnLabel->setOpacity(alpha);
-        m_chevron->setOpacity(alpha);
         if (rowTheme) {
-            const bool light = rowTheme->mode == nxui::ThemeMode::Light;
-            const nxui::Color linkCol = destructive
-                ? (light ? nxui::Color(0.80f, 0.16f, 0.16f, 1.f)
-                         : nxui::Color(0.96f, 0.36f, 0.36f, 1.f))
-                : rowTheme->cursorNormal;
-            m_btnLabel->setTextColor(linkCol);
-            m_chevron->setTextColor(rowTheme->textSecondary);
+            if (destructive) {
+                const bool light = rowTheme->mode == nxui::ThemeMode::Light;
+                m_btnLabel->setTextColor(light
+                    ? nxui::Color(0.80f, 0.16f, 0.16f, 1.f)
+                    : nxui::Color(0.96f, 0.36f, 0.36f, 1.f));
+            } else {
+                m_btnLabel->setTextColor(rowTheme->textPrimary);
+            }
         }
-        m_btnLabel->setRect({labelX, primaryRect.y, labelW, primaryRect.height});
-        if (!destructive)
-            m_chevron->setRect({chevronX, primaryRect.y, chevronW, primaryRect.height});
-        else
-            m_chevron->setRect({primaryRect.x, primaryRect.y, 0.f, 0.f});
+        m_btnLabel->setRect({primaryRect.x + 10.f, primaryRect.y + 4.f,
+                             std::max(0.f, primaryRect.width - 20.f),
+                             std::max(0.f, primaryRect.height - 8.f)});
         m_item.primaryHit = primaryRect;
 
         if (hasSecondary) {
@@ -1050,13 +1044,12 @@ protected:
         }
     }
 private:
+    std::shared_ptr<ActionButton> m_btn;
     std::shared_ptr<nxui::Label> m_btnLabel;
-    std::shared_ptr<nxui::Label> m_chevron;
     std::shared_ptr<ActionButton> m_secondaryBtn;
     std::shared_ptr<nxui::Label> m_secondaryLabel;
     nxui::Font* m_cachedLabelFont = nullptr;
     std::string m_cachedButtonText;
-    std::string m_cachedFittedText;
     std::string m_cachedSecondaryText;
 };
 

@@ -56,6 +56,8 @@ public:
     void show(const Request& request);
     void hide(bool accepted);
     bool isActive() const { return m_active || m_animatingOut; }
+    bool fieldFocused() const { return m_focusField; }
+    bool isPassword() const { return m_request.password; }
     const std::string& text() const { return m_text; }
     // Logical canvas (1280×720 landscape, 720×1280 portrait).
     void setCanvasSize(float width, float height);

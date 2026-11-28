@@ -27,6 +27,7 @@ public:
     void show(std::uint64_t titleId, const std::string& title);
     void hide();
     bool isActive() const { return m_active; }
+    bool isAdjusting() const { return m_adjusting; }
     std::uint64_t titleId() const { return m_titleId; }
 
     void onClosed(std::function<void()> cb) { m_closedCb = std::move(cb); }

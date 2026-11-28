@@ -1275,32 +1275,5 @@ void TextEntryScreen::onContentRender(nxui::Renderer& ren) {
         }
     }
 
-    const nxui::Rect board = keyboardBoardRect();
-    const float hScale = hintScale();
-    const float hintY = board.bottom() + 6.f;
-    if (hintY + 28.f < panel.bottom() - 4.f) {
-        std::string hint;
-        if (m_focusField) {
-            hint = m_request.password
-                ? i18n.tr("text_entry.hint_field_password",
-                    "←/→ caret · L/R select · Y all · − show/hide · ZL clear · A keys · + OK · B cancel")
-                : i18n.tr("text_entry.hint_field",
-                    "←/→ caret · L/R select · Y all · ZL clear · A keys · + OK · B cancel");
-        } else if (m_request.password) {
-            hint = i18n.tr("text_entry.hint_password",
-                "↑ field · A type · X erase · Y shift · − show/hide · ZL clear · + OK · B cancel");
-        } else {
-            hint = i18n.tr("text_entry.hint",
-                "↑ field · A type · X erase · Y shift · L/R symbols · − size · ZR style · + OK · B cancel");
-        }
-        const nxui::Vec2 hintSize = m_smallFont->measure(hint);
-        // Shrink slightly if a long localization would overflow the panel.
-        float scale = hScale;
-        const float maxW = panel.width - m.inset * 2.f;
-        if (hintSize.x * scale > maxW)
-            scale = std::max(0.72f, maxW / std::max(1.f, hintSize.x));
-        ren.drawText(hint,
-                     {panel.x + (panel.width - hintSize.x * scale) * 0.5f, hintY},
-                     m_smallFont, m_theme->textSecondary.withAlpha(0.86f * alpha), scale);
-    }
+    // Keyboard shortcuts live in the universal legend (no baked caption).
 }

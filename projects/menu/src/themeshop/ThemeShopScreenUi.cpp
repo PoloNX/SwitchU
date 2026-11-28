@@ -24,7 +24,7 @@ constexpr float kHeaderHeight = 58.f;
 constexpr float kGridGapX = 16.f;
 constexpr float kGridGapY = 16.f;
 constexpr float kFooterHintHeight = 64.f;
-constexpr float kCardCaptionH = 48.f;
+constexpr float kCardCaptionH = 56.f;
 constexpr float kPreviewAspect = 16.f / 9.f;
 // Landscape: Refresh / Sort / Search share one chip width; clear is a compact ×.
 // Portrait: icon Refresh + narrower Sort/Search so shelf titles fit.
@@ -3688,7 +3688,7 @@ void ThemeShopScreen::drawCustomContent(nxui::Renderer& ren, const nxui::Rect&, 
             ? std::max(40.f, card.width - 18.f - titleReserve)
             : (card.width - 18.f);
         std::string titleFitted = ellipsize(m_font, titleText, titleMaxW, 0.82f);
-        const float titleY = card.bottom() - kCardCaptionH + 6.f;
+        const float titleY = card.bottom() - kCardCaptionH + 4.f;
         ren.drawText(titleFitted,
                      {card.x + 12.f, titleY},
                      m_font,
@@ -3737,12 +3737,12 @@ void ThemeShopScreen::drawCustomContent(nxui::Renderer& ren, const nxui::Rect&, 
                            shelfBadgeColors(ShelfBadgeStyle::Sounds, darkBadges));
         // Author only — eShop shelves don't dump source/version in the caption.
         if (!subtitleText.empty()) {
-            std::string subtitleFitted = ellipsize(m_smallFont, subtitleText, card.width - 24.f, 0.70f);
+            std::string subtitleFitted = ellipsize(m_smallFont, subtitleText, card.width - 24.f, 0.74f);
             ren.drawText(subtitleFitted,
-                         {card.x + 12.f, card.bottom() - 22.f},
+                         {card.x + 12.f, card.bottom() - 16.f},
                          m_smallFont,
-                         m_theme->textSecondary.withAlpha(0.78f * rowOpacity),
-                         0.70f);
+                         m_theme->textSecondary.withAlpha(0.82f * rowOpacity),
+                         0.74f);
         }
 
         // Hold grid focus until the detail close anim finishes, then snap once.

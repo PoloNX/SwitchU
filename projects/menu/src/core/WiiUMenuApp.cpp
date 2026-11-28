@@ -678,7 +678,8 @@ bool WiiUMenuApp::settingsLikeWindowActive() const {
         || (m_profileCarousel && m_profileCarousel->isActive())
         || (m_steamGridDbPicker && m_steamGridDbPicker->isActive())
         || (m_controllerTest && m_controllerTest->isActive())
-        || (m_heroCustomize && m_heroCustomize->isActive());
+        || (m_heroCustomize && m_heroCustomize->isActive())
+        || (m_textEntry && m_textEntry->isActive());
 }
 
 const TabbedOverlayScreen* WiiUMenuApp::activeTabbedWindow() const {
@@ -11472,8 +11473,13 @@ std::vector<WiiUMenuApp::ActionHint> WiiUMenuApp::buildActionHints() {
     // Cap screen hints so Info (always last) is not dropped by kHintMaxItems.
     if ((int)hints.size() > kHintMaxItems - 1)
         hints.resize((size_t)(kHintMaxItems - 1));
-    hints.push_back({buttonGlyph(nxui::Button::RStick),
-                     nxui::I18n::instance().tr("hint.info", "Info")});
+    // Hero adjust already binds R-Stick to zoom — don't also advertise Info on it.
+    const bool skipInfo = m_heroCustomize && m_heroCustomize->isActive()
+        && m_heroCustomize->isAdjusting();
+    if (!skipInfo) {
+        hints.push_back({buttonGlyph(nxui::Button::RStick),
+                         nxui::I18n::instance().tr("hint.info", "Info")});
+    }
     return hints;
 }
 
@@ -11538,8 +11544,28 @@ std::vector<WiiUMenuApp::ActionHint> WiiUMenuApp::buildScreenActionHints() {
         return hints;
     }
 
-    if (m_textEntry && m_textEntry->isActive())
+    if (m_textEntry && m_textEntry->isActive()) {
+        if (m_textEntry->fieldFocused()) {
+            add(dpadGlyph(), i18n.tr("hint.caret", "Caret"));
+            add(buttonGlyph(nxui::Button::A), i18n.tr("hint.keys", "Keys"));
+            add(buttonGlyph(nxui::Button::Y), i18n.tr("hint.select_all", "Select all"));
+            add(buttonGlyph(nxui::Button::ZL), i18n.tr("hint.clear", "Clear"));
+        } else {
+            add(buttonGlyph(nxui::Button::A), i18n.tr("hint.type", "Type"));
+            add(buttonGlyph(nxui::Button::X), i18n.tr("hint.erase", "Erase"));
+            add(buttonGlyph(nxui::Button::Y), i18n.tr("hint.shift", "Shift"));
+            if (m_textEntry->isPassword()) {
+                add(buttonGlyph(nxui::Button::Minus), i18n.tr("hint.show_hide", "Show/Hide"));
+                add(buttonGlyph(nxui::Button::ZL), i18n.tr("hint.clear", "Clear"));
+            } else {
+                add(buttonGlyph(nxui::Button::L) + buttonGlyph(nxui::Button::R),
+                    i18n.tr("hint.symbols", "Symbols"));
+            }
+        }
+        add(buttonGlyph(nxui::Button::Plus), i18n.tr("hint.ok", "OK"));
+        add(buttonGlyph(nxui::Button::B), i18n.tr("hint.cancel", "Cancel"));
         return hints;
+    }
 
     if (m_contextMenu && m_contextMenu->isActive()) {
         add(buttonGlyph(nxui::Button::A), i18n.tr("hint.select", "Select"));
@@ -11567,10 +11593,46 @@ std::vector<WiiUMenuApp::ActionHint> WiiUMenuApp::buildScreenActionHints() {
         return hints;
     }
 
+    if (m_heroCustomize && m_heroCustomize->isActive()) {
+        if (m_heroCustomize->isAdjusting()) {
+            add(buttonGlyph(nxui::Button::LStick), i18n.tr("hint.pan", "Pan"));
+            add(buttonGlyph(nxui::Button::RStick), i18n.tr("hint.zoom", "Zoom"));
+            add(buttonGlyph(nxui::Button::X), i18n.tr("hint.crop", "Crop"));
+            add(buttonGlyph(nxui::Button::Y), i18n.tr("hint.reset", "Reset"));
+            add(buttonGlyph(nxui::Button::A) + buttonGlyph(nxui::Button::B),
+                i18n.tr("hint.done", "Done"));
+        } else {
+            add(buttonGlyph(nxui::Button::A), i18n.tr("hint.select", "Select"));
+            add(buttonGlyph(nxui::Button::B), i18n.tr("hint.back", "Back"));
+        }
+        return hints;
+    }
+
     if (m_steamGridDbPicker && m_steamGridDbPicker->isActive()) {
-        add(buttonGlyph(nxui::Button::A), i18n.tr("hint.select", "Select"));
-        add(buttonGlyph(nxui::Button::B), i18n.tr("hint.back", "Back"));
+        if (m_steamGridDbPicker->isLoading()) {
+            add(buttonGlyph(nxui::Button::B), i18n.tr("hint.back", "Back"));
+            return hints;
+        }
+        if (m_steamGridDbPicker->pickingGame()) {
+            add(buttonGlyph(nxui::Button::A), i18n.tr("hint.choose_game", "Choose game"));
+            add(buttonGlyph(nxui::Button::B), i18n.tr("hint.back", "Back"));
+            add(buttonGlyph(nxui::Button::X), i18n.tr("hint.search", "Search"));
+            return hints;
+        }
+        if (m_steamGridDbPicker->candidateCount() <= 0) {
+            add(buttonGlyph(nxui::Button::B), i18n.tr("hint.back", "Back"));
+            add(buttonGlyph(nxui::Button::X), i18n.tr("hint.search", "Search"));
+            return hints;
+        }
+        add(buttonGlyph(nxui::Button::A), i18n.tr("hint.apply", "Apply"));
+        add(buttonGlyph(nxui::Button::B),
+            m_steamGridDbPicker->gameMatchCount() > 0
+                ? i18n.tr("hint.games", "Games")
+                : i18n.tr("hint.back", "Back"));
         add(buttonGlyph(nxui::Button::X), i18n.tr("hint.search", "Search"));
+        add(buttonGlyph(nxui::Button::ZL) + buttonGlyph(nxui::Button::ZR),
+            i18n.tr("hint.zoom", "Zoom") + " "
+                + std::to_string(m_steamGridDbPicker->zoomLevel() + 1) + "/5");
         return hints;
     }
 
@@ -11582,8 +11644,13 @@ std::vector<WiiUMenuApp::ActionHint> WiiUMenuApp::buildScreenActionHints() {
         return hints;
     }
 
-    if (m_controllerTest && m_controllerTest->isActive())
+    if (m_controllerTest && m_controllerTest->isActive()) {
+        add(buttonGlyph(nxui::Button::B),
+            i18n.tr("hint.hold_close", "Hold close"));
+        add(buttonGlyph(nxui::Button::X),
+            i18n.tr("hint.touch_test", "Touch test"));
         return hints;
+    }
 
     if (m_profileCarousel && m_profileCarousel->isActive()) {
         using Kind = ProfileCarouselScreen::CardKind;
@@ -11933,7 +12000,13 @@ void WiiUMenuApp::renderActionHintBar(nxui::Renderer& ren) {
             }
             return;
         }
-        float x = forceOneRow ? canvasW - kHintEdgeX - rowW : (canvasW - rowW) * 0.5f;
+        // Hero Save/Cancel sit bottom-right — keep the legend on the left so
+        // the capsules do not cover the primary actions.
+        const bool legendStartLeft =
+            (m_heroCustomize && m_heroCustomize->isActive());
+        float x = forceOneRow
+            ? (legendStartLeft ? kHintEdgeX : (canvasW - kHintEdgeX - rowW))
+            : (canvasW - rowW) * 0.5f;
         const float y = canvasH - kHintEdgeY - kHintCapH + (1.f - reveal) * 4.f;
         for (size_t i = 0; i < slots.size(); ++i) {
             if (!keep[i]) continue;

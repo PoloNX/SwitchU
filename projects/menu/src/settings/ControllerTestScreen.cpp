@@ -386,13 +386,7 @@ void ControllerTestScreen::render(nxui::Renderer& ren) {
                         m_theme->panelBorder.withAlpha(0.32f), m_theme->panelHighlight.withAlpha(0.10f), 26.f, alpha);
     ren.drawText(nxui::I18n::instance().tr("controller_test.title", "Controller Test"),
                  {p.x + 30.f, p.y + 24.f}, m_font, m_theme->textPrimary.withAlpha(alpha), 1.f);
-    const std::string closeHint = nxui::I18n::instance().tr(
-        "controller_test.close_hint", "Hold B 1 s or press HOME to close");
-    nxui::Vec2 closeSize = m_smallFont->measure(closeHint);
-    const float closeScale = isPortraitCanvas() ? 0.58f : 0.68f;
-    ren.drawText(closeHint,
-                 {p.right() - 30.f - closeSize.x * closeScale, p.y + 30.f},
-                 m_smallFont, m_theme->textSecondary.withAlpha(alpha), closeScale);
+    // Close hint lives in the universal legend.
     nxui::Rect stick, buttons, touch;
     contentPanelRects(scale, stick, buttons, touch);
     drawStickPanel(ren, stick, alpha);

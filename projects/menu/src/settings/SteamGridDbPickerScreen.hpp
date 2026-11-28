@@ -37,6 +37,10 @@ public:
     void hide();
     void wait();
     bool isActive() const { return m_active; }
+    bool isLoading() const { return m_loading; }
+    int zoomLevel() const { return m_zoomLevel; }
+    int candidateCount() const { return artworkCount(); }
+    int gameMatchCount() const { return gameListCount(); }
     // Logical canvas (1280×720 landscape, 720×1280 portrait).
     void setCanvasSize(float width, float height);
     bool pickingGame() const { return m_pickingGame; }

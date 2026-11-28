@@ -629,9 +629,6 @@ void SteamGridDbPickerScreen::onRender(nxui::Renderer& renderer) {
                                   m_theme->textPrimary, 1.05f);
                 textY += 34.f;
             }
-            renderer.drawText("B Back   X Try another search",
-                              {status.x + 40.f, status.y + status.height - 48.f},
-                              bodyFont, m_theme->textSecondary, 0.95f);
         }
         return;
     }
@@ -641,8 +638,8 @@ void SteamGridDbPickerScreen::onRender(nxui::Renderer& renderer) {
         const int visible = isPortraitCanvas() ? kPortraitGameListVisible : kGameListVisible;
         const int windowStart = std::max(0, std::min(m_selected - visible / 2,
                                                      std::max(0, count - visible)));
-        constexpr float rowH = 52.f;
-        constexpr float rowGap = 8.f;
+        constexpr float rowH = 62.f;
+        constexpr float rowGap = 10.f;
         const float listTop = gridTop;
         const float listBottom = footY - 16.f;
         const nxui::Rect listClip{
@@ -666,15 +663,14 @@ void SteamGridDbPickerScreen::onRender(nxui::Renderer& renderer) {
                                                 16.f, 3.5f);
             if (bodyFont) {
                 const auto& match = m_gameMatches[(size_t)index];
-                renderer.drawText(match.name, {row.x + 23.f, row.y + 14.f}, bodyFont,
-                                  m_theme->textPrimary, 1.f);
+                constexpr float nameScale = 1.08f;
+                const float nameH = bodyFont->measure(match.name).y * nameScale;
+                renderer.drawText(match.name,
+                                  {row.x + 23.f, row.y + (rowH - nameH) * 0.5f},
+                                  bodyFont, m_theme->textPrimary, nameScale);
             }
         }
         renderer.popClipRect();
-        if (bodyFont && count > 0) {
-            renderer.drawText("A Choose game   B Back   X Search",
-                              {textX, footY}, bodyFont, m_theme->textSecondary, 0.95f);
-        }
         return;
     }
 
@@ -721,16 +717,7 @@ void SteamGridDbPickerScreen::onRender(nxui::Renderer& renderer) {
     }
     renderer.popClipRect();
     (void)gridH;
-    if (bodyFont && count > 0) {
-        const int pages = (count + pageSize - 1) / pageSize;
-        const char* backHint = m_gameMatches.empty() ? "B Back" : "B Games";
-        renderer.drawText(std::string("A Apply   ") + backHint
-                          + "   X Search   ZL/ZR Zoom "
-                          + std::to_string(m_zoomLevel + 1) + "/5   Page "
-                          + std::to_string(page + 1) + "/" + std::to_string(pages),
-                          {textX, footY}, bodyFont, m_theme->textSecondary,
-                          isPortraitCanvas() ? 0.82f : 0.95f);
-    }
+    (void)footY;
 }
 
 void SteamGridDbPickerScreen::moveSelection(int dx, int dy) {
