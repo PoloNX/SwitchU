@@ -24,7 +24,14 @@ constexpr float kHeaderHeight = 58.f;
 constexpr float kGridGapX = 16.f;
 constexpr float kGridGapY = 16.f;
 constexpr float kFooterHintHeight = 64.f;
-constexpr float kCardCaptionH = 48.f;
+// Title + author caption under the cover — tall enough for gap and edge air.
+constexpr float kCardCaptionH = 64.f;
+constexpr float kCaptionPadX = 12.f;
+constexpr float kCaptionPadTop = 8.f;
+constexpr float kCaptionPadBottom = 12.f;
+constexpr float kCaptionTitleScale = 0.82f;
+constexpr float kCaptionAuthorScale = 0.72f;
+constexpr float kCaptionTitleAuthorGap = 6.f;
 constexpr float kPreviewAspect = 16.f / 9.f;
 // Landscape: Refresh / Sort / Search share one chip width; clear is a compact ×.
 // Portrait: icon Refresh + narrower Sort/Search so shelf titles fit.
@@ -3686,17 +3693,18 @@ void ThemeShopScreen::drawCustomContent(nxui::Renderer& ren, const nxui::Rect&, 
         if (showSoundsBadge)
             titleReserve += kGlyphBadge + kGlyphBadgeGap;
         const float titleMaxW = titleReserve > 0.f
-            ? std::max(40.f, card.width - 18.f - titleReserve)
-            : (card.width - 18.f);
-        std::string titleFitted = ellipsize(m_font, titleText, titleMaxW, 0.82f);
-        const float titleY = card.bottom() - kCardCaptionH + 6.f;
+            ? std::max(40.f, card.width - kCaptionPadX * 2.f - titleReserve)
+            : (card.width - kCaptionPadX * 2.f);
+        std::string titleFitted = ellipsize(m_font, titleText, titleMaxW, kCaptionTitleScale);
+        const float titleY = card.bottom() - kCardCaptionH + kCaptionPadTop;
+        const float titleH = measureTextCached(m_font, titleFitted).y * kCaptionTitleScale;
         ren.drawText(titleFitted,
-                     {card.x + 12.f, titleY},
+                     {card.x + kCaptionPadX, titleY},
                      m_font,
                      m_theme->textPrimary.withAlpha(rowOpacity),
-                     0.82f);
-        float badgeX = card.x + 12.f + measureTextCached(m_font, titleFitted).x * 0.82f + kBadgeGap;
-        const float titleH = measureTextCached(m_font, titleFitted).y * 0.82f;
+                     kCaptionTitleScale);
+        float badgeX = card.x + kCaptionPadX
+            + measureTextCached(m_font, titleFitted).x * kCaptionTitleScale + kBadgeGap;
         auto drawCaptionBadge = [&](float width, const std::string& label,
                                     const ShelfBadgeColors& colors) {
             nxui::Rect chip = {
@@ -3737,12 +3745,17 @@ void ThemeShopScreen::drawCustomContent(nxui::Renderer& ren, const nxui::Rect&, 
             drawGlyphBadge(ShelfBadgeKind::Sounds,
                            shelfBadgeColors(ShelfBadgeStyle::Sounds, darkBadges));
         // Author only — eShop shelves don't dump source/version in the caption.
-        std::string subtitleFitted = ellipsize(m_smallFont, subtitleText, card.width - 24.f, 0.70f);
+        std::string subtitleFitted = ellipsize(
+            m_smallFont, subtitleText, card.width - kCaptionPadX * 2.f, kCaptionAuthorScale);
+        const float authorH = measureTextCached(m_smallFont, subtitleFitted).y * kCaptionAuthorScale;
+        const float authorY = std::min(
+            titleY + titleH + kCaptionTitleAuthorGap,
+            card.bottom() - kCaptionPadBottom - authorH);
         ren.drawText(subtitleFitted,
-                     {card.x + 12.f, card.bottom() - 22.f},
+                     {card.x + kCaptionPadX, authorY},
                      m_smallFont,
-                     m_theme->textSecondary.withAlpha(0.78f * rowOpacity),
-                     0.70f);
+                     m_theme->textSecondary.withAlpha(0.82f * rowOpacity),
+                     kCaptionAuthorScale);
 
         // Hold grid focus until the detail close anim finishes, then snap once.
         // Mid-close updates let the fading sheet steal the ring back to Apply.

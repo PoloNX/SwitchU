@@ -736,10 +736,9 @@ float TabbedOverlayScreen::itemHeight(const SettingItem& item, float contentWidt
     if (item.type == ItemType::InfoDeck) return infoDeckHeight(item);
 
     float height = kRowHeight;
+    const float labelWidth = std::max(1.f, contentWidth - 104.f);
     if (item.wrapLabel) {
         // Content card inset (36), card content inset (28), row inset (40).
-        const float labelWidth = std::max(1.f, contentWidth - 104.f);
-
         std::string key = wrapHeightCacheKey(m_font, item.label, labelWidth);
         auto cached = g_wrapHeightCache.find(key);
         if (cached != g_wrapHeightCache.end()) {
@@ -755,6 +754,33 @@ float TabbedOverlayScreen::itemHeight(const SettingItem& item, float contentWidt
                 g_wrapHeightCache.clear();
             g_wrapHeightCache.emplace(std::move(key), height);
         }
+    }
+    if (!item.description.empty()) {
+        // Title + subtitle need gap + vertical padding; allow up to two desc lines.
+        constexpr float kDescScale = 0.78f;
+        constexpr float kDescGap = 6.f;
+        constexpr float kTextPadY = 6.f;
+        nxui::Label dprobe(item.description);
+        if (m_smallFont) dprobe.setFont(m_smallFont);
+        dprobe.setScale(kDescScale);
+        dprobe.setMultiline(true);
+        dprobe.setLineSpacing(1.15f);
+        float descH = dprobe.measureWrappedText(labelWidth).y;
+        if (m_smallFont) {
+            const float lineH = m_smallFont->measure("Ag").y * kDescScale;
+            descH = std::min(descH, lineH + lineH * 1.15f);
+        }
+        float labelH = 18.f;
+        if (item.wrapLabel && m_font) {
+            nxui::Label lprobe(item.label);
+            lprobe.setFont(m_font);
+            lprobe.setScale(0.94f);
+            lprobe.setMultiline(true);
+            labelH = lprobe.measureWrappedText(labelWidth).y;
+        } else if (m_font) {
+            labelH = m_font->measure(item.label).y * 0.94f;
+        }
+        height = std::max(height, labelH + kDescGap + descH + kTextPadY * 2.f + 28.f);
     }
     return height + std::max(0.f, item.extraHeight);
 }
