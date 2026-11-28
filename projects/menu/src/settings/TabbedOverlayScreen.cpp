@@ -210,17 +210,21 @@ protected:
             return;
 
         // Match SelectionCursor settings border (2.6) + its sin pulse alphas.
+        // Grow/shrink from the tab center over the full tab height.
         constexpr float kAccentW = 2.6f;
         constexpr float kWaveSpeed = 3.5f;
-        const float wave = std::sin(m_accentTime * kWaveSpeed) * 0.5f + 0.5f;
         const float reveal = m_accentReveal;
-        const float outerAlpha = (0.28f + 0.22f * wave) * opacity() * reveal;
-        const float innerAlpha = (0.72f + 0.20f * wave) * opacity() * reveal;
+        const float grow = 1.f - (1.f - reveal) * (1.f - reveal) * (1.f - reveal); // outCubic
+        const float wave = std::sin(m_accentTime * kWaveSpeed) * 0.5f + 0.5f;
+        const float outerAlpha = (0.28f + 0.22f * wave) * opacity() * grow;
+        const float innerAlpha = (0.72f + 0.20f * wave) * opacity() * grow;
 
-        float accentH = std::max(16.f, r.height * 0.46f);
-        float accentY = r.y + (r.height - accentH) * 0.5f;
-        nxui::Rect inner = {r.x + 8.f, accentY, kAccentW, accentH};
-        nxui::Rect outer = {inner.x - 1.5f, accentY - 2.f, kAccentW + 3.f, accentH + 4.f};
+        const float fullH = r.height;
+        const float accentH = std::max(1.f, fullH * grow);
+        const float accentY = r.y + (fullH - accentH) * 0.5f;
+        const float accentW = std::max(0.75f, kAccentW * std::max(0.25f, grow));
+        nxui::Rect inner = {r.x + 8.f, accentY, accentW, accentH};
+        nxui::Rect outer = {inner.x - 1.5f, accentY, accentW + 3.f, accentH};
         ren.drawRoundedRect(outer, m_accentColor.withAlpha(outerAlpha * 0.55f), 2.f);
         ren.drawRoundedRect(inner, m_accentColor.withAlpha(innerAlpha), 1.5f);
     }
