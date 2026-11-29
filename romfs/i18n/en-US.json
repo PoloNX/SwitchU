@@ -177,7 +177,25 @@
     "artwork": "Art",
     "place": "Place",
     "modes": "Modes",
-    "skip": "Skip"
+    "skip": "Skip",
+    "clear": "Clear",
+    "style": "Style",
+    "size": "Size",
+    "fit_fill": "Fit/Fill",
+    "crop": "Crop",
+    "pan": "Pan",
+    "zoom": "Zoom",
+    "reset": "Reset",
+    "done": "Done",
+    "type": "Type",
+    "erase": "Erase",
+    "shift": "Shift",
+    "symbols": "Symbols",
+    "ok": "OK",
+    "keys": "Keys",
+    "caret": "Caret",
+    "select_all": "Select all",
+    "show_hide": "Show/Hide"
   },
   "settings": {
     "tabs": {
@@ -996,9 +1014,10 @@
     "minus_hint": "View · hold delete"
   },
   "text_entry": {
-    "backspace": "←",
+    "backspace": "Erase",
     "caps": "CAPS",
     "erase": "Erase",
+    "return": "Return",
     "field_focus": "Text field. Left and Right move the caret. L and R select. Y select all. A returns to keys.",
     "full": "Maximum length reached",
     "hint": "↑ field · A type · X erase · Y shift · L/R symbols · − size · ZR style · + OK · B cancel",
@@ -1007,7 +1026,7 @@
     "hint_password": "↑ field · A type · X erase · Y shift · − show/hide · ZL clear · + OK · B cancel",
     "layout_compact": "Compact keyboard",
     "layout_full": "Full keyboard",
-    "letters": "ABC",
+    "letters": "abc",
     "opened": "On-screen keyboard. Directional pad to choose a key, A to type, X to erase, Plus to confirm, B to cancel.",
     "password_hidden": "Password hidden",
     "password_shown": "Password visible",
@@ -1015,7 +1034,7 @@
     "space": "Space",
     "style_flat": "Flat keyboard",
     "style_glass": "Glass keyboard",
-    "symbols": "?12#"
+    "symbols": "#+="
   },
   "quicksettings": {
     "title": "Quick Settings",

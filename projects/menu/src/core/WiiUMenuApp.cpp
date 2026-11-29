@@ -3730,6 +3730,7 @@ void WiiUMenuApp::createTextEntry() {
     m_textEntry = std::make_shared<TextEntryScreen>();
     m_textEntry->setFont(&m_fontNormal);
     m_textEntry->setSmallFont(&m_fontSmall);
+    m_textEntry->setIconFont(&m_fontMaterial);
     m_textEntry->setTheme(&m_theme);
     m_textEntry->setCanvasSize(m_homeLayout.logicalW(), m_homeLayout.logicalH());
     m_textEntry->onKeySfx([this]() { m_audio.playSfx(Sfx::Activate); });
@@ -6236,14 +6237,15 @@ nxui::Rect WiiUMenuApp::folderPanelRect() const {
     // the whole screen band (huge). Hug the carousel instead, using the same
     // geometry as IconGrid::dynamicIconRect so the plate tracks the row.
     if (m_appLayoutMode == AppLayoutMode::DynamicLine) {
-        // Keep the glass plate tight to the icon row. Focused Posters may rise
-        // outside it — the plate stays mostly transparent so hero art shows.
+        // Tiles: hug live focused height so the plate lines up with the row.
+        // Posters: keep the shorter 150×1.36 plate — tall covers rise outside
+        // it so more hero shows through the frosted glass.
         const nxui::Rect grid = m_grid->rect();
-        const float centerY = grid.y + grid.height * 0.66f;
-        constexpr float baseCellH = 150.f;
-        constexpr float focusScale = 1.36f;
+        const float centerY = m_grid->lineShelfCenterY();
         constexpr float padY = 16.f;
-        const float focusH = baseCellH * focusScale;
+        const float focusH = preferSingleRowPosters()
+            ? (150.f * 1.36f)
+            : m_grid->lineFocusedTileHeight();
         const float top = centerY - focusH * 0.5f - padY;
         const float bottom = centerY + focusH * 0.5f + padY;
         const float x = grid.x + 48.f;
@@ -6261,9 +6263,10 @@ nxui::Rect WiiUMenuApp::folderPanelRect() const {
 }
 
 void WiiUMenuApp::placeFolderHeader(const nxui::Rect& panel) {
-    // Portrait single-row: hide the folder title — it fights the carousel /
-    // logo on the tall canvas.
-    if (m_appLayoutMode == AppLayoutMode::DynamicLine && m_homeLayout.isPortrait()) {
+    // Single-row + posters: hide the title so it cannot sit on tall covers.
+    // Portrait single-row: also hide — it fights the carousel / logo band.
+    if (m_appLayoutMode == AppLayoutMode::DynamicLine
+        && (m_homeLayout.isPortrait() || preferSingleRowPosters())) {
         m_folderHeaderAnim.setImmediate(0.f);
         syncFolderHeader();
         syncSteamGridDbLogoArea();
@@ -11579,12 +11582,18 @@ std::vector<WiiUMenuApp::ActionHint> WiiUMenuApp::buildActionHints() {
         return hints;
     if (!m_config.actionHintsVisible)
         hints.clear();
+    const bool textEntry = m_textEntry && m_textEntry->isActive();
     // Cap screen hints so Info (always last) is not dropped by kHintMaxItems.
-    if ((int)hints.size() > kHintMaxItems - 1)
-        hints.resize((size_t)(kHintMaxItems - 1));
-    // Hero adjust already binds R-Stick to zoom — don't also advertise Info on it.
-    const bool skipInfo = m_heroCustomize && m_heroCustomize->isActive()
-        && m_heroCustomize->isAdjusting();
+    // Keyboard wraps to two rows in portrait — keep the full shortcut set.
+    const int screenCap = textEntry ? 10 : (kHintMaxItems - 1);
+    if ((int)hints.size() > screenCap)
+        hints.resize((size_t)screenCap);
+    // Hero adjust binds R-Stick to zoom; keyboard skips Info so portrait wrap
+    // can show Clear / Style / Size / OK without clipping.
+    const bool skipInfo =
+        (m_heroCustomize && m_heroCustomize->isActive()
+            && m_heroCustomize->isAdjusting())
+        || textEntry;
     if (!skipInfo) {
         hints.push_back({buttonGlyph(nxui::Button::RStick),
                          nxui::I18n::instance().tr("hint.info", "Info")});
@@ -11658,19 +11667,21 @@ std::vector<WiiUMenuApp::ActionHint> WiiUMenuApp::buildScreenActionHints() {
             add(dpadGlyph(), i18n.tr("hint.caret", "Caret"));
             add(buttonGlyph(nxui::Button::A), i18n.tr("hint.keys", "Keys"));
             add(buttonGlyph(nxui::Button::Y), i18n.tr("hint.select_all", "Select all"));
-            add(buttonGlyph(nxui::Button::ZL), i18n.tr("hint.clear", "Clear"));
         } else {
             add(buttonGlyph(nxui::Button::A), i18n.tr("hint.type", "Type"));
             add(buttonGlyph(nxui::Button::X), i18n.tr("hint.erase", "Erase"));
             add(buttonGlyph(nxui::Button::Y), i18n.tr("hint.shift", "Shift"));
             if (m_textEntry->isPassword()) {
                 add(buttonGlyph(nxui::Button::Minus), i18n.tr("hint.show_hide", "Show/Hide"));
-                add(buttonGlyph(nxui::Button::ZL), i18n.tr("hint.clear", "Clear"));
             } else {
                 add(buttonGlyph(nxui::Button::L) + buttonGlyph(nxui::Button::R),
                     i18n.tr("hint.symbols", "Symbols"));
+                // Minus toggles Compact ↔ Full (same as the Size chip).
+                add(buttonGlyph(nxui::Button::Minus), i18n.tr("hint.size", "Size"));
             }
         }
+        add(buttonGlyph(nxui::Button::ZL), i18n.tr("hint.clear", "Clear"));
+        add(buttonGlyph(nxui::Button::ZR), i18n.tr("hint.style", "Style"));
         add(buttonGlyph(nxui::Button::Plus), i18n.tr("hint.ok", "OK"));
         add(buttonGlyph(nxui::Button::B), i18n.tr("hint.cancel", "Cancel"));
         return hints;
@@ -11706,7 +11717,7 @@ std::vector<WiiUMenuApp::ActionHint> WiiUMenuApp::buildScreenActionHints() {
         if (m_heroCustomize->isAdjusting()) {
             add(buttonGlyph(nxui::Button::LStick), i18n.tr("hint.pan", "Pan"));
             add(buttonGlyph(nxui::Button::RStick), i18n.tr("hint.zoom", "Zoom"));
-            add(buttonGlyph(nxui::Button::X), i18n.tr("hint.crop", "Crop"));
+            add(buttonGlyph(nxui::Button::X), i18n.tr("hint.fit_fill", "Fit/Fill"));
             add(buttonGlyph(nxui::Button::Y), i18n.tr("hint.reset", "Reset"));
             add(buttonGlyph(nxui::Button::A) + buttonGlyph(nxui::Button::B),
                 i18n.tr("hint.done", "Done"));
@@ -11917,8 +11928,10 @@ float WiiUMenuApp::hintCapsuleWidth(const std::string& icon, const std::string& 
 
 void WiiUMenuApp::syncHintCapsules(float dt) {
     std::vector<ActionHint> hints = buildActionHints();
-    if ((int)hints.size() > kHintMaxItems)
-        hints.resize((size_t)kHintMaxItems);
+    // Keyboard may carry ~9 chips across two portrait rows.
+    const int cap = (m_textEntry && m_textEntry->isActive()) ? 10 : kHintMaxItems;
+    if ((int)hints.size() > cap)
+        hints.resize((size_t)cap);
 
     bool sameBindings = hints.size() == m_hintCapsules.size();
     for (size_t i = 0; sameBindings && i < hints.size(); ++i)
@@ -12101,12 +12114,14 @@ void WiiUMenuApp::renderActionHintBar(nxui::Renderer& ren) {
             rowW += slots[i].cap->width + (firstKept ? 0.f : kHintCapGap);
             firstKept = false;
         }
-        // Tabbed windows: legend centered in the content-column footer band.
-        if (const TabbedOverlayScreen* win = activeTabbedWindow()) {
-            const nxui::Rect footer = win->footerRect();
-            const float inset = win->overlayInnerPad();
-            float x = footer.right() - inset - rowW;
-            const float y = footer.y + (footer.height - kHintCapH) * 0.5f;
+        // Customize Hero / keyboard own the legend. Parent Settings / Game
+        // Options / SGDB stay isActive underneath — if we bind to their footer
+        // first, portrait keyboard never reaches the 2-row wrap below.
+        if (m_heroCustomize && m_heroCustomize->isActive()) {
+            const nxui::Rect footer = m_heroCustomize->legendFooterRect();
+            float x = footer.x + (footer.width - rowW) * 0.5f;
+            const float y = footer.y + (footer.height - kHintCapH) * 0.5f
+                + (1.f - reveal) * 4.f;
             for (size_t i = 0; i < slots.size(); ++i) {
                 if (!keep[i]) continue;
                 drawChip(*slots[i].cap, x, y);
@@ -12114,7 +12129,77 @@ void WiiUMenuApp::renderActionHintBar(nxui::Renderer& ren) {
             }
             return;
         }
-        float x = forceOneRow ? canvasW - kHintEdgeX - rowW : (canvasW - rowW) * 0.5f;
+        const bool textEntryOwnsLegend = m_textEntry && m_textEntry->isActive();
+        // Tabbed windows: legend in the content-column footer band.
+        if (!textEntryOwnsLegend) {
+            if (const TabbedOverlayScreen* win = activeTabbedWindow()) {
+                const nxui::Rect footer = win->footerRect();
+                const float inset = win->overlayInnerPad();
+                float x = footer.right() - inset - rowW;
+                const float y = footer.y + (footer.height - kHintCapH) * 0.5f;
+                for (size_t i = 0; i < slots.size(); ++i) {
+                    if (!keep[i]) continue;
+                    drawChip(*slots[i].cap, x, y);
+                    x += slots[i].cap->width + kHintCapGap;
+                }
+                return;
+            }
+        }
+        // Dense legends (portrait keyboard, etc.): pack into centered rows when
+        // a single row would overrun. Width-greedy so wide chips don't clip.
+        const float maxRowW = canvasW - 2.f * kHintEdgeX;
+        if (rowW > maxRowW + 0.5f) {
+            std::vector<size_t> kept;
+            kept.reserve(slots.size());
+            for (size_t i = 0; i < slots.size(); ++i)
+                if (keep[i]) kept.push_back(i);
+            std::vector<std::vector<size_t>> rows(1);
+            float rowUsed = 0.f;
+            for (size_t idx : kept) {
+                const float w = slots[idx].cap->width;
+                const float need = w + (rowUsed > 0.f ? kHintCapGap : 0.f);
+                if (rowUsed > 0.f && rowUsed + need > maxRowW + 0.5f) {
+                    rows.emplace_back();
+                    rowUsed = 0.f;
+                }
+                rows.back().push_back(idx);
+                rowUsed += (rowUsed > 0.f ? kHintCapGap : 0.f) + w;
+            }
+            // Cap at two rows: fold overflow into the bottom row (still better
+            // than one clipped strip; chips stay discoverable).
+            while (rows.size() > 2) {
+                auto& last = rows.back();
+                auto& prev = rows[rows.size() - 2];
+                prev.insert(prev.end(), last.begin(), last.end());
+                rows.pop_back();
+            }
+            auto rowWidth = [&](const std::vector<size_t>& row) {
+                float w = 0.f;
+                for (size_t i = 0; i < row.size(); ++i)
+                    w += slots[row[i]].cap->width + (i > 0 ? kHintCapGap : 0.f);
+                return w;
+            };
+            const float yBot = canvasH - kHintEdgeY - kHintCapH + (1.f - reveal) * 4.f;
+            const float yTop = rows.size() > 1
+                ? yBot - (kHintCapH + kHintRowGap) : yBot;
+            auto drawRow = [&](const std::vector<size_t>& row, float y) {
+                const float rw = rowWidth(row);
+                float x = (canvasW - std::min(rw, maxRowW)) * 0.5f;
+                for (size_t idx : row) {
+                    drawChip(*slots[idx].cap, x, y);
+                    x += slots[idx].cap->width + kHintCapGap;
+                }
+            };
+            if (rows.size() > 1)
+                drawRow(rows[0], yTop);
+            drawRow(rows.back(), yBot);
+            return;
+        }
+        // Settings-like landscape: right-align. Portrait / fitting rows: center.
+        // Never right-align past the left edge.
+        float x = (forceOneRow && !portrait)
+            ? canvasW - kHintEdgeX - rowW
+            : (canvasW - rowW) * 0.5f;
         const float y = canvasH - kHintEdgeY - kHintCapH + (1.f - reveal) * 4.f;
         for (size_t i = 0; i < slots.size(); ++i) {
             if (!keep[i]) continue;

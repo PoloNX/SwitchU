@@ -94,6 +94,16 @@ float IconGrid::lineItemSpacing() const {
     return (kLineIconStepFocus * 0.45f + kLineIconStepSide * 0.55f);
 }
 
+float IconGrid::lineShelfCenterY() const {
+    return m_rect.y + m_rect.height * (m_lineVerticallyCentered ? 0.50f : 0.66f);
+}
+
+float IconGrid::lineFocusedTileHeight() const {
+    if (m_linePosterAspect)
+        return (kPosterBaseW * 1.5f) * 1.08f;
+    return kLineIconBase * 1.18f;
+}
+
 float IconGrid::lineCarouselOffsetX(float d) const {
     // One open step out of focus, then even shelf pitch (tiles and posters).
     const float stepFocus = m_linePosterAspect ? kPosterStepFocus : kLineIconStepFocus;

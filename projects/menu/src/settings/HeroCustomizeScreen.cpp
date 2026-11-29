@@ -343,12 +343,16 @@ nxui::Rect HeroCustomizeScreen::contentRect(const nxui::Rect& panel) const {
             panel.height - headerH - 24.f - kLegendReserve};
 }
 
+nxui::Rect HeroCustomizeScreen::legendFooterRect() const {
+    const nxui::Rect content = contentRect(panelRect());
+    // Strip under the content pane (same reserve as contentRect's bottom pad).
+    return {content.x, content.bottom(), content.width, kLegendReserve};
+}
+
 nxui::Rect HeroCustomizeScreen::previewFrame(const nxui::Rect& content) const {
-    // Save/Cancel band. On Flip-Grip, Fill joins that row while adjusting so
-    // the legend can sit alone under the preview.
+    // Save/Cancel band under the preview; Fit/Fill is X in the legend (no pill).
     const float buttonBand = 72.f;
-    const float adjustBand = !m_adjusting ? 28.f
-        : (isPortraitCanvas() ? 36.f : 48.f);
+    const float adjustBand = 28.f;
     const float availH = std::max(120.f, content.height - buttonBand - adjustBand);
     const float availW = content.width;
     const float aspect = m_portraitSlot ? (9.f / 16.f) : (16.f / 9.f);
@@ -365,21 +369,6 @@ nxui::Rect HeroCustomizeScreen::previewFrame(const nxui::Rect& content) const {
         ? content.y + (availH - h) * 0.5f
         : content.y;
     return {x, y, w, h};
-}
-
-nxui::Rect HeroCustomizeScreen::cropButtonRect(const nxui::Rect& content,
-                                               const nxui::Rect& frame) const {
-    const float btnW = 120.f;
-    const float btnH = 40.f;
-    if (isPortraitCanvas()) {
-        // Flip-Grip: same row / height as Save/Cancel, bottom-left of the pane.
-        constexpr float kActionH = 48.f;
-        return {content.x, content.bottom() - kActionH, btnW, kActionH};
-    }
-    // Landscape HOME: pin Fill under the preview (frame for wide slot,
-    // content left for skinny portrait slot).
-    const float x = m_portraitSlot ? content.x : frame.x;
-    return {x, frame.bottom() + 8.f, btnW, btnH};
 }
 
 nxui::Rect HeroCustomizeScreen::saveButtonRect(const nxui::Rect& content) const {
@@ -495,7 +484,6 @@ void HeroCustomizeScreen::handleFrame(nxui::Input& input) {
     const nxui::Rect tabs = tabsRect(panel);
     const nxui::Rect content = contentRect(panel);
     const nxui::Rect frame = previewFrame(content);
-    const nxui::Rect crop = cropButtonRect(content, frame);
 
     if (m_adjusting) {
         constexpr float kDead = 0.22f;
@@ -547,7 +535,7 @@ void HeroCustomizeScreen::handleFrame(nxui::Input& input) {
                 const float tx = input.touchX();
                 const float ty = input.touchY();
                 if (input.touchDown()) {
-                    if (hit(frame, tx, ty) && !hit(crop, tx, ty)) {
+                    if (hit(frame, tx, ty)) {
                         m_touchPanActive = true;
                         m_touchLastX = tx;
                         m_touchLastY = ty;
@@ -605,10 +593,6 @@ void HeroCustomizeScreen::handleFrame(nxui::Input& input) {
         return;
     }
 
-    if (m_adjusting && hit(crop, tx, ty)) {
-        toggleFit();
-        return;
-    }
     if (!m_adjusting && hit(frame, tx, ty)) {
         m_focus = FocusItem::Preview;
         enterAdjust();
@@ -706,14 +690,7 @@ void HeroCustomizeScreen::onRender(nxui::Renderer& renderer) {
         renderer.drawRoundedRectOutline(frame, m_theme->panelBorder.withAlpha(0.55f), 12.f, 1.5f);
     }
 
-    if (m_adjusting) {
-        const std::string fitLabel = slot.fill
-            ? i18n.tr("game.steamgriddb.hero_fit_fill", "Fill")
-            : i18n.tr("game.steamgriddb.hero_fit_fit", "Fit");
-        const nxui::Rect crop = cropButtonRect(content, frame);
-        drawActionButton(renderer, crop, fitLabel, true, false);
-        // Adjust / select hints live in the universal legend (no baked caption).
-    }
+    // Fit/Fill: X in the universal legend while adjusting (no on-canvas pill).
 
     drawActionButton(renderer, saveButtonRect(content),
                      i18n.tr("button.save", "Save"),

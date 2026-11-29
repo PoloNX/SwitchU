@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 
 namespace {
@@ -43,6 +44,27 @@ std::size_t byteOffsetForCodepoint(const std::string& text, int codepointIndex) 
 
 std::string utf8Prefix(const std::string& text, int codepoints) {
     return text.substr(0, byteOffsetForCodepoint(text, std::max(0, codepoints)));
+}
+
+std::string utf8FromCodepoint(std::uint32_t cp) {
+    std::string out;
+    if (cp == 0) return out;
+    if (cp <= 0x7Fu) {
+        out.push_back(static_cast<char>(cp));
+    } else if (cp <= 0x7FFu) {
+        out.push_back(static_cast<char>(0xC0u | (cp >> 6)));
+        out.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
+    } else if (cp <= 0xFFFFu) {
+        out.push_back(static_cast<char>(0xE0u | (cp >> 12)));
+        out.push_back(static_cast<char>(0x80u | ((cp >> 6) & 0x3Fu)));
+        out.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
+    } else {
+        out.push_back(static_cast<char>(0xF0u | (cp >> 18)));
+        out.push_back(static_cast<char>(0x80u | ((cp >> 12) & 0x3Fu)));
+        out.push_back(static_cast<char>(0x80u | ((cp >> 6) & 0x3Fu)));
+        out.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
+    }
+    return out;
 }
 
 } // namespace
@@ -200,10 +222,11 @@ void TextEntryScreen::buildLayout() {
         return key;
     };
 
+    // qlaunch edge punctuation: @ + : on the right of the first three rows.
     const std::vector<Key> numberRow = {
         letter("1", "1"), letter("2", "2"), letter("3", "3"), letter("4", "4"),
         letter("5", "5"), letter("6", "6"), letter("7", "7"), letter("8", "8"),
-        letter("9", "9"), letter("0", "0")};
+        letter("9", "9"), letter("0", "0"), letter("@", "@")};
     const std::string language = nxui::I18n::instance().activeLanguageTag();
     const bool french = language.rfind("fr", 0) == 0;
     const bool german = language.rfind("de", 0) == 0;
@@ -217,50 +240,86 @@ void TextEntryScreen::buildLayout() {
     if (russian) {
         m_letters.push_back({letter("й", "Й"), letter("ц", "Ц"), letter("у", "У"), letter("к", "К"),
                              letter("е", "Е"), letter("н", "Н"), letter("г", "Г"), letter("ш", "Ш"),
-                             letter("щ", "Щ"), letter("з", "З")});
+                             letter("щ", "Щ"), letter("з", "З"), letter("х", "Х")});
         m_letters.push_back({letter("ф", "Ф"), letter("ы", "Ы"), letter("в", "В"), letter("а", "А"),
                              letter("п", "П"), letter("р", "Р"), letter("о", "О"), letter("л", "Л"),
-                             letter("д", "Д"), letter("ж", "Ж")});
+                             letter("д", "Д"), letter("ж", "Ж"), letter("э", "Э")});
         m_letters.push_back({letter("я", "Я"), letter("ч", "Ч"), letter("с", "С"), letter("м", "М"),
                              letter("и", "И"), letter("т", "Т"), letter("ь", "Ь"), letter("б", "Б"),
-                             letter("ю", "Ю"), letter("ё", "Ё")});
+                             letter("ю", "Ю"), letter("ё", "Ё"), letter("ъ", "Ъ")});
     } else if (french) {
         m_letters.push_back({letter("a", "A"), letter("z", "Z"), letter("e", "E"), letter("r", "R"),
                              letter("t", "T"), letter("y", "Y"), letter("u", "U"), letter("i", "I"),
-                             letter("o", "O"), letter("p", "P")});
+                             letter("o", "O"), letter("p", "P"), letter("+", "+")});
         m_letters.push_back({letter("q", "Q"), letter("s", "S"), letter("d", "D"), letter("f", "F"),
                              letter("g", "G"), letter("h", "H"), letter("j", "J"), letter("k", "K"),
-                             letter("l", "L"), letter("m", "M")});
+                             letter("l", "L"), letter("m", "M"), letter(":", ":")});
         m_letters.push_back({letter("w", "W"), letter("x", "X"), letter("c", "C"), letter("v", "V"),
                              letter("b", "B"), letter("n", "N"), letter("é", "É"), letter("è", "È"),
-                             letter("à", "À"), letter("ç", "Ç")});
-    } else {
+                             letter("à", "À"), letter("ç", "Ç"), letter("-", "-")});
+    } else if (german) {
         m_letters.push_back({letter("q", "Q"), letter("w", "W"), letter("e", "E"), letter("r", "R"),
-                             letter("t", "T"), letter(german ? "z" : "y", german ? "Z" : "Y"),
-                             letter("u", "U"), letter("i", "I"), letter("o", "O"), letter("p", "P")});
-        const char* localeLower = german ? "ü" : (spanish ? "ñ" : (italian ? "ò" : (portuguese ? "ç" : "'")));
-        const char* localeUpper = german ? "Ü" : (spanish ? "Ñ" : (italian ? "Ò" : (portuguese ? "Ç" : "\"")));
+                             letter("t", "T"), letter("z", "Z"), letter("u", "U"), letter("i", "I"),
+                             letter("o", "O"), letter("p", "P"), letter("ü", "Ü")});
         m_letters.push_back({letter("a", "A"), letter("s", "S"), letter("d", "D"), letter("f", "F"),
                              letter("g", "G"), letter("h", "H"), letter("j", "J"), letter("k", "K"),
-                             letter("l", "L"), letter(localeLower, localeUpper)});
-        m_letters.push_back({letter(german ? "y" : "z", german ? "Y" : "Z"),
-                             letter("x", "X"), letter("c", "C"), letter("v", "V"),
-                             letter("b", "B"), letter("n", "N"), letter("m", "M"),
-                             letter(german ? "ö" : ",", german ? "Ö" : ";"),
-                             letter(german ? "ä" : ".", german ? "Ä" : ":"),
-                             letter(german ? "ß" : "-", german ? "ẞ" : "_")});
+                             letter("l", "L"), letter("ö", "Ö"), letter("ä", "Ä")});
+        m_letters.push_back({letter("y", "Y"), letter("x", "X"), letter("c", "C"), letter("v", "V"),
+                             letter("b", "B"), letter("n", "N"), letter("m", "M"), letter(",", ";"),
+                             letter(".", ":"), letter("-", "_"), letter("ß", "ẞ")});
+    } else if (spanish) {
+        m_letters.push_back({letter("q", "Q"), letter("w", "W"), letter("e", "E"), letter("r", "R"),
+                             letter("t", "T"), letter("y", "Y"), letter("u", "U"), letter("i", "I"),
+                             letter("o", "O"), letter("p", "P"), letter("+", "+")});
+        m_letters.push_back({letter("a", "A"), letter("s", "S"), letter("d", "D"), letter("f", "F"),
+                             letter("g", "G"), letter("h", "H"), letter("j", "J"), letter("k", "K"),
+                             letter("l", "L"), letter("ñ", "Ñ"), letter(":", ":")});
+        m_letters.push_back({letter("z", "Z"), letter("x", "X"), letter("c", "C"), letter("v", "V"),
+                             letter("b", "B"), letter("n", "N"), letter("m", "M"), letter(",", ","),
+                             letter(".", "."), letter("-", "-"), letter("¿", "¡")});
+    } else if (italian) {
+        m_letters.push_back({letter("q", "Q"), letter("w", "W"), letter("e", "E"), letter("r", "R"),
+                             letter("t", "T"), letter("y", "Y"), letter("u", "U"), letter("i", "I"),
+                             letter("o", "O"), letter("p", "P"), letter("+", "+")});
+        m_letters.push_back({letter("a", "A"), letter("s", "S"), letter("d", "D"), letter("f", "F"),
+                             letter("g", "G"), letter("h", "H"), letter("j", "J"), letter("k", "K"),
+                             letter("l", "L"), letter("ò", "Ò"), letter(":", ":")});
+        m_letters.push_back({letter("z", "Z"), letter("x", "X"), letter("c", "C"), letter("v", "V"),
+                             letter("b", "B"), letter("n", "N"), letter("m", "M"), letter(",", ","),
+                             letter(".", "."), letter("-", "-"), letter("'", "'")});
+    } else if (portuguese) {
+        m_letters.push_back({letter("q", "Q"), letter("w", "W"), letter("e", "E"), letter("r", "R"),
+                             letter("t", "T"), letter("y", "Y"), letter("u", "U"), letter("i", "I"),
+                             letter("o", "O"), letter("p", "P"), letter("+", "+")});
+        m_letters.push_back({letter("a", "A"), letter("s", "S"), letter("d", "D"), letter("f", "F"),
+                             letter("g", "G"), letter("h", "H"), letter("j", "J"), letter("k", "K"),
+                             letter("l", "L"), letter("ç", "Ç"), letter(":", ":")});
+        m_letters.push_back({letter("z", "Z"), letter("x", "X"), letter("c", "C"), letter("v", "V"),
+                             letter("b", "B"), letter("n", "N"), letter("m", "M"), letter(",", ","),
+                             letter(".", "."), letter("-", "-"), letter("'", "'")});
+    } else {
+        // English — qlaunch: @ + : on the right edge; , . - / on the bottom row.
+        m_letters.push_back({letter("q", "Q"), letter("w", "W"), letter("e", "E"), letter("r", "R"),
+                             letter("t", "T"), letter("y", "Y"), letter("u", "U"), letter("i", "I"),
+                             letter("o", "O"), letter("p", "P"), letter("+", "+")});
+        m_letters.push_back({letter("a", "A"), letter("s", "S"), letter("d", "D"), letter("f", "F"),
+                             letter("g", "G"), letter("h", "H"), letter("j", "J"), letter("k", "K"),
+                             letter("l", "L"), letter(";", ";"), letter(":", ":")});
+        m_letters.push_back({letter("z", "Z"), letter("x", "X"), letter("c", "C"), letter("v", "V"),
+                             letter("b", "B"), letter("n", "N"), letter("m", "M"), letter(",", ","),
+                             letter(".", "."), letter("-", "-"), letter("/", "/")});
     }
 
     m_symbols = {
         {letter("!", "!"), letter("@", "@"), letter("#", "#"), letter("$", "$"),
          letter("%", "%"), letter("&", "&"), letter("*", "*"), letter("(", "("),
-         letter(")", ")"), letter("_", "_")},
+         letter(")", ")"), letter("_", "_"), letter("~", "~")},
         {letter("+", "+"), letter("=", "="), letter("/", "/"), letter("\\", "\\"),
          letter(":", ":"), letter(";", ";"), letter("\"", "\""), letter("'", "'"),
-         letter("~", "~"), letter("|", "|")},
-        {letter("?", "?"), letter("<", "<"), letter(">", ">"), letter("[", "["),
-         letter("]", "]"), letter("{", "{"), letter("}", "}"), letter("^", "^"),
-         letter("`", "`"), letter("°", "°")},
+         letter("<", "<"), letter(">", ">"), letter("|", "|")},
+        {letter("?", "?"), letter("[", "["), letter("]", "]"), letter("{", "{"),
+         letter("}", "}"), letter("^", "^"), letter("`", "`"), letter("°", "°"),
+         letter("€", "€"), letter("£", "£"), letter("¥", "¥")},
         russian
             ? std::vector<Key>{letter("ъ", "Ъ"), letter("э", "Э"), letter("ё", "Ё"), letter("№", "№"),
                                letter(",", ";"), letter(".", ":"), letter("-", "_"), letter("!", "!"),
@@ -284,20 +343,28 @@ void TextEntryScreen::buildLayout() {
             : portuguese
                 ? std::vector<Key>{letter("á", "Á"), letter("é", "É"), letter("í", "Í"), letter("ó", "Ó"),
                                    letter("ú", "Ú"), letter("ã", "Ã"), letter("õ", "Õ"), letter("â", "Â"),
-                                   letter("ê", "Ê"), letter("ô", "Ô")}
-                : std::vector<Key>{letter(",", ";"), letter(".", ":"), letter("-", "_"), letter("'", "\""),
+                                   letter("ê", "Ê"), letter("ô", "Ô"), letter("ç", "Ç")}
+                : std::vector<Key>{letter(",", ","), letter(".", "."), letter("-", "-"), letter("'", "\""),
                                    letter("@", "@"), letter("&", "&"), letter("/", "\\"), letter("?", "?"),
-                                   letter("!", "!"), letter("€", "€")},
+                                   letter("!", "!"), letter("€", "€"), letter("_", "_")},
     };
 
-    // Space and backspace get the wide slots; OK stays reachable on the right.
-    // Cancel lives as a chrome chip so the board can stay dense.
+    // qlaunch-style bottom row: Shift + #+= + wide Space (no language/globe key).
+    // Right rail: Backspace + tall OK (Return omitted — unused on single-line fields).
     const std::vector<Key> actionRow = {
-        action(Action::Shift, 1), action(Action::Page, 1), action(Action::Space, 4),
-        action(Action::Backspace, 2), action(Action::Accept, 2),
+        action(Action::Shift, 1), action(Action::Page, 1), action(Action::Space, 9),
     };
     m_letters.push_back(actionRow);
     m_symbols.push_back(actionRow);
+    buildRail();
+}
+
+void TextEntryScreen::buildRail() {
+    // 5 board rows: Backspace covers the top two; OK fills the rest.
+    m_rail = {
+        {Action::Backspace, 0, 2, true},
+        {Action::Accept, 2, 3, true},
+    };
 }
 
 const std::vector<std::vector<TextEntryScreen::Key>>& TextEntryScreen::rows() const {
@@ -324,6 +391,9 @@ void TextEntryScreen::show(const Request& request) {
     m_page = 0;
     m_row = 1;
     m_column = 0;
+    m_railFocus = false;
+    m_railIndex = 0;
+    m_touchRail = -1;
     m_caretTime = 0.f;
     m_touchRow = m_touchColumn = -1;
     m_touchOnStyleToggle = false;
@@ -426,6 +496,21 @@ void TextEntryScreen::setupActions() {
     });
 }
 
+float TextEntryScreen::mainUnitWidth(const Metrics& m, const nxui::Rect& panel) const {
+    const float usable = panel.width - m.inset * 2.f;
+    const float rail = railWidth(m, panel);
+    const float main = std::max(1.f, usable - rail - m.keyGap);
+    return (main - m.keyGap * (kColumns - 1)) / kColumns;
+}
+
+float TextEntryScreen::railWidth(const Metrics& m, const nxui::Rect& panel) const {
+    const float usable = panel.width - m.inset * 2.f;
+    // Slightly wider than a letter key so Backspace / OK read as primary actions.
+    const float approxUnit = (usable - m.keyGap * kColumns) / (kColumns + 1.35f);
+    const float minW = isPortraitCanvas() ? 64.f : 78.f;
+    return std::clamp(approxUnit * 1.35f, minW, usable * 0.22f);
+}
+
 nxui::Rect TextEntryScreen::keyRect(int row, int column) const {
     const auto& all = rows();
     if (row < 0 || row >= static_cast<int>(all.size()))
@@ -436,8 +521,7 @@ nxui::Rect TextEntryScreen::keyRect(int row, int column) const {
 
     const Metrics m = metrics();
     const nxui::Rect panel = rect();
-    const float usable = panel.width - m.inset * 2.f;
-    const float unit = (usable - m.keyGap * (kColumns - 1)) / kColumns;
+    const float unit = mainUnitWidth(m, panel);
     const float top = panel.y + m.keyboardTop + row * (m.rowHeight + m.keyGap);
 
     int spanBefore = 0;
@@ -448,6 +532,50 @@ nxui::Rect TextEntryScreen::keyRect(int row, int column) const {
     const float x = panel.x + m.inset + spanBefore * (unit + m.keyGap);
     const float width = unit * span + m.keyGap * (span - 1);
     return {x, top, width, m.rowHeight};
+}
+
+nxui::Rect TextEntryScreen::railRect(int railIndex) const {
+    if (railIndex < 0 || railIndex >= static_cast<int>(m_rail.size()))
+        return {};
+    const RailKey& rk = m_rail[static_cast<std::size_t>(railIndex)];
+    const Metrics m = metrics();
+    const nxui::Rect panel = rect();
+    const float railW = railWidth(m, panel);
+    const float x = panel.right() - m.inset - railW;
+    const float top = panel.y + m.keyboardTop
+        + rk.startRow * (m.rowHeight + m.keyGap);
+    const float height = rk.rowSpan * m.rowHeight
+        + m.keyGap * static_cast<float>(std::max(0, rk.rowSpan - 1));
+    return {x, top, railW, height};
+}
+
+int TextEntryScreen::railIndexForRow(int row) const {
+    for (int i = 0; i < static_cast<int>(m_rail.size()); ++i) {
+        const RailKey& rk = m_rail[static_cast<std::size_t>(i)];
+        if (row >= rk.startRow && row < rk.startRow + rk.rowSpan)
+            return i;
+    }
+    return static_cast<int>(m_rail.size()) - 1;
+}
+
+int TextEntryScreen::gridRowForRail(int railIndex) const {
+    if (railIndex < 0 || railIndex >= static_cast<int>(m_rail.size()))
+        return 0;
+    return m_rail[static_cast<std::size_t>(railIndex)].startRow;
+}
+
+void TextEntryScreen::setGridFocus(int row, int column) {
+    m_railFocus = false;
+    m_row = row;
+    m_column = column;
+}
+
+void TextEntryScreen::setRailFocus(int railIndex) {
+    if (m_rail.empty())
+        return;
+    m_railFocus = true;
+    m_railIndex = std::clamp(railIndex, 0, static_cast<int>(m_rail.size()) - 1);
+    m_row = gridRowForRail(m_railIndex);
 }
 
 nxui::Rect TextEntryScreen::keyboardBoardRect() const {
@@ -490,9 +618,13 @@ nxui::Rect TextEntryScreen::cancelChipRect() const {
 void TextEntryScreen::togglePage() {
     m_page = m_page == 0 ? 1 : 0;
     const auto& all = rows();
-    m_row = std::clamp(m_row, 0, static_cast<int>(all.size()) - 1);
-    m_column = std::clamp(m_column, 0,
-        static_cast<int>(all[static_cast<std::size_t>(m_row)].size()) - 1);
+    if (m_railFocus) {
+        setRailFocus(m_railIndex);
+    } else {
+        m_row = std::clamp(m_row, 0, static_cast<int>(all.size()) - 1);
+        m_column = std::clamp(m_column, 0,
+            static_cast<int>(all[static_cast<std::size_t>(m_row)].size()) - 1);
+    }
     if (m_keySfxCb) m_keySfxCb();
 }
 
@@ -544,6 +676,30 @@ void TextEntryScreen::moveSelection(int dx, int dy) {
     if (all.empty())
         return;
 
+    if (m_railFocus) {
+        if (dx < 0) {
+            const int row = gridRowForRail(m_railIndex);
+            const int lastCol = static_cast<int>(all[static_cast<std::size_t>(row)].size()) - 1;
+            setGridFocus(row, std::max(0, lastCol));
+        } else if (dx > 0) {
+            // Stay on rail (wrap within rail feels odd on a column).
+        } else if (dy != 0) {
+            const int next = m_railIndex + dy;
+            if (next < 0) {
+                enterTextField();
+                return;
+            }
+            if (next >= static_cast<int>(m_rail.size())) {
+                setRailFocus(static_cast<int>(m_rail.size()) - 1);
+            } else {
+                setRailFocus(next);
+            }
+        }
+        if (m_navigateSfxCb) m_navigateSfxCb();
+        announceSelection();
+        return;
+    }
+
     if (dy < 0 && m_row == 0) {
         enterTextField();
         return;
@@ -573,7 +729,14 @@ void TextEntryScreen::moveSelection(int dx, int dy) {
 
     if (dx != 0) {
         const int count = static_cast<int>(all[static_cast<std::size_t>(m_row)].size());
-        m_column = (m_column + dx + count) % count;
+        if (dx > 0 && m_column >= count - 1 && !m_rail.empty()) {
+            setRailFocus(railIndexForRow(m_row));
+        } else if (dx < 0 && m_column <= 0) {
+            // Wrap to rail on the far side (qlaunch stays on the row).
+            m_column = count - 1;
+        } else {
+            m_column = (m_column + dx + count) % count;
+        }
     }
 
     if (m_navigateSfxCb) m_navigateSfxCb();
@@ -583,6 +746,12 @@ void TextEntryScreen::moveSelection(int dx, int dy) {
 void TextEntryScreen::pressSelected() {
     if (!m_active || m_animatingOut)
         return;
+    if (m_railFocus) {
+        if (m_railIndex < 0 || m_railIndex >= static_cast<int>(m_rail.size()))
+            return;
+        pressAction(m_rail[static_cast<std::size_t>(m_railIndex)].action);
+        return;
+    }
     const auto& all = rows();
     if (m_row < 0 || m_row >= static_cast<int>(all.size()))
         return;
@@ -590,6 +759,12 @@ void TextEntryScreen::pressSelected() {
     if (m_column < 0 || m_column >= static_cast<int>(keys.size()))
         return;
     pressKey(keys[static_cast<std::size_t>(m_column)]);
+}
+
+void TextEntryScreen::pressAction(Action action) {
+    Key key;
+    key.action = action;
+    pressKey(key);
 }
 
 void TextEntryScreen::pressKey(const Key& key) {
@@ -616,6 +791,10 @@ void TextEntryScreen::pressKey(const Key& key) {
         case Action::Backspace:
             backspace();
             beginBackspaceHold();
+            return;
+        case Action::Return:
+            // Unused on single-line fields (rail no longer shows Return).
+            if (m_keySfxCb) m_keySfxCb();
             return;
         case Action::Accept:
             hide(true);
@@ -706,8 +885,7 @@ void TextEntryScreen::leaveTextField() {
     if (!m_focusField)
         return;
     m_focusField = false;
-    m_row = 0;
-    m_column = 0;
+    setGridFocus(0, 0);
     if (m_navigateSfxCb) m_navigateSfxCb();
     announceSelection();
 }
@@ -903,26 +1081,53 @@ std::string TextEntryScreen::displayPrefix(int codepoints) const {
     return masked;
 }
 
-std::string TextEntryScreen::keyLabel(const Key& key) const {
+std::string TextEntryScreen::keyLabel(Action action) const {
     auto& i18n = nxui::I18n::instance();
-    switch (key.action) {
+    switch (action) {
         case Action::Shift:
             return m_shiftLock ? i18n.tr("text_entry.caps", "CAPS")
                                : i18n.tr("text_entry.shift", "Shift");
-        case Action::Page:      return m_page == 0 ? i18n.tr("text_entry.symbols", "?12#")
-                                                   : i18n.tr("text_entry.letters", "ABC");
+        case Action::Page:      return m_page == 0 ? i18n.tr("text_entry.symbols", "#+=")
+                                                   : i18n.tr("text_entry.letters", "abc");
         case Action::Space:     return i18n.tr("text_entry.space", "Space");
-        case Action::Backspace: return i18n.tr("text_entry.backspace", "←");
+        case Action::Backspace: return i18n.tr("text_entry.erase", "Erase");
+        case Action::Return:    return i18n.tr("text_entry.return", "Return");
         case Action::Accept:    return i18n.tr("button.ok", "OK");
         case Action::Cancel:    return i18n.tr("button.cancel", "Cancel");
         case Action::None:      break;
     }
+    return {};
+}
+
+std::string TextEntryScreen::keyLabel(const Key& key) const {
+    if (key.action != Action::None)
+        return keyLabel(key.action);
     return m_shift ? key.upper : key.lower;
+}
+
+std::uint32_t TextEntryScreen::actionIconCodepoint(Action action) const {
+    switch (action) {
+        // Same Material family / weight as Backspace (solid silhouettes).
+        case Action::Shift:
+            // Idle → one-shot capital → caps lock (3 Material glyphs).
+            if (m_shiftLock) return 0xF09Bu;
+            if (m_shift) return 0xF0FBu;
+            return 0xE5C7u; // arrow_drop_up
+        case Action::Backspace: return 0xE14Au; // backspace
+        case Action::Space:     return 0xE256u; // space_bar
+        default:                return 0;
+    }
 }
 
 void TextEntryScreen::announceSelection() {
     if (!m_accessibilityCb)
         return;
+    if (m_railFocus) {
+        if (m_railIndex < 0 || m_railIndex >= static_cast<int>(m_rail.size()))
+            return;
+        m_accessibilityCb(keyLabel(m_rail[static_cast<std::size_t>(m_railIndex)].action));
+        return;
+    }
     const auto& all = rows();
     if (m_row < 0 || m_row >= static_cast<int>(all.size()))
         return;
@@ -942,15 +1147,13 @@ void TextEntryScreen::handleTouch(nxui::Input& input) {
     }
     const auto& all = rows();
 
-    // Hold-to-repeat backspace from X or a held backspace key.
+    // Hold-to-repeat backspace from X or a held rail Backspace key.
     bool touchBackspaceHeld = false;
-    if (input.isTouching() && m_touchRow >= 0 && m_touchRow < static_cast<int>(all.size())) {
-        const auto& keys = all[static_cast<std::size_t>(m_touchRow)];
-        if (m_touchColumn >= 0 && m_touchColumn < static_cast<int>(keys.size())
-            && keys[static_cast<std::size_t>(m_touchColumn)].action == Action::Backspace
-            && keyRect(m_touchRow, m_touchColumn).contains(input.touchX(), input.touchY()))
-            touchBackspaceHeld = true;
-    }
+    if (input.isTouching() && m_touchRail >= 0
+        && m_touchRail < static_cast<int>(m_rail.size())
+        && m_rail[static_cast<std::size_t>(m_touchRail)].action == Action::Backspace
+        && railRect(m_touchRail).contains(input.touchX(), input.touchY()))
+        touchBackspaceHeld = true;
     if (!(input.isHeld(nxui::Button::X) || touchBackspaceHeld))
         m_backspaceHeld = false;
 
@@ -960,6 +1163,7 @@ void TextEntryScreen::handleTouch(nxui::Input& input) {
 
     if (input.touchDown()) {
         m_touchRow = m_touchColumn = -1;
+        m_touchRail = -1;
         m_touchOnStyleToggle = false;
         m_touchOnSizeToggle = false;
         m_touchOnCancelChip = false;
@@ -997,6 +1201,15 @@ void TextEntryScreen::handleTouch(nxui::Input& input) {
             return;
         }
         m_focusField = false;
+        for (int i = 0; i < static_cast<int>(m_rail.size()); ++i) {
+            if (!railRect(i).contains(input.touchX(), input.touchY()))
+                continue;
+            m_touchRail = i;
+            setRailFocus(i);
+            if (m_rail[static_cast<std::size_t>(i)].action == Action::Backspace)
+                pressAction(Action::Backspace);
+            return;
+        }
         for (int row = 0; row < static_cast<int>(all.size()); ++row) {
             const auto& keys = all[static_cast<std::size_t>(row)];
             for (int column = 0; column < static_cast<int>(keys.size()); ++column) {
@@ -1004,12 +1217,7 @@ void TextEntryScreen::handleTouch(nxui::Input& input) {
                     continue;
                 m_touchRow = row;
                 m_touchColumn = column;
-                m_row = row;
-                m_column = column;
-                // Backspace fires on press so hold-to-repeat can continue while
-                // the finger stays down (other keys still commit on release).
-                if (keys[static_cast<std::size_t>(column)].action == Action::Backspace)
-                    pressKey(keys[static_cast<std::size_t>(column)]);
+                setGridFocus(row, column);
                 return;
             }
         }
@@ -1052,6 +1260,17 @@ void TextEntryScreen::handleTouch(nxui::Input& input) {
                 hide(false);
             return;
         }
+        if (m_touchRail >= 0) {
+            const int rail = m_touchRail;
+            m_touchRail = -1;
+            if (rail < static_cast<int>(m_rail.size())
+                && m_rail[static_cast<std::size_t>(rail)].action != Action::Backspace
+                && railRect(rail).contains(input.touchX(), input.touchY()))
+                pressAction(m_rail[static_cast<std::size_t>(rail)].action);
+            if (!input.isHeld(nxui::Button::X))
+                m_backspaceHeld = false;
+            return;
+        }
         if (m_touchRow >= 0) {
             const int row = m_touchRow;
             const int column = m_touchColumn;
@@ -1059,12 +1278,9 @@ void TextEntryScreen::handleTouch(nxui::Input& input) {
             if (row < static_cast<int>(all.size())) {
                 const auto& keys = all[static_cast<std::size_t>(row)];
                 if (column < static_cast<int>(keys.size())
-                    && keys[static_cast<std::size_t>(column)].action != Action::Backspace
                     && keyRect(row, column).contains(input.touchX(), input.touchY()))
                     pressKey(keys[static_cast<std::size_t>(column)]);
             }
-            if (!input.isHeld(nxui::Button::X))
-                m_backspaceHeld = false;
         }
     }
 }
@@ -1234,46 +1450,103 @@ void TextEntryScreen::onContentRender(nxui::Renderer& ren) {
         const auto& keys = all[static_cast<std::size_t>(row)];
         for (int column = 0; column < static_cast<int>(keys.size()); ++column) {
             const Key& key = keys[static_cast<std::size_t>(column)];
-            const nxui::Rect r = keyRect(row, column);
-            const bool selected = !m_focusField && row == m_row && column == m_column;
+            const bool selected = !m_focusField && !m_railFocus
+                && row == m_row && column == m_column;
             const bool shiftLit = (m_shift || m_shiftLock) && key.action == Action::Shift;
-            const bool accept = key.action == Action::Accept;
-
-            if (m_glassStyle) {
-                ren.drawLiquidGlass(2, r, m.keyRadius,
-                    m_theme->panelBase.withAlpha(0.14f), alpha, 0.05f);
-                nxui::Color wash = nxui::Color::transparent();
-                if (accept) wash = m_theme->cursorNormal.withAlpha(0.18f * alpha);
-                if (shiftLit) wash = m_theme->cursorNormal.withAlpha(0.25f * alpha);
-                if (selected) wash = m_theme->cursorNormal.withAlpha(0.46f * alpha);
-                if (wash.a > 0.001f) ren.drawRoundedRect(r, wash, m.keyRadius);
-            } else {
-                nxui::Color fill = m_theme->panelHighlight.withAlpha(0.18f * alpha);
-                if (accept) fill = m_theme->cursorNormal.withAlpha(0.32f * alpha);
-                else if (shiftLit) fill = m_theme->cursorNormal.withAlpha(0.28f * alpha);
-                if (selected) fill = m_theme->cursorNormal.withAlpha(0.55f * alpha);
-                ren.drawRoundedRect(r, fill, m.keyRadius);
-            }
-            ren.drawRoundedRectOutline(r,
-                (selected ? m_theme->textPrimary : m_theme->panelBorder)
-                    .withAlpha((selected ? 0.68f : 0.30f) * alpha), m.keyRadius, 1.f);
-
-            const std::string label = keyLabel(key);
-            const bool wide = key.action != Action::None;
-            const float labelScale = wide
-                ? (m_fullLayout ? 0.68f : 0.60f)
-                : (m_fullLayout ? 0.90f : 0.80f);
-            nxui::Font* labelFont = (wide && key.action != Action::Backspace)
-                ? m_smallFont : m_font;
-            const nxui::Vec2 size = labelFont->measure(label);
-            ren.drawText(label,
-                {r.x + (r.width - size.x * labelScale) * 0.5f,
-                 r.y + (r.height - size.y * labelScale) * 0.5f},
-                labelFont,
-                (selected ? m_theme->textPrimary : m_theme->textSecondary).withAlpha(alpha),
-                labelScale);
+            drawKeyFace(ren, keyRect(row, column), key.action, keyLabel(key),
+                        selected, shiftLit, true, alpha, m.keyRadius);
         }
+    }
+    for (int i = 0; i < static_cast<int>(m_rail.size()); ++i) {
+        const RailKey& rk = m_rail[static_cast<std::size_t>(i)];
+        const bool selected = !m_focusField && m_railFocus && i == m_railIndex;
+        drawKeyFace(ren, railRect(i), rk.action, keyLabel(rk.action),
+                    selected, false, rk.enabled, alpha, m.keyRadius + 2.f);
     }
 
     // Keyboard shortcuts live in the universal legend (no baked caption).
+}
+
+void TextEntryScreen::drawKeyFace(nxui::Renderer& ren, const nxui::Rect& r,
+                                  Action action, const std::string& label,
+                                  bool selected, bool lit, bool enabled,
+                                  float alpha, float radius) const {
+    if (r.width <= 1.f || r.height <= 1.f || !m_theme)
+        return;
+    const bool accept = action == Action::Accept;
+    const bool railAction = action == Action::Backspace || action == Action::Accept;
+    const float faceAlpha = enabled ? alpha : alpha * 0.42f;
+
+    if (m_glassStyle) {
+        ren.drawLiquidGlass(2, r, radius,
+            m_theme->panelBase.withAlpha((railAction ? 0.20f : 0.14f) * faceAlpha),
+            faceAlpha, 0.05f);
+        nxui::Color wash = nxui::Color::transparent();
+        if (accept) wash = m_theme->cursorNormal.withAlpha(0.34f * faceAlpha);
+        else if (lit) wash = m_theme->cursorNormal.withAlpha(0.25f * faceAlpha);
+        if (selected) wash = m_theme->cursorNormal.withAlpha(0.46f * faceAlpha);
+        if (wash.a > 0.001f) ren.drawRoundedRect(r, wash, radius);
+    } else {
+        nxui::Color fill = m_theme->panelHighlight.withAlpha((railAction ? 0.28f : 0.18f) * faceAlpha);
+        if (accept) fill = m_theme->cursorNormal.withAlpha(0.48f * faceAlpha);
+        else if (lit) fill = m_theme->cursorNormal.withAlpha(0.28f * faceAlpha);
+        if (selected) fill = m_theme->cursorNormal.withAlpha(0.55f * faceAlpha);
+        ren.drawRoundedRect(r, fill, radius);
+    }
+    ren.drawRoundedRectOutline(r,
+        (selected ? m_theme->textPrimary : m_theme->panelBorder)
+            .withAlpha((selected ? 0.72f : 0.30f) * faceAlpha), radius,
+        selected || accept ? 1.6f : 1.f);
+
+    const nxui::Color ink = (selected || accept ? m_theme->textPrimary : m_theme->textSecondary)
+        .withAlpha(faceAlpha);
+
+    // One size family for every key label so #+= / OK match letters.
+    const float letterScale = m_fullLayout ? 0.94f : 0.86f;
+    const float actionScale = m_fullLayout ? 0.90f : 0.82f;
+
+    const std::uint32_t iconCp = actionIconCodepoint(action);
+    const bool useIcon = iconCp != 0 && m_iconFont
+        && (action == Action::Backspace || action == Action::Space
+            || action == Action::Shift);
+
+    if (useIcon) {
+        const std::string glyph = utf8FromCodepoint(iconCp);
+        if (action == Action::Space && m_font) {
+            // space_bar + "Space" at letter size (not the tiny caption we had before).
+            const float iconScale = m_fullLayout ? 1.10f : 0.98f;
+            const float textScale = actionScale;
+            const nxui::Vec2 is = m_iconFont->measure(glyph);
+            const nxui::Vec2 ts = m_font->measure(label);
+            const float gap = 12.f;
+            const float totalW = is.x * iconScale + gap + ts.x * textScale;
+            const float x0 = r.x + (r.width - totalW) * 0.5f;
+            ren.drawText(glyph,
+                {x0, r.y + (r.height - is.y * iconScale) * 0.5f},
+                m_iconFont, ink, iconScale);
+            ren.drawText(label,
+                {x0 + is.x * iconScale + gap,
+                 r.y + (r.height - ts.y * textScale) * 0.5f},
+                m_font, ink, textScale);
+            return;
+        }
+        // Shift + Backspace: same Material font + scale so they feel like a set.
+        const float iconScale = m_fullLayout ? 1.45f : 1.25f;
+        const nxui::Vec2 is = m_iconFont->measure(glyph);
+        ren.drawText(glyph,
+            {r.x + (r.width - is.x * iconScale) * 0.5f,
+             r.y + (r.height - is.y * iconScale) * 0.5f},
+            m_iconFont, ink, iconScale);
+        return;
+    }
+
+    if (!m_font)
+        return;
+    // #+= / OK / letters all use the primary font at near-letter size.
+    const float labelScale = (action == Action::None) ? letterScale : actionScale;
+    const nxui::Vec2 size = m_font->measure(label);
+    ren.drawText(label,
+        {r.x + (r.width - size.x * labelScale) * 0.5f,
+         r.y + (r.height - size.y * labelScale) * 0.5f},
+        m_font, ink, labelScale);
 }

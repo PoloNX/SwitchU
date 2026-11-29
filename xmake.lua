@@ -11,7 +11,8 @@ local version_define = string.format('SWITCHU_VERSION="%s"', version)
 
 set_version(version)
 
-add_requires("libsdl", "libsdl_mixer", "libsdl_ttf", "zlib", "libwebp", "nlohmann_json", "fmt", "libcurl", "curlpp", {configs = {toolchains = "devkita64"}})
+-- Pin fmt 12.2.0: xmake's fmt 12.2.1 cmake install mangles MSYS paths on this host.
+add_requires("libsdl", "libsdl_mixer", "libsdl_ttf", "zlib", "libwebp", "nlohmann_json", "fmt 12.2.0", "libcurl", "curlpp", {configs = {toolchains = "devkita64"}})
 if get_config("backend") ~= "sdl2" then
     add_requires("deko3d", {configs = {toolchains = "devkita64"}})
     if is_mode("debug") then

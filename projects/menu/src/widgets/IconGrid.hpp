@@ -66,6 +66,10 @@ public:
     }
     bool lineVerticallyCentered() const { return m_lineVerticallyCentered; }
     void invalidateLineLayout() { m_lineLayoutCacheCount = -1; }
+    // Y center of the idle single-row shelf (matches dynamicIconRect).
+    float lineShelfCenterY() const;
+    // Focused tile height at rest (base × focus scale) for folder glass hugging.
+    float lineFocusedTileHeight() const;
 
     void setPage(int page);
     int  currentPage()  const { return m_page; }
