@@ -184,6 +184,8 @@ private:
     static constexpr float kLineIconStepFocus = 236.f;
     static constexpr float kLineIconStepSide  = 178.f;
     // Home NX–style ~5-up shelf: open step beside hero, even pitch for sides.
+    // Halfway between the large (300@1.18) and clock-safe (268@1.06) sizes.
+    static constexpr float kPosterBaseW = 284.f;
     static constexpr float kPosterStepFocus = 302.f; // extra air beside hero
     static constexpr float kPosterStepSide  = 258.f; // gap between side posters
     nxui::Widget* m_lineUpTarget = nullptr;

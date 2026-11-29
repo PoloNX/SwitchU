@@ -497,8 +497,6 @@ nxui::Rect IconGrid::dynamicIconRect(int index, float* outScale,
     const float offset = m_lineScrollOffset.value();
     // Carousel sizing is independent of grid density. Square icons stay square;
     // apps with a Poster and folders (when posters are enabled) use tall 2:3.
-    // Halfway between the large (300@1.18) and clock-safe (268@1.06) sizes.
-    constexpr float kPosterBaseW = 284.f;
     bool poster = false;
     if (m_linePosterAspect && index >= 0 && index < (int)m_allIcons.size()) {
         const auto& icon = m_allIcons[(std::size_t)index];
