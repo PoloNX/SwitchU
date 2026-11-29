@@ -29,8 +29,11 @@ public:
     void handleTouch(nxui::Input& input);
     // Logical canvas (1280×720 landscape, 720×1280 portrait).
     void setCanvasSize(float width, float height);
-    // In-panel band for the universal Hold-close / Touch-test legend.
+    // In-panel band for the universal Hold-close / Touch-test legend
+    // (right column in landscape; full width in portrait).
     nxui::Rect legendFooterRect() const;
+    // 0..1 progress while holding B to close (same 1 s cadence as add-page).
+    float bHoldProgress() const { return m_bHoldProgress; }
 
     void update(float dt) override;
     void render(nxui::Renderer& ren) override;
@@ -70,7 +73,7 @@ private:
     float m_stickY = 0.f;
     bool m_recordingTouch = false;
     bool m_touchFullscreen = false;
-    float m_bHoldTime = 0.f;
+    float m_bHoldProgress = 0.f;
     nxui::AnimatedFloat m_touchFullscreenAnim;
     std::vector<nxui::Vec2> m_touchTrace;
     VoidCb m_closedCb;

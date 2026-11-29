@@ -12137,12 +12137,34 @@ void WiiUMenuApp::renderActionHintBar(nxui::Renderer& ren) {
         }
         if (m_controllerTest && m_controllerTest->isActive()) {
             const nxui::Rect footer = m_controllerTest->legendFooterRect();
-            float x = footer.x + (footer.width - rowW) * 0.5f;
+            // Right-align in the right-column footer (portrait: full band).
+            float x = footer.right() - rowW;
             const float y = footer.y + (footer.height - kHintCapH) * 0.5f
                 + (1.f - reveal) * 4.f;
+            const float hold = m_controllerTest->bHoldProgress();
+            const std::string bGlyph = buttonGlyph(nxui::Button::B);
             for (size_t i = 0; i < slots.size(); ++i) {
                 if (!keep[i]) continue;
                 drawChip(*slots[i].cap, x, y);
+                // ZR add-page style ring on the B glyph while Hold close fills.
+                if (hold > 0.002f && startsWith(slots[i].cap->icon, bGlyph)) {
+                    const nxui::Vec2 iconSize = m_fontIcons.measure(slots[i].cap->icon);
+                    const float iconW = iconSize.x * kHintIconScale;
+                    const float cx = x + kHintCapPadX + iconW * 0.5f;
+                    const float cy = y + kHintCapH * 0.5f;
+                    const float rr = std::max(iconW, kHintCapH) * 0.55f + 2.f;
+                    constexpr int kSegments = 44;
+                    const int lit = std::max(1, (int)std::ceil(kSegments * hold));
+                    const nxui::Color arc =
+                        m_homeChrome.cursorNormal.withAlpha(0.95f * reveal);
+                    for (int s = 0; s < lit; ++s) {
+                        const float a0 = -1.5707963f + 6.2831853f * (float)s / kSegments;
+                        const float a1 = -1.5707963f + 6.2831853f * (float)(s + 1) / kSegments;
+                        ren.drawLine({cx + std::cos(a0) * rr, cy + std::sin(a0) * rr},
+                                     {cx + std::cos(a1) * rr, cy + std::sin(a1) * rr},
+                                     arc, 2.5f);
+                    }
+                }
                 x += slots[i].cap->width + kHintCapGap;
             }
             return;

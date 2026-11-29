@@ -11,6 +11,8 @@ constexpr float kStickSelectDelay = 0.45f;
 constexpr float kDeadzone = 0.12f;
 // Match Customize Hero: chip row + air under the content panels.
 constexpr float kLegendReserve = 52.f;
+// Same duration as HOME add-page / delete-page hold meters.
+constexpr float kBHoldDur = 1.0f;
 
 void drawPanel(nxui::Renderer& ren, const nxui::Theme& theme, const nxui::Rect& rect, float alpha) {
     ren.drawRoundedRect(rect, theme.panelBase.withAlpha(0.93f * alpha), 22.f);
@@ -43,7 +45,7 @@ void ControllerTestScreen::show() {
     m_stickX = m_stickY = 0.f;
     m_recordingTouch = false;
     m_touchFullscreen = false;
-    m_bHoldTime = 0.f;
+    m_bHoldProgress = 0.f;
     m_touchTrace.clear();
     m_touchFullscreenAnim.setImmediate(0.f);
     m_alpha.setImmediate(0.f);
@@ -89,9 +91,18 @@ nxui::Rect ControllerTestScreen::panelRect(float scale) const {
 }
 
 nxui::Rect ControllerTestScreen::legendFooterRect() const {
-    const nxui::Rect p = panelRect(m_scale.value());
-    const float inset = isPortraitCanvas() ? 20.f : 30.f;
-    return {p.x + inset, p.bottom() - kLegendReserve, p.width - inset * 2.f, kLegendReserve};
+    const float scale = m_scale.value();
+    const nxui::Rect p = panelRect(scale);
+    if (isPortraitCanvas()) {
+        const float inset = 20.f * scale;
+        return {p.x + inset, p.bottom() - kLegendReserve,
+                p.width - inset * 2.f, kLegendReserve};
+    }
+    // Landscape: footer lives under the right column only so the joystick
+    // panel can keep its full height.
+    const float rightX = p.x + 516.f * scale;
+    const float rightW = 668.f * scale;
+    return {rightX, p.bottom() - kLegendReserve, rightW, kLegendReserve};
 }
 
 void ControllerTestScreen::contentPanelRects(float scale,
@@ -115,21 +126,22 @@ void ControllerTestScreen::contentPanelRects(float scale,
         touch = {p.x + pad, buttons.bottom() + gap, innerW, touchH};
         return;
     }
-    // Landscape: leave kLegendReserve under the three panels for Hold close /
-    // Touch test chips (this overlay is not a TabbedOverlayScreen).
+    // Landscape: joystick column keeps full height; only buttons + touch
+    // shrink to clear the right-side legend footer.
     const float pad = 30.f * scale;
     const float gap = 24.f * scale;
     const float top = p.y + 82.f * scale;
-    const float bottom = p.bottom() - 24.f * scale - kLegendReserve;
+    const float leftBottom = p.bottom() - 24.f * scale;
+    const float rightBottom = p.bottom() - kLegendReserve;
     const float leftW = 456.f * scale;
     const float rightW = 668.f * scale;
     const float rightX = p.x + 516.f * scale;
-    const float colH = std::max(120.f, bottom - top);
-    stick = {p.x + pad, top, leftW, colH};
-    const float buttonsH = colH * (254.f / (254.f + 264.f));
+    stick = {p.x + pad, top, leftW, std::max(120.f, leftBottom - top)};
+    const float rightH = std::max(120.f, rightBottom - top);
+    const float buttonsH = rightH * (254.f / (254.f + 264.f));
     buttons = {rightX, top, rightW, buttonsH};
     touch = {rightX, buttons.bottom() + gap, rightW,
-             std::max(80.f, bottom - (buttons.bottom() + gap))};
+             std::max(80.f, rightBottom - (buttons.bottom() + gap))};
 }
 
 nxui::Rect ControllerTestScreen::touchPanelRect(float scale) const {
@@ -225,15 +237,16 @@ void ControllerTestScreen::update(float dt) {
     if (!m_active || !m_input)
         return;
 
+    // Timed Hold B to close — same fill / ease-out cadence as HOME add-page.
     if (m_input->isHeld(nxui::Button::B)) {
-        m_bHoldTime += dt;
-        if (m_bHoldTime >= 1.f) {
-            m_bHoldTime = 0.f;
+        m_bHoldProgress = std::min(1.f, m_bHoldProgress + dt / kBHoldDur);
+        if (m_bHoldProgress >= 1.f) {
+            m_bHoldProgress = 0.f;
             hide();
             return;
         }
     } else {
-        m_bHoldTime = 0.f;
+        m_bHoldProgress = std::max(0.f, m_bHoldProgress - dt / (kBHoldDur * 0.4f));
     }
 
     const float lm = std::hypot(m_input->leftStickX(), m_input->leftStickY());
