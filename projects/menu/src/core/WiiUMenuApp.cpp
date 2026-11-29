@@ -11,6 +11,7 @@
 #include <nxui/core/SharedFonts.hpp>
 #include "DebugLog.hpp"
 #include "PerfProbe.hpp"
+#include <nxui/core/ImageDecode.hpp>
 #include "HeapControl.hpp"
 #include "bluetooth/BluetoothManager.hpp"
 #include "LeaveFrameCache.hpp"
@@ -6777,6 +6778,31 @@ nxui::Texture* WiiUMenuApp::folderCoverTexture(std::uint64_t titleId,
     if (!allowColdLoad)
         return nullptr;
 
+    // A worker may already have decoded this cover (see
+    // prefetchFolderCoverDecodes): only the GPU upload is left for this frame.
+    {
+        const auto pf = m_folderCoverPrefetch.find(titleId);
+        if (pf != m_folderCoverPrefetch.end()
+            && pf->second->poster == preferPoster
+            && pf->second->done.load(std::memory_order_acquire)) {
+            const auto state = pf->second;
+            m_folderCoverPrefetch.erase(pf);
+            if (state->pixels && state->w > 0 && state->h > 0) {
+                auto upTex = std::make_unique<nxui::Texture>();
+                if (upTex->loadFromPixels(app().gpu(), app().renderer(),
+                                          state->pixels, state->w, state->h)
+                    && upTex->valid()) {
+                    nxui::Texture* uploaded = upTex.get();
+                    m_folderCoverCache[titleId] =
+                        FolderCoverCacheEntry{std::move(upTex), preferPoster};
+                    return uploaded;
+                }
+            }
+            // Empty or failed decode: fall through to the synchronous path,
+            // which reports the failure the way it always did.
+        }
+    }
+
     auto tex = std::make_unique<nxui::Texture>();
     const auto data = AppListLoader::loadIconData(titleId, preferPoster);
     // Posters are shown larger in single-row; decode sharper than grid icons.
@@ -6792,7 +6818,114 @@ nxui::Texture* WiiUMenuApp::folderCoverTexture(std::uint64_t titleId,
     }
     nxui::Texture* raw = tex.get();
     m_folderCoverCache[titleId] = FolderCoverCacheEntry{std::move(tex), preferPoster};
+    // A prefetch still in flight for this id is now redundant; drop our handle
+    // (the worker's reference frees the pixels when it finishes).
+    m_folderCoverPrefetch.erase(titleId);
     return raw;
+}
+
+void WiiUMenuApp::prefetchFolderCoverDecodes(int focus, int maxInFlight) {
+    if (m_frameTapLightActive || !m_grid)
+        return;
+    // Bound work and memory: a few decoded posters at most, whether or not the
+    // fill has consumed them yet.
+    if (static_cast<int>(m_folderCoverPrefetch.size()) >= maxInFlight + 2)
+        return;
+    int inFlight = 0;
+    for (const auto& entry : m_folderCoverPrefetch) {
+        if (!entry.second->done.load(std::memory_order_relaxed))
+            ++inFlight;
+    }
+    if (inFlight >= maxInFlight)
+        return;
+
+    const int total = m_model.count();
+    const int anchor = (focus >= 0 && focus < total) ? focus : 0;
+    struct Candidate { int dist; std::uint64_t titleId; bool poster; };
+    std::vector<Candidate> candidates;
+    const bool singleRowPosters = preferSingleRowPosters();
+    const bool styleAllowsCover = switchu::folders::folderShouldShowCover(
+        m_config.folderStyle, m_config.folderShowCover);
+    const auto& icons = m_grid->allIcons();
+    for (int i = 0; i < total && i < static_cast<int>(icons.size()); ++i) {
+        if (!folderTileNeedsArt(i))
+            continue;
+        const std::uint64_t pseudo = m_model.at(i).titleId;
+        if (pseudo == 0)
+            continue;
+        // Mirror the branch applyFolderCoversToIcons will take for this tile,
+        // so only art that will really be asked for is decoded ahead.
+        bool poster = false;
+        std::uint64_t key = 0;  // titleId the cover texture is cached under
+        if (singleRowPosters) {
+            if (!SteamGridDbManager::hasPoster(pseudo))
+                continue;  // composite path: already baked asynchronously
+            poster = true;
+        } else {
+            const auto& icon = icons[static_cast<std::size_t>(i)];
+            if (!icon)
+                continue;
+            const int cols = std::max(1, icon->gridSpanColumns());
+            const int rows = std::max(1, icon->gridSpanRows());
+            const bool customFolderFace =
+                (switchu::widgets::isTallPosterGameTile(cols, rows)
+                    && SteamGridDbManager::hasPoster(pseudo))
+                || (switchu::widgets::isLandscapeWideGameTile(cols, rows)
+                    && (SteamGridDbManager::hasGridWide(pseudo)
+                        || SteamGridDbManager::hasHeroPresentation(pseudo)));
+            const bool squareTile = (cols == 1 && rows == 1) || (cols == 2 && rows == 2);
+            if (customFolderFace)
+                continue;  // rare custom-art faces keep the synchronous path
+            if (squareTile
+                && (SteamGridDbManager::hasGridSquare(pseudo)
+                    || SteamGridDbManager::hasIcon(pseudo))) {
+                key = pseudo;  // custom square cover / replacement icon
+            } else if (m_appLayoutMode == AppLayoutMode::Grid && cols * rows > 1) {
+                continue;  // multi-cell peeks, not a single cover texture
+            } else if (styleAllowsCover && m_model.at(i).folderCoverTitleId != 0) {
+                key = m_model.at(i).folderCoverTitleId;  // the cover game's icon
+            } else {
+                continue;
+            }
+        }
+        if (key == 0)
+            key = pseudo;
+        const auto cached = m_folderCoverCache.find(key);
+        if (cached != m_folderCoverCache.end() && cached->second.texture
+            && cached->second.preferPoster == poster)
+            continue;
+        if (m_folderCoverPrefetch.count(key))
+            continue;
+        candidates.push_back({std::abs(i - anchor), key, poster});
+    }
+    std::sort(candidates.begin(), candidates.end(),
+              [](const Candidate& a, const Candidate& b) { return a.dist < b.dist; });
+
+    for (const auto& candidate : candidates) {
+        if (inFlight >= maxInFlight)
+            break;
+        const std::uint64_t titleId = candidate.titleId;
+        const bool poster = candidate.poster;
+        auto state = std::make_shared<FolderCoverPrefetch>();
+        state->poster = poster;
+        m_folderCoverPrefetch[titleId] = state;
+        ++inFlight;
+        m_threadPool.submit([state, titleId, poster]() {
+            const auto data = AppListLoader::loadIconData(titleId, poster);
+            if (!data.empty()) {
+                int w = 0, h = 0;
+                // Same size caps as the synchronous paths.
+                std::uint8_t* pixels = nxui::image::decodeMemory(
+                    data.data(), data.size(), poster ? 512 : 192, w, h);
+                if (pixels) {
+                    state->pixels = pixels;
+                    state->w = w;
+                    state->h = h;
+                }
+            }
+            state->done.store(true, std::memory_order_release);
+        });
+    }
 }
 
 nxui::Texture* WiiUMenuApp::findResidentAppTexture(std::uint64_t titleId) const {
@@ -10586,10 +10719,31 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
         && !m_grid->isLayoutMorphing()) {
         const int focus = m_grid->focusedGlobalIndex();
         const int index = nextFolderCoverFillIndex(focus);
-        if (index < 0)
+        if (index < 0) {
             m_pendingFolderCoverFill = false;
-        else
-            applyFolderCoversToIcons(index, 0);
+        } else {
+            // Decode ahead on workers; this frame only uploads what's ready.
+            prefetchFolderCoverDecodes(focus, 2);
+            const std::uint64_t pseudoKey = m_model.at(index).titleId;
+            const std::uint64_t coverKey = m_model.at(index).folderCoverTitleId;
+            const auto stillDecoding = [this](std::uint64_t key) {
+                const auto it = m_folderCoverPrefetch.find(key);
+                return it != m_folderCoverPrefetch.end()
+                    && !it->second->done.load(std::memory_order_acquire);
+            };
+            const bool decoding = stillDecoding(pseudoKey)
+                || (coverKey != 0 && stillDecoding(coverKey));
+            // Still decoding on a worker: look again next frame instead of
+            // duplicating the work on the main thread.
+            if (!decoding) {
+                applyFolderCoversToIcons(index, 0);
+                // This tile has had its turn; a leftover prefetch (art kind
+                // the tile did not end up using) must not block later ones.
+                m_folderCoverPrefetch.erase(pseudoKey);
+                if (coverKey != 0)
+                    m_folderCoverPrefetch.erase(coverKey);
+            }
+        }
     }
 
     if (m_folderCaptureReady)

@@ -1954,14 +1954,10 @@ void WiiUMenuApp::showFocusedSteamGridDbArtwork(bool forceReload) {
     bool overrideFolderHeroes = false;
 
     auto folderHasHero = [](std::uint64_t folderPseudo) {
-        if (folderPseudo == 0) return false;
-        std::error_code ec;
-        return std::filesystem::exists(SteamGridDbManager::heroPath(folderPseudo), ec);
+        return SteamGridDbManager::hasHeroFile(folderPseudo);
     };
     auto titleHasHero = [](std::uint64_t titleId) {
-        if (titleId == 0) return false;
-        std::error_code ec;
-        return std::filesystem::exists(SteamGridDbManager::heroPath(titleId), ec);
+        return SteamGridDbManager::hasHeroFile(titleId);
     };
 
     // While carrying a title, keep its hero — hopping focus across slots for

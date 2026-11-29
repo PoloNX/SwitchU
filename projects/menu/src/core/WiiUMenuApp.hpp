@@ -75,6 +75,7 @@
 #include <vector>
 #include <mutex>
 #include <atomic>
+#include <cstdlib>
 #include <future>
 #include <utility>
 #include <functional>
@@ -422,6 +423,8 @@ private:
     /// Cap peeks/composites/covers; drip-destroy far-from-focus entries.
     void trimFolderArtCachesDrip();
     int nextFolderCoverFillIndex(int focus) const;
+    /// Start worker decodes for the nearest unfilled custom-poster folders.
+    void prefetchFolderCoverDecodes(int focus, int maxInFlight);
     /// Grid: on first/last page, ZL/ZR snaps to start/end of the current row.
     bool snapGridRowEdge(int dir);
     nxui::Texture* folderPeekCompositeTexture(std::uint32_t folderId,
@@ -916,6 +919,18 @@ private:
         bool preferPoster = false;
     };
     std::unordered_map<std::uint64_t, FolderCoverCacheEntry> m_folderCoverCache;
+    // Custom folder posters decoded on a worker so the one-folder-per-frame
+    // fill only has the GPU upload left to do on the main thread.
+    struct FolderCoverPrefetch {
+        std::atomic<bool> done{false};
+        bool poster = false;  // poster-sized (512) vs square cover/icon (192)
+        std::uint8_t* pixels = nullptr;
+        int w = 0;
+        int h = 0;
+        ~FolderCoverPrefetch() { if (pixels) std::free(pixels); }
+    };
+    std::unordered_map<std::uint64_t, std::shared_ptr<FolderCoverPrefetch>>
+        m_folderCoverPrefetch;
     std::unordered_map<std::uint64_t, std::unique_ptr<nxui::Texture>> m_folderPeekCache;
     // Baked 2×3 folder mosaics (GPU), keyed by folderId.
     std::unordered_map<std::uint32_t, std::unique_ptr<nxui::Texture>> m_folderPeekCompositeCache;

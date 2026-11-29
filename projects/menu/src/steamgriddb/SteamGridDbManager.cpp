@@ -360,8 +360,12 @@ nlohmann::json readMetadata(std::uint64_t titleId) {
     }
 }
 
+void invalidatePosterPresence();
+
 void writeMetadata(std::uint64_t titleId, const nlohmann::json& metadata) {
     if (titleId == 0) return;
+    // hasArtwork() depends on metadata.json (matcher version / manual picks).
+    invalidatePosterPresence();
     std::error_code ec;
     std::filesystem::create_directories(titleDirectory(titleId), ec);
     std::ofstream output(titleDirectory(titleId) + "/metadata.json", std::ios::trunc);
@@ -374,7 +378,13 @@ void writeMetadata(std::uint64_t titleId, const nlohmann::json& metadata) {
 // them whenever this manager adds or removes artwork (the menu is also
 // re-launched on every HOME press, so external edits are picked up there).
 // Covers the per-title icon / poster / wide / square checks (one bit each).
-enum PresenceBit : std::uint8_t { kPresIcon = 1, kPresPoster = 2, kPresWide = 4, kPresSquare = 8 };
+enum PresenceBit : std::uint8_t {
+    kPresIcon = 1, kPresPoster = 2, kPresWide = 4, kPresSquare = 8,
+    // Hero / logo files and the combined hasArtwork() verdict: showing the
+    // focused title (every focus move inside a folder) used to spend 6+ SD
+    // stats and a metadata.json parse on these.
+    kPresHero = 16, kPresLogo = 32, kPresArtwork = 64,
+};
 struct PresenceBits { std::uint8_t known = 0; std::uint8_t value = 0; };
 std::mutex g_posterPresenceMutex;
 std::unordered_map<std::uint64_t, PresenceBits> g_posterPresence;
@@ -386,8 +396,8 @@ void invalidatePosterPresence() {
     ++g_posterPresenceGen;
 }
 
-template <typename PathFn>
-bool cachedArtPresent(std::uint64_t titleId, std::uint8_t bit, PathFn pathFn) {
+template <typename Probe>
+bool cachedPresence(std::uint64_t titleId, std::uint8_t bit, Probe probe) {
     if (titleId == 0) return false;
     std::uint64_t gen = 0;
     {
@@ -397,8 +407,7 @@ bool cachedArtPresent(std::uint64_t titleId, std::uint8_t bit, PathFn pathFn) {
             return (it->second.value & bit) != 0;
         gen = g_posterPresenceGen;
     }
-    std::error_code ec;
-    const bool present = std::filesystem::exists(pathFn(titleId), ec);
+    const bool present = probe(titleId);
     std::lock_guard<std::mutex> lock(g_posterPresenceMutex);
     // Don't cache an answer that raced with an add/remove.
     if (gen == g_posterPresenceGen) {
@@ -407,6 +416,14 @@ bool cachedArtPresent(std::uint64_t titleId, std::uint8_t bit, PathFn pathFn) {
         if (present) entry.value |= bit; else entry.value &= static_cast<std::uint8_t>(~bit);
     }
     return present;
+}
+
+template <typename PathFn>
+bool cachedArtPresent(std::uint64_t titleId, std::uint8_t bit, PathFn pathFn) {
+    return cachedPresence(titleId, bit, [&pathFn](std::uint64_t id) {
+        std::error_code ec;
+        return std::filesystem::exists(pathFn(id), ec);
+    });
 }
 
 bool saveBytes(const std::string& path, const std::vector<std::uint8_t>& bytes) {
@@ -794,11 +811,19 @@ std::string SteamGridDbManager::gridSquarePath(std::uint64_t titleId) {
     return titleDirectory(titleId) + "/gridsquare.img";
 }
 
+bool SteamGridDbManager::hasHeroFile(std::uint64_t titleId) {
+    return cachedArtPresent(titleId, kPresHero, &SteamGridDbManager::heroPath);
+}
+
+bool SteamGridDbManager::hasLogoFile(std::uint64_t titleId) {
+    return cachedArtPresent(titleId, kPresLogo, &SteamGridDbManager::logoPath);
+}
+
 bool SteamGridDbManager::hasArtwork(std::uint64_t titleId) {
-    std::error_code ec;
-    return cacheUsesCurrentMatcher(titleId)
-        && (std::filesystem::exists(heroPath(titleId), ec)
-        || std::filesystem::exists(logoPath(titleId), ec));
+    return cachedPresence(titleId, kPresArtwork, [](std::uint64_t id) {
+        return cacheUsesCurrentMatcher(id)
+            && (SteamGridDbManager::hasHeroFile(id) || SteamGridDbManager::hasLogoFile(id));
+    });
 }
 
 bool SteamGridDbManager::hasIcon(std::uint64_t titleId) {
