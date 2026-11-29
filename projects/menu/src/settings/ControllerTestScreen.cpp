@@ -70,10 +70,6 @@ void ControllerTestScreen::hide() {
 
 void ControllerTestScreen::setupActions() {
     clearActions();
-    addAction(static_cast<std::uint64_t>(nxui::Button::X), [this]() {
-        if (m_touchFullscreen)
-            exitTouchFullscreen();
-    });
 }
 
 nxui::Rect ControllerTestScreen::panelRect(float scale) const {
@@ -183,7 +179,7 @@ void ControllerTestScreen::enterTouchFullscreen() {
     if (m_accessibilityCb)
         m_accessibilityCb(nxui::I18n::instance().tr(
             "controller_test.touch_fullscreen_opened",
-            "Full-screen touch test. Press X to return. Hold B for one second or press HOME to close."));
+            "Full-screen touch test. Press B to return. Hold B on the main screen or press HOME to close."));
 }
 
 void ControllerTestScreen::exitTouchFullscreen() {
@@ -237,8 +233,15 @@ void ControllerTestScreen::update(float dt) {
     if (!m_active || !m_input)
         return;
 
-    // Timed Hold B to close — same fill / ease-out cadence as HOME add-page.
-    if (m_input->isHeld(nxui::Button::B)) {
+    // Full-screen touch: B returns immediately (X was never needed — entry is
+    // by touching the panel). Main screen: Hold B closes, add-page cadence.
+    if (m_touchFullscreen) {
+        m_bHoldProgress = 0.f;
+        if (m_input->isDown(nxui::Button::B)) {
+            exitTouchFullscreen();
+            return;
+        }
+    } else if (m_input->isHeld(nxui::Button::B)) {
         m_bHoldProgress = std::min(1.f, m_bHoldProgress + dt / kBHoldDur);
         if (m_bHoldProgress >= 1.f) {
             m_bHoldProgress = 0.f;
@@ -399,13 +402,7 @@ void ControllerTestScreen::drawFullscreenTouch(nxui::Renderer& ren, float alpha)
         ren.drawLine({0.f, y}, {m_canvasW, y}, guide, 1.f);
 
     drawTouchTrace(ren, screen, a, 6.f);
-    nxui::Rect hint{24.f, 20.f, std::min(700.f, m_canvasW - 48.f), 48.f};
-    ren.drawRoundedRect(hint, m_theme->panelBase.withAlpha(0.95f * a), 18.f);
-    ren.drawText(nxui::I18n::instance().tr(
-                     "controller_test.touch_fullscreen_hint",
-                     "Touch test · X: return · Hold B 1 s or HOME: close"),
-                 {hint.x + 18.f, hint.y + 12.f}, m_smallFont,
-                 m_theme->textPrimary.withAlpha(a), 0.74f);
+    // Close hint is the universal B Close chip — no baked overlay legend.
 }
 
 void ControllerTestScreen::render(nxui::Renderer& ren) {

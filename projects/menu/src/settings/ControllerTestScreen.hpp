@@ -29,10 +29,13 @@ public:
     void handleTouch(nxui::Input& input);
     // Logical canvas (1280×720 landscape, 720×1280 portrait).
     void setCanvasSize(float width, float height);
-    // In-panel band for the universal Hold-close / Touch-test legend
-    // (right column in landscape; full width in portrait).
+    // In-panel band for the universal B legend (right column in landscape;
+    // full width in portrait).
     nxui::Rect legendFooterRect() const;
-    // 0..1 progress while holding B to close (same 1 s cadence as add-page).
+    // Full-screen touch surface is up (entered by touching the touch panel).
+    bool isTouchFullscreen() const { return m_touchFullscreen; }
+    // 0..1 progress while holding B to leave Controller Test (not used while
+    // the touch surface is fullscreen — B then just returns).
     float bHoldProgress() const { return m_bHoldProgress; }
 
     void update(float dt) override;

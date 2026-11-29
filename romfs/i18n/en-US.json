@@ -195,7 +195,9 @@
     "keys": "Keys",
     "caret": "Caret",
     "select_all": "Select all",
-    "show_hide": "Show/Hide"
+    "show_hide": "Show/Hide",
+    "close": "Close",
+    "hold_close": "Hold close"
   },
   "settings": {
     "tabs": {

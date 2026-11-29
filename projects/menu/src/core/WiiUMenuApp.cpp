@@ -11776,10 +11776,13 @@ std::vector<WiiUMenuApp::ActionHint> WiiUMenuApp::buildScreenActionHints() {
     }
 
     if (m_controllerTest && m_controllerTest->isActive()) {
-        add(buttonGlyph(nxui::Button::B),
-            i18n.tr("hint.hold_close", "Hold close"));
-        add(buttonGlyph(nxui::Button::X),
-            i18n.tr("hint.touch_test", "Touch test"));
+        // Touch fullscreen is entered by touching the panel — X never did
+        // anything on the main page. Fullscreen: B returns; else Hold B leaves.
+        if (m_controllerTest->isTouchFullscreen())
+            add(buttonGlyph(nxui::Button::B), i18n.tr("hint.close", "Close"));
+        else
+            add(buttonGlyph(nxui::Button::B),
+                i18n.tr("hint.hold_close", "Hold close"));
         return hints;
     }
 
