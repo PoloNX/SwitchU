@@ -11580,7 +11580,11 @@ std::vector<WiiUMenuApp::ActionHint> WiiUMenuApp::buildActionHints() {
     std::vector<ActionHint> hints = buildScreenActionHints();
     if (hints.empty())
         return hints;
-    if (!m_config.actionHintsVisible)
+    const bool controllerTest = m_controllerTest && m_controllerTest->isActive();
+    // Controller Test: always expand Hold close / Touch test. L3/R3 are part of
+    // the button grid here, so the Info toggle is unreachable / misleading —
+    // a hidden legend soft-locks players who don't know to hold B.
+    if (!m_config.actionHintsVisible && !controllerTest)
         hints.clear();
     const bool textEntry = m_textEntry && m_textEntry->isActive();
     // Cap screen hints so Info (always last) is not dropped by kHintMaxItems.
@@ -11589,11 +11593,13 @@ std::vector<WiiUMenuApp::ActionHint> WiiUMenuApp::buildActionHints() {
     if ((int)hints.size() > screenCap)
         hints.resize((size_t)screenCap);
     // Hero adjust binds R-Stick to zoom; keyboard skips Info so portrait wrap
-    // can show Clear / Style / Size / OK without clipping.
+    // can show Clear / Style / Size / OK without clipping. Controller Test
+    // skips Info because R3 is under test and cannot hide/show the legend.
     const bool skipInfo =
         (m_heroCustomize && m_heroCustomize->isActive()
             && m_heroCustomize->isAdjusting())
-        || textEntry;
+        || textEntry
+        || controllerTest;
     if (!skipInfo) {
         hints.push_back({buttonGlyph(nxui::Button::RStick),
                          nxui::I18n::instance().tr("hint.info", "Info")});
@@ -12114,11 +12120,23 @@ void WiiUMenuApp::renderActionHintBar(nxui::Renderer& ren) {
             rowW += slots[i].cap->width + (firstKept ? 0.f : kHintCapGap);
             firstKept = false;
         }
-        // Customize Hero / keyboard own the legend. Parent Settings / Game
-        // Options / SGDB stay isActive underneath — if we bind to their footer
-        // first, portrait keyboard never reaches the 2-row wrap below.
+        // Customize Hero / keyboard / Controller Test own the legend. Parent
+        // Settings / Game Options / SGDB stay isActive underneath — if we bind
+        // to their footer first, nested overlays never reach the wrap below.
         if (m_heroCustomize && m_heroCustomize->isActive()) {
             const nxui::Rect footer = m_heroCustomize->legendFooterRect();
+            float x = footer.x + (footer.width - rowW) * 0.5f;
+            const float y = footer.y + (footer.height - kHintCapH) * 0.5f
+                + (1.f - reveal) * 4.f;
+            for (size_t i = 0; i < slots.size(); ++i) {
+                if (!keep[i]) continue;
+                drawChip(*slots[i].cap, x, y);
+                x += slots[i].cap->width + kHintCapGap;
+            }
+            return;
+        }
+        if (m_controllerTest && m_controllerTest->isActive()) {
+            const nxui::Rect footer = m_controllerTest->legendFooterRect();
             float x = footer.x + (footer.width - rowW) * 0.5f;
             const float y = footer.y + (footer.height - kHintCapH) * 0.5f
                 + (1.f - reveal) * 4.f;

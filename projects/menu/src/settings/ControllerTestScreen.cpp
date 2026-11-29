@@ -9,6 +9,8 @@ namespace {
 constexpr float kStickSelectThreshold = 0.55f;
 constexpr float kStickSelectDelay = 0.45f;
 constexpr float kDeadzone = 0.12f;
+// Match Customize Hero: chip row + air under the content panels.
+constexpr float kLegendReserve = 52.f;
 
 void drawPanel(nxui::Renderer& ren, const nxui::Theme& theme, const nxui::Rect& rect, float alpha) {
     ren.drawRoundedRect(rect, theme.panelBase.withAlpha(0.93f * alpha), 22.f);
@@ -86,17 +88,23 @@ nxui::Rect ControllerTestScreen::panelRect(float scale) const {
     return rect;
 }
 
+nxui::Rect ControllerTestScreen::legendFooterRect() const {
+    const nxui::Rect p = panelRect(m_scale.value());
+    const float inset = isPortraitCanvas() ? 20.f : 30.f;
+    return {p.x + inset, p.bottom() - kLegendReserve, p.width - inset * 2.f, kLegendReserve};
+}
+
 void ControllerTestScreen::contentPanelRects(float scale,
                                              nxui::Rect& stick,
                                              nxui::Rect& buttons,
                                              nxui::Rect& touch) const {
     nxui::Rect p = panelRect(scale);
     if (isPortraitCanvas()) {
-        // Stack: joysticks → buttons → touch.
+        // Stack: joysticks → buttons → touch (above the legend footer).
         const float pad = 20.f * scale;
         const float gap = 14.f * scale;
         const float top = p.y + 78.f * scale;
-        const float bottom = p.bottom() - pad;
+        const float bottom = p.bottom() - pad - kLegendReserve;
         const float innerW = p.width - pad * 2.f;
         const float availH = std::max(120.f, bottom - top - gap * 2.f);
         const float stickH = availH * 0.36f;
@@ -107,9 +115,21 @@ void ControllerTestScreen::contentPanelRects(float scale,
         touch = {p.x + pad, buttons.bottom() + gap, innerW, touchH};
         return;
     }
-    stick = {p.x + 30.f * scale, p.y + 82.f * scale, 456.f * scale, 542.f * scale};
-    buttons = {p.x + 516.f * scale, p.y + 82.f * scale, 668.f * scale, 254.f * scale};
-    touch = {p.x + 516.f * scale, p.y + 360.f * scale, 668.f * scale, 264.f * scale};
+    // Landscape: leave kLegendReserve under the three panels for Hold close /
+    // Touch test chips (this overlay is not a TabbedOverlayScreen).
+    const float pad = 30.f * scale;
+    const float gap = 24.f * scale;
+    const float top = p.y + 82.f * scale;
+    const float bottom = p.bottom() - 24.f * scale - kLegendReserve;
+    const float leftW = 456.f * scale;
+    const float rightW = 668.f * scale;
+    const float rightX = p.x + 516.f * scale;
+    const float colH = std::max(120.f, bottom - top);
+    stick = {p.x + pad, top, leftW, colH};
+    const float buttonsH = colH * (254.f / (254.f + 264.f));
+    buttons = {rightX, top, rightW, buttonsH};
+    touch = {rightX, buttons.bottom() + gap, rightW,
+             std::max(80.f, bottom - (buttons.bottom() + gap))};
 }
 
 nxui::Rect ControllerTestScreen::touchPanelRect(float scale) const {
@@ -386,11 +406,18 @@ void ControllerTestScreen::render(nxui::Renderer& ren) {
                         m_theme->panelBorder.withAlpha(0.32f), m_theme->panelHighlight.withAlpha(0.10f), 26.f, alpha);
     ren.drawText(nxui::I18n::instance().tr("controller_test.title", "Controller Test"),
                  {p.x + 30.f, p.y + 24.f}, m_font, m_theme->textPrimary.withAlpha(alpha), 1.f);
-    // Close hint lives in the universal legend.
+    // Close / touch-test hints live in the universal legend (footer band below).
     nxui::Rect stick, buttons, touch;
     contentPanelRects(scale, stick, buttons, touch);
     drawStickPanel(ren, stick, alpha);
     drawButtonsPanel(ren, buttons, alpha);
     drawTouchPanel(ren, touch, alpha);
+    // Hairline above the reserved legend strip (same idea as tabbed windows).
+    {
+        const nxui::Rect footer = legendFooterRect();
+        const float y = footer.y;
+        ren.drawLine({footer.x, y}, {footer.right(), y},
+                     m_theme->panelBorder.withAlpha(0.28f * alpha), 1.f);
+    }
     drawFullscreenTouch(ren, alpha);
 }

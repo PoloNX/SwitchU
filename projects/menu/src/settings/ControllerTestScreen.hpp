@@ -29,6 +29,8 @@ public:
     void handleTouch(nxui::Input& input);
     // Logical canvas (1280×720 landscape, 720×1280 portrait).
     void setCanvasSize(float width, float height);
+    // In-panel band for the universal Hold-close / Touch-test legend.
+    nxui::Rect legendFooterRect() const;
 
     void update(float dt) override;
     void render(nxui::Renderer& ren) override;
