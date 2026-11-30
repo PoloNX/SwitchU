@@ -2046,9 +2046,19 @@ void WiiUMenuApp::createGameOptions() {
         });
     m_gameOptions->onClosed([this]() {
         m_navigator.routeDidClose(switchu::navigation::Route::GameOptions);
-        if (focusTitle(m_gameOptionsTitleId)) {
+        // After uninstall, forgetUninstalledTitle already parked focus (and may
+        // have rewritten m_gameOptionsTitleId). Prefer the live grid cursor when
+        // the original title is gone so we do not snap to the first tile.
+        const bool titleStillPresent = m_gameOptionsTitleId != 0
+            && findTitleIndex(m_gameOptionsTitleId) >= 0;
+        if (titleStillPresent && focusTitle(m_gameOptionsTitleId)) {
             if (auto* focused = m_grid->focusManager().current())
                 focusManager().setFocus(focused);
+        } else if (m_grid) {
+            if (auto* focused = m_grid->focusManager().current())
+                focusManager().setFocus(focused);
+            else
+                ensureHomeTitleFocus(0);
         }
         paceShelfAfterOverlayClose();
     });
@@ -4864,15 +4874,20 @@ void WiiUMenuApp::forgetUninstalledTitle(std::uint64_t titleId) {
     m_gameArtwork.erase(titleId);
     m_layoutDirty = true;
 
-    // Prefer focusing a neighbour that remains after the rebuild.
-    std::uint64_t focusId = 0;
+    // Capture focus intent before the model rebuild.
+    // Grid keeps the same slot (now empty). Single-row hides empties, so land
+    // on a neighbouring real title instead of snapping to the first tile.
     const int oldIdx = findTitleIndex(titleId);
+    const bool singleRow = m_appLayoutMode == AppLayoutMode::DynamicLine;
+    std::uint64_t focusId = 0;
     if (m_grid && oldIdx >= 0) {
-        for (int delta : {1, -1, 2, -2}) {
+        for (int delta : {1, -1, 2, -2, 3, -3}) {
             const int n = oldIdx + delta;
             if (n >= 0 && n < m_model.count()) {
                 const auto& entry = m_model.at(n);
-                if (entry.titleId != 0 && entry.titleId != titleId) {
+                if (entry.titleId != 0 && entry.titleId != titleId
+                    && entry.kind != GridEntryKind::Empty
+                    && entry.kind != GridEntryKind::WidgetContinuation) {
                     focusId = entry.titleId;
                     break;
                 }
@@ -4884,6 +4899,35 @@ void WiiUMenuApp::forgetUninstalledTitle(std::uint64_t titleId) {
         applyDisplayModel(buildOpenFolderModel(m_openFolderId), focusId, false, {}, true);
     else
         applyDisplayModel(buildRootFolderModel(), focusId, false, {}, true);
+
+    if (m_grid) {
+        bool focused = false;
+        if (!singleRow && oldIdx >= 0
+            && oldIdx < m_model.count()
+            && m_grid->focusGlobalIndex(oldIdx, true)) {
+            focused = true;
+        } else if (focusId != 0 && focusTitle(focusId, true)) {
+            focused = true;
+        } else if (oldIdx >= 0) {
+            // Compacted single-row: clamp to the nearest surviving index.
+            const int clamped = std::clamp(oldIdx, 0, std::max(0, m_model.count() - 1));
+            if (m_model.count() > 0 && m_grid->focusGlobalIndex(clamped, true))
+                focused = true;
+        }
+        if (focused) {
+            if (auto* cur = m_grid->focusManager().current()) {
+                focusManager().setFocus(cur);
+                // So Game Options onClosed does not seek the deleted title and
+                // fall through to the top-left tile.
+                if (cur->tag() == "glossy_icon") {
+                    const auto* icon = static_cast<const GlossyIcon*>(cur);
+                    if (icon->titleId() != 0)
+                        m_gameOptionsTitleId = icon->titleId();
+                }
+            }
+            updateCursor();
+        }
+    }
 
     if (m_layoutDirty)
         saveMenuLayout();
@@ -4907,6 +4951,9 @@ void WiiUMenuApp::startSoftwareDeletion(uint64_t titleId, const std::string& tit
         ? static_cast<nxui::Widget*>(m_gameOptions.get())
         : static_cast<nxui::Widget*>(m_settings.get());
     if (m_progressDialog) {
+        // Clear any leftover cancellable state from SteamGridDB / theme jobs.
+        m_progressDialog->setCancellable(false);
+        raiseProgressDialogAboveOverlays();
         m_progressDialog->show(
             i18n.tr("game.uninstall_progress_title", "Deleting software"),
             i18n.tr("game.uninstall_progress", "Please wait. Do not turn off the console.")

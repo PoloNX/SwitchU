@@ -3742,6 +3742,13 @@ void WiiUMenuApp::applyDisplayModel(GridModel model, std::uint64_t focusId, bool
                                     bool morphLayout) {
     if (!m_grid)
         return;
+    const bool nested = m_applyingDisplayModel;
+    m_applyingDisplayModel = true;
+    // Persist any in-flight gift unwrap before icons are replaced.
+    for (auto& icon : m_grid->allIcons()) {
+        if (icon && icon->isGiftUnwrapping())
+            icon->completeGiftUnwrapNow();
+    }
     prepareRetainedImagePins(model);
     m_model = std::move(model);
     std::vector<std::shared_ptr<GlossyIcon>> icons;
@@ -3755,6 +3762,8 @@ void WiiUMenuApp::applyDisplayModel(GridModel model, std::uint64_t focusId, bool
     }
     completeDisplayModelApply(std::move(icons), std::move(titleIds), focusId,
                               animate, appear, instantFocus, morphLayout);
+    if (!nested)
+        m_applyingDisplayModel = false;
 }
 
 void WiiUMenuApp::createTextEntry() {
@@ -6637,7 +6646,9 @@ void WiiUMenuApp::activateApplication(GlossyIcon* source, AppEntry* entry,
     if (!source || titleId == 0) return;
 
     // Gift wrap: A unwraps in place — never launch / resume while wrapped.
-    if (m_giftStore.isGifted(titleId)) {
+    if (source && source->isGiftUnwrapping())
+        return;
+    if (m_giftStore.isGifted(titleId) || (source && source->isGifted())) {
         unwrapGift(titleId, source);
         return;
     }
@@ -7814,7 +7825,7 @@ std::shared_ptr<GlossyIcon> WiiUMenuApp::makeIcon(const AppEntry& entry) {
     icon->setAccessibilityHint(entry.isLaunchable()
         ? i18n.tr("accessibility.hints.game_launchable", "A to launch. Plus for options. Y to move. ZL or ZR to change page.")
         : i18n.tr("accessibility.hints.game_blocked", "A to show why this item is blocked."));
-    // Texture is set by IconStreamer::onPageChanged() ΓÇö not here.
+    // Texture is set by IconStreamer::onPageChanged() — not here.
     icon->setCornerRadius(m_theme.iconCornerRadius);
     icon->setLoadingColor(m_theme.cursorNormal);
     icon->setIsGameCard(entry.isGameCard());
@@ -12821,8 +12832,12 @@ void WiiUMenuApp::finishUnwrapGift(std::uint64_t titleId, GlossyIcon* icon) {
     }();
 
     if (needsReflow && m_openFolderId == 0 && m_grid) {
-        applyDisplayModel(buildRootFolderModel(), titleId, false, {}, true);
-        paceShelfAfterOverlayClose();
+        // A grid rebuild may complete an in-flight unwrap; skip nested apply —
+        // the outer rebuild already seeds from the unwrapped gift store.
+        if (!m_applyingDisplayModel) {
+            applyDisplayModel(buildRootFolderModel(), titleId, false, {}, true);
+            paceShelfAfterOverlayClose();
+        }
         return;
     }
 

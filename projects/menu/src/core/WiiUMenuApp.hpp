@@ -930,6 +930,7 @@ private:
     std::vector<uint64_t> m_lastProjectedSlots;
     std::unordered_map<std::uint64_t, switchu::widgets::WidgetSize> m_gameSizes;
     bool m_layoutDirty = false;
+    bool m_applyingDisplayModel = false;
     struct FolderCoverCacheEntry {
         std::unique_ptr<nxui::Texture> texture;
         bool preferPoster = false;

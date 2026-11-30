@@ -378,6 +378,9 @@ GlossyIcon::GlossyIcon() {
 GlossyIcon::~GlossyIcon() {
     if (m_widgetGifDecode)
         m_widgetGifDecode->cancelled.store(true);
+    // A mid-unwrap grid refresh used to destroy the icon before onDone ran,
+    // leaving the title wrapped and looking like the A press was cancelled.
+    completeGiftUnwrapNow();
 }
 
 void GlossyIcon::setWidgetData(switchu::widgets::WidgetType type,
@@ -715,6 +718,31 @@ void GlossyIcon::startGiftUnwrap(nxui::VoidCallback onDone,
     m_onGiftUnwrapBurst = std::move(onBurst);
     // Same jiggle as non-focused tiles in move mode — gift only.
     setJiggle(true, 0.37f);
+}
+
+void GlossyIcon::completeGiftUnwrapNow() {
+    if (!m_giftUnwrapActive)
+        return;
+    if (!m_giftUnwrapBurstSpawned && m_onGiftUnwrapBurst) {
+        auto burst = std::move(m_onGiftUnwrapBurst);
+        m_onGiftUnwrapBurst = {};
+        burst();
+    } else {
+        m_onGiftUnwrapBurst = {};
+    }
+    if (!m_giftUnwrapRevealed && m_onGiftUnwrapDone) {
+        auto cb = std::move(m_onGiftUnwrapDone);
+        m_onGiftUnwrapDone = {};
+        m_giftUnwrapRevealed = true;
+        cb();
+    } else {
+        m_onGiftUnwrapDone = {};
+    }
+    m_giftUnwrapActive = false;
+    m_giftUnwrapBurstSpawned = false;
+    m_giftFlash = 0.f;
+    m_giftParticles.clear();
+    setJiggle(false);
 }
 
 void GlossyIcon::onContentUpdate(float dt) {

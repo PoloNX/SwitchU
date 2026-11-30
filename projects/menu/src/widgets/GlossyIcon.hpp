@@ -62,6 +62,8 @@ public:
     void startGiftUnwrap(nxui::VoidCallback onDone = {},
                          nxui::VoidCallback onBurst = {});
     bool isGiftUnwrapping() const { return m_giftUnwrapActive; }
+    // Finish early (grid rebuild / destructor) so the store unwrap is not lost.
+    void completeGiftUnwrapNow();
     void setLoadingColor(const nxui::Color& color) { m_loadingColor = color; }
     void setEntryKind(GridEntryKind kind) { m_entryKind = kind; }
     GridEntryKind entryKind() const { return m_entryKind; }
