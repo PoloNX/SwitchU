@@ -200,7 +200,10 @@ bool TabbedOverlayScreen::itemFocusable(const SettingItem& item) const {
     if (item.focusable())
         return true;
     const bool isSection = item.type == ItemType::Section;
-    if (item.type != ItemType::Info && !isSection)
+    const bool isInfoLike = item.type == ItemType::Info
+        || item.type == ItemType::InfoDeck
+        || item.type == ItemType::Loading;
+    if (!isInfoLike && !isSection)
         return false;
     if (m_accessibilityVoiceEnabled)
         return true;
@@ -309,6 +312,7 @@ nxui::Rect TabbedOverlayScreen::tabsRect(const nxui::Rect& panel) const {
         return { panel.x + kInnerPad, panel.y + kInnerPad + headerH,
                  std::max(0.f, panel.width - 2.f * kInnerPad), stripH };
     }
+    // Side tab rail keeps full height — footer is content-column only.
     return { panel.x + kInnerPad, panel.y + kInnerPad + headerH,
              overlayTabWidth(), panel.height - 2 * kInnerPad - headerH };
 }
@@ -320,6 +324,7 @@ nxui::Rect TabbedOverlayScreen::contentRect() const {
 
 nxui::Rect TabbedOverlayScreen::contentRect(const nxui::Rect& panel) const {
     const float headerH = overlayHeaderHeight();
+    const float footerH = overlayFooterHeight();
     if (useTopTabRail()) {
         const nxui::Rect tr = tabsRect(panel);
         const float titleH = selectedTabTitleHeight();
@@ -327,11 +332,28 @@ nxui::Rect TabbedOverlayScreen::contentRect(const nxui::Rect& panel) const {
         const float top = tr.bottom() + (titleH > 0.f ? titleH + 12.f : 12.f);
         return { panel.x + kInnerPad, top,
                  std::max(0.f, panel.width - 2.f * kInnerPad),
-                 std::max(0.f, panel.bottom() - kInnerPad - top) };
+                 std::max(0.f, panel.bottom() - kInnerPad - footerH - top) };
     }
     float left = panel.x + kInnerPad + overlayTabWidth() + kInnerPad;
-    return { left, panel.y + kInnerPad + headerH,
-             panel.right() - kInnerPad - left, panel.height - 2 * kInnerPad - headerH };
+    const float top = panel.y + kInnerPad + headerH;
+    const float bottom = panel.bottom() - kInnerPad - footerH;
+    return { left, top,
+             panel.right() - kInnerPad - left, std::max(0.f, bottom - top) };
+}
+
+nxui::Rect TabbedOverlayScreen::footerRect() const {
+    // Legend sits under the content column only (not under the side tab rail).
+    // Span content-bottom → panel-bottom so chips can vertically center with
+    // padding (reserved footer band + bottom inner pad).
+    nxui::Rect panel = panelRect(scale());
+    const float y = panel.bottom() - kInnerPad - overlayFooterHeight();
+    const float h = std::max(0.f, panel.bottom() - y);
+    if (useTopTabRail()) {
+        return { panel.x + kInnerPad, y,
+                 std::max(0.f, panel.width - 2.f * kInnerPad), h };
+    }
+    const float left = panel.x + kInnerPad + overlayTabWidth() + kInnerPad;
+    return { left, y, std::max(0.f, panel.right() - kInnerPad - left), h };
 }
 
 float TabbedOverlayScreen::contentTotalHeight() const {

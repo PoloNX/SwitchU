@@ -65,6 +65,7 @@ void GameOptionsScreen::buildTabs() {
 
     Tab data;
     data.name = i18n.tr("game.data_management", "Data Management");
+    data.glyph = TabGlyph::Storage;
 
     if (m_game.canMove) {
         SettingItem move;
@@ -105,6 +106,12 @@ void GameOptionsScreen::buildTabs() {
         data.items.push_back(std::move(close));
     }
 
+    if (!data.items.empty()) {
+        SettingItem danger;
+        danger.type = ItemType::Section;
+        danger.label = i18n.tr("game.danger_zone", "Remove");
+        data.items.push_back(std::move(danger));
+    }
     SettingItem erase;
     erase.label = i18n.tr("game.delete_software", "Delete Software");
     erase.buttonLabel = i18n.tr("button.uninstall", "Uninstall");
@@ -112,12 +119,14 @@ void GameOptionsScreen::buildTabs() {
         ? i18n.tr("game.delete_gamecard_unavailable", "Game card software cannot be deleted from the console.")
         : i18n.tr("game.delete_software_desc", "Delete software from the console.");
     erase.type = m_game.gameCard ? ItemType::Info : ItemType::Action;
+    erase.destructive = !m_game.gameCard;
     erase.onChange = [this](SettingItem&) { if (m_deleteSoftwareCb) m_deleteSoftwareCb(); };
     data.items.push_back(std::move(erase));
     m_tabs.push_back(std::move(data));
 
     Tab info;
     info.name = i18n.tr("game.information", "Information");
+    info.glyph = TabGlyph::About;
     SettingItem version;
     version.label = i18n.tr("game.version", "Version");
     version.type = ItemType::Info;
@@ -135,6 +144,7 @@ void GameOptionsScreen::buildTabs() {
 
     Tab artwork;
     artwork.name = "SteamGridDB";
+    artwork.glyph = TabGlyph::SteamGridDb;
     auto addArtworkActions = [this, &artwork, &i18n](const char* labelKey,
                                                      const char* label,
                                                      const char* descriptionKey,

@@ -46,6 +46,7 @@ void FolderOptionsScreen::buildTabs() {
 
     Tab appearance;
     appearance.name = i18n.tr("folder.appearance", "Appearance");
+    appearance.glyph = TabGlyph::Themes;
 
     SettingItem defaultView;
     defaultView.label = i18n.tr("folder.default_view", "Default folder view");
@@ -157,6 +158,7 @@ void FolderOptionsScreen::buildTabs() {
 
     Tab artwork;
     artwork.name = i18n.tr("folder.steamgriddb", "SteamGridDB");
+    artwork.glyph = TabGlyph::SteamGridDb;
 
     // Invoke member callbacks at click time — setFolder/buildTabs often runs
     // before showFolderContextMenu rebinds onCustom*Select, and capturing the
@@ -287,6 +289,7 @@ void FolderOptionsScreen::buildTabs() {
 
     Tab management;
     management.name = i18n.tr("folder.management", "Management");
+    management.glyph = TabGlyph::System;
 
     SettingItem open;
     open.label = i18n.tr("folder.open_title", "Open folder");
@@ -302,11 +305,17 @@ void FolderOptionsScreen::buildTabs() {
     rename.onChange = [this](SettingItem&) { if (m_renameCb) m_renameCb(); };
     management.items.push_back(std::move(rename));
 
+    SettingItem danger;
+    danger.type = ItemType::Section;
+    danger.label = i18n.tr("folder.danger_zone", "Remove");
+    management.items.push_back(std::move(danger));
+
     SettingItem erase;
     erase.label = i18n.tr("folder.delete", "Delete folder");
     erase.buttonLabel = i18n.tr("button.delete", "Delete");
     erase.description = i18n.tr("folder.delete_desc", "Games inside will return to HOME.");
     erase.type = ItemType::Action;
+    erase.destructive = true;
     erase.onChange = [this](SettingItem&) { if (m_deleteCb) m_deleteCb(); };
     management.items.push_back(std::move(erase));
     m_tabs.push_back(std::move(management));

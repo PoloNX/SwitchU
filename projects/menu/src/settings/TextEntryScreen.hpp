@@ -6,6 +6,7 @@
 #include <nxui/core/Input.hpp>
 #include <nxui/Theme.hpp>
 
+#include <cstdint>
 #include <functional>
 #include <string>
 #include <vector>
@@ -18,6 +19,9 @@
 // Every applet this menu offers is launched by the daemon over SMI instead, and
 // that protocol has no keyboard command, so text entry is drawn here rather
 // than delegated. This has no applet to wait on and works in both build shapes.
+//
+// Layout mirrors qlaunch: letter grid + wide Space row, with a tall right rail
+// for Backspace / Return / OK.
 class TextEntryScreen final : public nxui::GlassWidget {
 public:
     using AcceptCallback = std::function<void(const std::string&)>;
@@ -37,6 +41,7 @@ public:
 
     void setFont(nxui::Font* font) { m_font = font; }
     void setSmallFont(nxui::Font* font) { m_smallFont = font; }
+    void setIconFont(nxui::Font* font) { m_iconFont = font; }
     void setTheme(const nxui::Theme* theme);
 
     void setFullLayout(bool full);
@@ -56,7 +61,11 @@ public:
     void show(const Request& request);
     void hide(bool accepted);
     bool isActive() const { return m_active || m_animatingOut; }
+    bool fieldFocused() const { return m_focusField; }
+    bool isPassword() const { return m_request.password; }
     const std::string& text() const { return m_text; }
+    // Reserved band under the key grid for the universal legend (1–2 rows).
+    nxui::Rect legendFooterRect() const;
     // Logical canvas (1280×720 landscape, 720×1280 portrait).
     void setCanvasSize(float width, float height);
 
@@ -68,12 +77,18 @@ protected:
     void onContentRender(nxui::Renderer& ren) override;
 
 private:
-    enum class Action { None, Shift, Page, Space, Backspace, Accept, Cancel };
+    enum class Action { None, Shift, Page, Space, Backspace, Return, Accept, Cancel };
     struct Key {
         std::string lower;
         std::string upper;
         Action action = Action::None;
         int span = 1;
+    };
+    struct RailKey {
+        Action action = Action::None;
+        int startRow = 0;
+        int rowSpan = 1;
+        bool enabled = true;
     };
 
     struct Metrics {
@@ -92,11 +107,19 @@ private:
     };
 
     void buildLayout();
+    void buildRail();
     void setupActions();
     void applyPanelRect();
     Metrics metrics() const;
     const std::vector<std::vector<Key>>& rows() const;
+    float mainUnitWidth(const Metrics& m, const nxui::Rect& panel) const;
+    float railWidth(const Metrics& m, const nxui::Rect& panel) const;
     nxui::Rect keyRect(int row, int column) const;
+    nxui::Rect railRect(int railIndex) const;
+    int railIndexForRow(int row) const;
+    int gridRowForRail(int railIndex) const;
+    void setGridFocus(int row, int column);
+    void setRailFocus(int railIndex);
     nxui::Rect styleToggleRect() const;
     nxui::Rect sizeToggleRect() const;
     nxui::Rect cancelChipRect() const;
@@ -115,6 +138,7 @@ private:
     void togglePasswordReveal();
     void pressSelected();
     void pressKey(const Key& key);
+    void pressAction(Action action);
     void appendText(const std::string& utf8);
     void backspace();
     void clearText();
@@ -134,11 +158,17 @@ private:
     int caretFromFieldX(float x) const;
     std::string displayText() const;
     std::string displayPrefix(int codepoints) const;
+    std::string keyLabel(Action action) const;
     std::string keyLabel(const Key& key) const;
+    std::uint32_t actionIconCodepoint(Action action) const;
+    void drawKeyFace(nxui::Renderer& ren, const nxui::Rect& r, Action action,
+                     const std::string& label, bool selected, bool lit,
+                     bool enabled, float alpha, float radius) const;
     int textLength() const;
 
     nxui::Font* m_font = nullptr;
     nxui::Font* m_smallFont = nullptr;
+    nxui::Font* m_iconFont = nullptr;
     const nxui::Theme* m_theme = nullptr;
 
     bool m_active = false;
@@ -160,9 +190,12 @@ private:
     int m_page = 0;           // 0 letters, 1 symbols and accented vowels
     int m_row = 0;
     int m_column = 0;
+    bool m_railFocus = false;
+    int m_railIndex = 0;
     float m_caretTime = 0.f;
     int m_touchRow = -1;
     int m_touchColumn = -1;
+    int m_touchRail = -1;
     bool m_waitingForTouchRelease = false;
     bool m_touchOnStyleToggle = false;
     bool m_touchOnSizeToggle = false;
@@ -177,6 +210,7 @@ private:
 
     std::vector<std::vector<Key>> m_letters;
     std::vector<std::vector<Key>> m_symbols;
+    std::vector<RailKey> m_rail;
 
     AcceptCallback m_acceptCb;
     VoidCallback m_cancelCb;
@@ -191,5 +225,6 @@ private:
     float m_canvasH = 720.f;
     bool isPortraitCanvas() const { return m_canvasH > m_canvasW + 0.5f; }
 
-    static constexpr int kColumns = 10;
+    // qlaunch letter grid is 11 wide (10 alnum + edge punctuation).
+    static constexpr int kColumns = 11;
 };

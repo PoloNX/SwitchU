@@ -66,6 +66,10 @@ public:
     }
     bool lineVerticallyCentered() const { return m_lineVerticallyCentered; }
     void invalidateLineLayout() { m_lineLayoutCacheCount = -1; }
+    // Y center of the idle single-row shelf (matches dynamicIconRect).
+    float lineShelfCenterY() const;
+    // Focused tile height at rest (base × focus scale) for folder glass hugging.
+    float lineFocusedTileHeight() const;
 
     void setPage(int page);
     int  currentPage()  const { return m_page; }
@@ -138,6 +142,9 @@ private:
                                float* outDistance = nullptr) const;
     float pageStride() const;
     float lineItemSpacing() const;
+    // Signed screen X offset from carousel center for scroll distance d
+    // (poster mode uses a tapered pitch: open at focus, tighter outward).
+    float lineCarouselOffsetX(float d) const;
 
     // Carousel render scratch. Reused across frames so drawing the line does
     // not allocate every frame, and each survivor keeps the rect that was
@@ -170,7 +177,17 @@ private:
     bool m_layoutMorphing = false;
     int  m_layoutMorphPage = 0;
     static constexpr float kLayoutMorphDuration = 0.40f;
-    static constexpr float kLineIconBase = 150.f;
+    // Square single-row tiles (posters off). Sized separately from poster pitch.
+    static constexpr float kLineIconBase = 196.f;
+    // Open step beside the focused tile so the hero border does not cover
+    // neighbours; side pitch stays tighter (edge titles may sit nearer the bezel).
+    static constexpr float kLineIconStepFocus = 236.f;
+    static constexpr float kLineIconStepSide  = 178.f;
+    // Home NX–style ~5-up shelf: open step beside hero, even pitch for sides.
+    // Halfway between the large (300@1.18) and clock-safe (268@1.06) sizes.
+    static constexpr float kPosterBaseW = 284.f;
+    static constexpr float kPosterStepFocus = 302.f; // extra air beside hero
+    static constexpr float kPosterStepSide  = 258.f; // gap between side posters
     nxui::Widget* m_lineUpTarget = nullptr;
     nxui::Widget* m_lineDownTarget = nullptr;
     bool m_linePosterAspect = false;

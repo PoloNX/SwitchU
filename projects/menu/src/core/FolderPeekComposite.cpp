@@ -4,6 +4,7 @@
 #include "steamgriddb/SteamGridDbManager.hpp"
 #include "core/DebugLog.hpp"
 
+#include <nxui/core/ImageDecode.hpp>
 #include <nxui/third_party/stb/stb_image.h>
 
 #include <algorithm>
@@ -373,7 +374,11 @@ BakedImage bake(const Folder& folder) {
             const auto data = AppListLoader::loadIconData(titleId, false);
             int w = 0, h = 0, ch = 0;
             std::uint8_t* raw = nullptr;
-            if (!data.empty()) {
+            if (!data.empty()
+                && stbi_info_from_memory(data.data(), static_cast<int>(data.size()),
+                                         &w, &h, &ch)
+                && nxui::image::sizeAllowed(w, h, "(folder peek)")) {
+                nxui::image::BigDecode one(w, h);
                 raw = stbi_load_from_memory(data.data(), static_cast<int>(data.size()),
                                             &w, &h, &ch, 4);
             }

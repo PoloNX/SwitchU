@@ -126,6 +126,7 @@ void SteamGridDbBackdrop::invalidateArtworkCaches() {
     // the next decode overwrites the slot through the upload path that already
     // waits on the fence. The decoded and "missing artwork" lists go too: a
     // SteamGridDB download is exactly what turns one of the latter into art.
+    m_oppositeWarmCheckedGen = ~std::uint64_t{0};
     for (auto& set : m_sets) {
         set.titleId = 0;
         set.logoTitleId = 0;
@@ -368,15 +369,13 @@ void SteamGridDbBackdrop::showArtwork(std::uint64_t heroTitleId,
     }
 
     const bool paired = (logoTitleId == 0 || logoTitleId == heroTitleId);
+    // Cached presence: this runs on every focus move, and each uncached check
+    // was an SD stat on the main thread.
     auto heroFileExists = [](std::uint64_t id) {
-        if (id == 0) return false;
-        std::error_code ec;
-        return std::filesystem::exists(SteamGridDbManager::heroPath(id), ec);
+        return SteamGridDbManager::hasHeroFile(id);
     };
     auto logoFileExists = [](std::uint64_t id) {
-        if (id == 0) return false;
-        std::error_code ec;
-        return std::filesystem::exists(SteamGridDbManager::logoPath(id), ec);
+        return SteamGridDbManager::hasLogoFile(id);
     };
     const bool hasFiles = heroFileExists(heroTitleId) || logoFileExists(logoTitleId)
         || (paired && SteamGridDbManager::hasArtwork(heroTitleId));
@@ -984,7 +983,9 @@ void SteamGridDbBackdrop::onUpdate(float dt) {
         // Warm the opposite Customize Hero slot for the focused title so Flip-
         // Grip / landscape rotates can swap crops without a post-flip hitch.
         if (m_requestedTitleId != 0
-            && m_appliedGeneration == m_requestGeneration) {
+            && m_appliedGeneration == m_requestGeneration
+            && !(m_oppositeWarmCheckedGen == m_requestGeneration
+                 && m_oppositeWarmCheckedPortrait == m_portraitBackdrop)) {
             const bool opposite = !m_portraitBackdrop;
             const auto cur = SteamGridDbManager::heroPresentation(
                 m_requestedTitleId, m_portraitBackdrop);
@@ -1000,6 +1001,10 @@ void SteamGridDbBackdrop::onUpdate(float dt) {
                 m_preloadGapSec = m_preloadMinInterval;
                 return;
             }
+            // Nothing to warm for this request: don't re-read the metadata
+            // files until a new request (or a cache invalidation) arrives.
+            m_oppositeWarmCheckedGen = m_requestGeneration;
+            m_oppositeWarmCheckedPortrait = m_portraitBackdrop;
         }
         for (std::uint64_t titleId : m_preloadTitleIds) {
             const bool decoded = hasDecodedArtwork(titleId, m_portraitBackdrop);

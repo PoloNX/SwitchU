@@ -1,5 +1,6 @@
 #include "TabBuilders.hpp"
 #include "screen_fit.hpp"
+#include "smi_commands.hpp"
 #include <nxui/core/I18n.hpp>
 #include <switch.h>
 #include <algorithm>
@@ -15,11 +16,14 @@ SettingsScreen::Tab settings::tabs::DisplayTab::build(SettingsScreen& screen) {
     {
         SettingItem it; it.label = i18n.tr("settings.display.brightness", "Brightness"); it.type = ItemType::Slider;
         float val = 0.5f;
-        lblGetCurrentBrightnessSetting(&val);
+        lblLoadCurrentSetting();
+        if (R_FAILED(lblGetBrightnessSettingAppliedToBacklight(&val)))
+            lblGetCurrentBrightnessSetting(&val);
         it.floatVal = val;
         it.anim01 = std::clamp(val, 0.f, 1.f);
         it.onChange = [](SettingItem& self) {
-            lblSetCurrentBrightnessSetting(self.floatVal);
+            // Library-applet lbl Apply is unreliable; daemon owns the panel.
+            switchu::menu::smi_cmd::setBrightness(self.floatVal);
         };
         t.items.push_back(std::move(it));
     }
@@ -159,17 +163,8 @@ SettingsScreen::Tab settings::tabs::DisplayTab::build(SettingsScreen& screen) {
         t.items.push_back(std::move(it));
     }
 
-    {
-        SettingItem it; it.label = i18n.tr("settings.display.ui_wireframe", "UI Wireframe"); it.type = ItemType::Toggle;
-        it.description = i18n.tr("settings.display.ui_wireframe_desc", "Show outlines of all Box widgets for layout debugging.");
-        it.boolVal = screen.m_wireframeEnabled;
-        it.anim01 = it.boolVal ? 1.f : 0.f;
-        it.onChange = [&screen](SettingItem& self) {
-            screen.m_wireframeEnabled = self.boolVal;
-            if (screen.m_wireframeCb) screen.m_wireframeCb(self.boolVal);
-        };
-        t.items.push_back(std::move(it));
-    }
+    // UI Wireframe kept as a field/callback for debug builds; no Config
+    // developer flag exists, so hide the setting from the Display list.
 
     {
         SettingItem it;
@@ -222,24 +217,6 @@ SettingsScreen::Tab settings::tabs::DisplayTab::build(SettingsScreen& screen) {
         t.items.push_back(std::move(it));
     }
 
-    {
-        SettingItem it;
-        it.label = i18n.tr("settings.display.separate_portrait_layout",
-                           "Separate Portrait Layout");
-        it.description = i18n.tr(
-            "settings.display.separate_portrait_layout_desc",
-            "Organize HOME tiles independently in portrait.");
-        it.type = ItemType::Toggle;
-        it.boolVal = screen.m_separatePortraitLayout;
-        it.anim01 = it.boolVal ? 1.f : 0.f;
-        it.onChange = [&screen](SettingItem& self) {
-            screen.m_separatePortraitLayout = self.boolVal;
-            if (screen.m_separatePortraitLayoutCb)
-                screen.m_separatePortraitLayoutCb(self.boolVal);
-        };
-        t.items.push_back(std::move(it));
-    }
-
     auto addCycleToggle = [&](HomeOrientation orient, const char* key,
                               const char* fallback) {
         SettingItem it;
@@ -272,6 +249,7 @@ SettingsScreen::Tab settings::tabs::DisplayTab::build(SettingsScreen& screen) {
         t.items.push_back(std::move(it));
     };
 
+    // Cycle children sit directly under HOME Orientation Button.
     addCycleToggle(HomeOrientation::Landscape0,
                    "settings.display.cycle_landscape", "Landscape");
     addCycleToggle(HomeOrientation::Rot90,
@@ -281,22 +259,41 @@ SettingsScreen::Tab settings::tabs::DisplayTab::build(SettingsScreen& screen) {
     addCycleToggle(HomeOrientation::Rot270,
                    "settings.display.cycle_rot270", "Portrait Flipped (270°)");
 
+    {
+        SettingItem it;
+        it.label = i18n.tr("settings.display.separate_portrait_layout",
+                           "Separate Portrait Layout");
+        it.description = i18n.tr(
+            "settings.display.separate_portrait_layout_desc",
+            "Organize HOME tiles independently in portrait.");
+        it.type = ItemType::Toggle;
+        it.boolVal = screen.m_separatePortraitLayout;
+        it.anim01 = it.boolVal ? 1.f : 0.f;
+        it.onChange = [&screen](SettingItem& self) {
+            screen.m_separatePortraitLayout = self.boolVal;
+            if (screen.m_separatePortraitLayoutCb)
+                screen.m_separatePortraitLayoutCb(self.boolVal);
+        };
+        t.items.push_back(std::move(it));
+    }
+
     // Live-enable indented cycle rows when the parent toggle changes — no tab
     // rebuild, so scroll/focus stay put (including early exit from Settings).
     t.onUpdate = [](SettingsScreen::Tab& current, TabbedOverlayScreen& base) {
         auto& owner = static_cast<SettingsScreen&>(base);
-        // … orientation selector, orientation button, then 4 cycle toggles.
+        // … orientation button, 4 cycle toggles, then Separate Portrait Layout.
         if (current.items.size() < 6)
             return;
-        for (std::size_t i = current.items.size() - 4; i < current.items.size(); ++i) {
-            current.items[i].enabled = owner.m_homeOrientationButton;
-            current.items[i].indentLevel = 1;
-            const auto orient = static_cast<HomeOrientation>(
-                static_cast<int>(i - (current.items.size() - 4)));
+        const std::size_t cycleStart = current.items.size() - 5;
+        for (std::size_t i = 0; i < 4; ++i) {
+            auto& row = current.items[cycleStart + i];
+            row.enabled = owner.m_homeOrientationButton;
+            row.indentLevel = 1;
+            const auto orient = static_cast<HomeOrientation>(static_cast<int>(i));
             const bool on = homeOrientationCycleIncludes(
                 owner.m_homeOrientationCycle, orient);
-            current.items[i].boolVal = on;
-            current.items[i].anim01 = on ? 1.f : 0.f;
+            row.boolVal = on;
+            row.anim01 = on ? 1.f : 0.f;
         }
         (void)base;
     };

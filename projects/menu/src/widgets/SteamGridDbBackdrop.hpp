@@ -145,6 +145,11 @@ private:
     // aggressive on SD while browsing single-row with heroes).
     float m_preloadMinInterval = 0.35f;
     float m_preloadGapSec = 0.f;
+    // The opposite-orientation warm check reads two metadata.json files from
+    // SD. Its answer only changes with a new request, so remember it per
+    // generation + orientation instead of re-asking every idle frame.
+    std::uint64_t m_oppositeWarmCheckedGen = ~std::uint64_t{0};
+    bool m_oppositeWarmCheckedPortrait = false;
     bool m_preloadPaused = false;
     AppLayoutMode m_layoutMode = AppLayoutMode::Grid;
     bool m_portraitBackdrop = false;

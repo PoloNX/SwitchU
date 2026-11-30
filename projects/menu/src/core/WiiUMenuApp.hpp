@@ -44,6 +44,7 @@
 #include "settings/TextEntryScreen.hpp"
 #include "themeshop/ThemeShopScreen.hpp"
 #include "core/Config.hpp"
+#include "core/FrameHealth.hpp"
 #include "core/HomeLayoutMetrics.hpp"
 #include "core/FolderStore.hpp"
 #include "core/FolderPeekComposite.hpp"
@@ -74,6 +75,7 @@
 #include <vector>
 #include <mutex>
 #include <atomic>
+#include <cstdlib>
 #include <future>
 #include <utility>
 #include <functional>
@@ -190,6 +192,9 @@ private:
     // the root grid is rebuilt); otherwise the root grid is rebuilt right away.
     void closeFolder(bool preserveEditMode = false, bool animated = false);
     void finishCloseFolder(std::uint32_t oldId, bool preserveEditMode);
+    // Soft-land streamer + paced hero preload after focus dumps back onto the
+    // poster shelf (folder / keyboard / SGDB / settings leave).
+    void paceShelfAfterOverlayClose();
     nxui::Rect folderPanelRect() const;
     // Re-anchor open-folder glass + title after leave-splash / layout settles.
     void refreshOpenFolderChrome();
@@ -256,6 +261,10 @@ private:
     void scheduleLeaveCapture(std::function<void()> afterCapture,
                               std::uint64_t previewSuspendedTitleId = 0);
     bool hasActiveLeaveCaptureOverlay() const;
+    /// Settings / Theme Shop / Game·Folder Options and related tabbed windows.
+    bool settingsLikeWindowActive() const;
+    /// Active TabbedOverlayScreen window, else nullptr (non-tabbed keep screen legend).
+    const TabbedOverlayScreen* activeTabbedWindow() const;
     void pollDeferredLeaveCapture();
     /// Visual-only suspended outline for leave-frame capture (no focus move).
     void setSuspendedIconVisuals(std::uint64_t titleId);
@@ -326,6 +335,7 @@ private:
         std::string label;
     };
     std::vector<ActionHint> buildActionHints();
+    std::vector<ActionHint> buildScreenActionHints();
 
     struct HintCapsule {
         std::string icon;
@@ -416,6 +426,8 @@ private:
     /// Cap peeks/composites/covers; drip-destroy far-from-focus entries.
     void trimFolderArtCachesDrip();
     int nextFolderCoverFillIndex(int focus) const;
+    /// Start worker decodes for the nearest unfilled custom-poster folders.
+    void prefetchFolderCoverDecodes(int focus, int maxInFlight);
     /// Grid: on first/last page, ZL/ZR snaps to start/end of the current row.
     bool snapGridRowEdge(int dir);
     nxui::Texture* folderPeekCompositeTexture(std::uint32_t folderId,
@@ -511,7 +523,12 @@ private:
     void createControllerTest();
     void reloadThemePresets();
     // rebuildTab=false: update selection/tints without rebuildCurrentTab (Apply path).
-    void refreshThemeShopState(bool rebuildTab = true);
+    // forceEntries=false (Theme Shop open path) skips the SD-heavy theme / icon-pack
+    // entry scans when nothing they depend on has changed since the last build.
+    void refreshThemeShopState(bool rebuildTab = true, bool forceEntries = true);
+    void refreshThemeShopIconPackEntries();
+    void warmThemeShopScan();
+    std::string m_themeShopEntriesSig;
     std::vector<ThemeShopScreen::ThemeShopEntry> buildThemeShopEntries();
     std::vector<ThemeShopScreen::ThemeShopEntry> buildIconPackEntries();
     std::string resolvedIconPackId() const;
@@ -554,8 +571,8 @@ private:
     void stopEditGhost();
     void updateEditGhost(float dt);
     // Re-anchor move-mode placement after the grid model changes (folder
-    // open/close, rebuild). preferEmptySlot is used when dropping into a
-    // folder so the cursor starts on a free cell instead of a stale root index.
+    // open/close, rebuild). preferEmptySlot picks a free cell on the *current*
+    // page only — never yank the user onto a later blank page when page 0 is full.
     void syncEditPlacementAfterModelChange(bool preferEmptySlot);
     bool commitEditModePlacement();
     bool activateEditModeTarget();
@@ -618,7 +635,8 @@ private:
 
     nxui::Font  m_fontNormal;
     nxui::Font  m_fontSmall;
-    nxui::Font  m_fontIcons;
+    nxui::Font  m_fontIcons;      // Switch controller glyphs (hints)
+    nxui::Font  m_fontMaterial;   // Material Icons (Settings / Theme Shop tabs)
 
     GridModel    m_model;
     nxui::Theme  m_theme;
@@ -845,6 +863,7 @@ private:
     AppletLauncher  m_launcher;
     AppListLoader   m_appLoader;
     IconStreamer    m_iconStreamer;
+    FrameHealth     m_frameHealth;
     SystemMessages  m_sysMsg;
     switchu::navigation::MenuNavigator m_navigator;
 
@@ -903,6 +922,18 @@ private:
         bool preferPoster = false;
     };
     std::unordered_map<std::uint64_t, FolderCoverCacheEntry> m_folderCoverCache;
+    // Custom folder posters decoded on a worker so the one-folder-per-frame
+    // fill only has the GPU upload left to do on the main thread.
+    struct FolderCoverPrefetch {
+        std::atomic<bool> done{false};
+        bool poster = false;  // poster-sized (512) vs square cover/icon (192)
+        std::uint8_t* pixels = nullptr;
+        int w = 0;
+        int h = 0;
+        ~FolderCoverPrefetch() { if (pixels) std::free(pixels); }
+    };
+    std::unordered_map<std::uint64_t, std::shared_ptr<FolderCoverPrefetch>>
+        m_folderCoverPrefetch;
     std::unordered_map<std::uint64_t, std::unique_ptr<nxui::Texture>> m_folderPeekCache;
     // Baked 2×3 folder mosaics (GPU), keyed by folderId.
     std::unordered_map<std::uint32_t, std::unique_ptr<nxui::Texture>> m_folderPeekCompositeCache;
@@ -982,6 +1013,9 @@ private:
     std::vector<AppEntry> m_allApps;
     std::uint32_t m_openFolderId = 0;
     std::uint32_t m_requestedFolderId = 0;
+    // Last page the user was on inside a given folder (restored on reopen).
+    std::uint32_t m_folderResumePageId = 0;
+    int m_folderResumePage = 0;
     std::uint64_t m_folderOpenFocusTitleId = 0;
     /// Leave-splash folder restore deferred until HUD/layers exist (frosted capture).
     std::uint32_t m_leaveRestoreFolderId = 0;
@@ -1094,6 +1128,13 @@ private:
     bool m_suppressNextNavigateSfx    = false;
     bool m_pendingNetConnect          = false;
     int  m_deferredInitialAssetFrames = 0;
+    bool m_posterPresenceWarmStarted  = false;
+    bool m_themeShopScanWarmStarted   = false;
+    int  m_themeShopScanWarmDelay     = 150;
+    // Orientation (1=portrait, 0=landscape) the theme wallpaper/resources were
+    // last applied for; -1 until the first applyThemeResources(). Lets
+    // reflowHomeShell() skip a redundant full re-apply when nothing flipped.
+    int  m_themeResourcesPortrait = -1;
     bool m_webClockBootSyncStarted = false;
     int  m_webClockBootSyncDelayFrames = 0;
     int  m_webClockBootSyncFailures = 0;

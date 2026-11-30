@@ -134,6 +134,8 @@ public:
     static int clearAllArtwork();
     static bool hasIcon(std::uint64_t titleId);
     static bool hasPoster(std::uint64_t titleId);
+    // Fill the hasPoster() answer cache for these titles (call off the UI thread).
+    static void warmPosterPresence(const std::vector<std::uint64_t>& titleIds);
     static bool hasGridWide(std::uint64_t titleId);
     static bool hasGridSquare(std::uint64_t titleId);
 
@@ -158,6 +160,9 @@ public:
     static std::string gridWidePath(std::uint64_t titleId);
     static std::string gridSquarePath(std::uint64_t titleId);
     static bool hasArtwork(std::uint64_t titleId);
+    // Cached (see hasPoster): whether hero.img / logo.img exist on SD.
+    static bool hasHeroFile(std::uint64_t titleId);
+    static bool hasLogoFile(std::uint64_t titleId);
 
 private:
     void scrape(std::string apiKey, std::vector<AppEntry> apps, ScrapeKinds kinds);

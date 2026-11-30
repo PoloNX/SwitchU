@@ -2,6 +2,7 @@
 
 #include "ThemeShopLayout.hpp"
 #include "widgets/ActionButtonStyle.hpp"
+#include "widgets/LoadingCube.hpp"
 #include "core/DebugLog.hpp"
 
 #include <nxui/core/I18n.hpp>
@@ -23,8 +24,16 @@ constexpr float kContentInsetY = 12.f;
 constexpr float kHeaderHeight = 58.f;
 constexpr float kGridGapX = 16.f;
 constexpr float kGridGapY = 16.f;
-constexpr float kFooterHintHeight = 64.f;
-constexpr float kCardCaptionH = 48.f;
+// Room for subtle page dots under the shelf (no Prev/Next chrome).
+constexpr float kFooterHintHeight = 36.f;
+// Title + author caption under the cover — tall enough for gap and edge air.
+constexpr float kCardCaptionH = 64.f;
+constexpr float kCaptionPadX = 12.f;
+constexpr float kCaptionPadTop = 8.f;
+constexpr float kCaptionPadBottom = 12.f;
+constexpr float kCaptionTitleScale = 0.82f;
+constexpr float kCaptionAuthorScale = 0.72f;
+constexpr float kCaptionTitleAuthorGap = 6.f;
 constexpr float kPreviewAspect = 16.f / 9.f;
 // Landscape: Refresh / Sort / Search share one chip width; clear is a compact ×.
 // Portrait: icon Refresh + narrower Sort/Search so shelf titles fit.
@@ -34,10 +43,8 @@ constexpr float kCompactSearchWidth = 104.f;
 constexpr float kCompactRefreshWidth = 46.f;
 constexpr float kClearButtonWidth = 46.f;
 constexpr float kHeaderButtonGap = 10.f;
-// Match parent tab pitch (kTabRowHeight) so the Shop pill is the same size.
-constexpr float kShopBranchRow = 58.f;
-constexpr float kPageButtonWidth = 124.f;
-constexpr float kPageCounterWidth = 96.f;
+constexpr float kPageDotRadius = 4.f;
+constexpr float kPageDotGap = 14.f;
 constexpr float kActionButtonRadius = 16.f;
 constexpr size_t kTextMeasureCacheLimit = 1024;
 constexpr size_t kEllipsizeCacheLimit = 1024;
@@ -81,9 +88,7 @@ struct GridLayout {
     nxui::Rect sortButton;
     nxui::Rect searchButton;
     nxui::Rect clearButton;
-    nxui::Rect pagePrevButton;
-    nxui::Rect pageCounter;
-    nxui::Rect pageNextButton;
+    nxui::Rect pageDots;
     nxui::Rect grid;
     float cardW = 0.f;
     float cardH = 0.f;
@@ -143,26 +148,12 @@ GridLayout makeGridLayout(const nxui::Rect& content,
         content.width - kContentInsetX * 2.f,
         content.height - (layout.header.bottom() - content.y) - 12.f - kFooterHintHeight
     };
-    const float pageControlsW = kPageButtonWidth * 2.f + kPageCounterWidth + kHeaderButtonGap * 2.f;
-    const float pageControlsX = layout.grid.x + std::max(0.f, (layout.grid.width - pageControlsW) * 0.5f);
-    const float pageControlsY = layout.grid.bottom() + 8.f;
-    layout.pagePrevButton = {
-        pageControlsX,
-        pageControlsY,
-        kPageButtonWidth,
-        46.f
-    };
-    layout.pageCounter = {
-        layout.pagePrevButton.right() + kHeaderButtonGap,
-        pageControlsY,
-        kPageCounterWidth,
-        46.f
-    };
-    layout.pageNextButton = {
-        layout.pageCounter.right() + kHeaderButtonGap,
-        pageControlsY,
-        kPageButtonWidth,
-        46.f
+    // Hit band for page dots (width filled in at draw time from page count).
+    layout.pageDots = {
+        layout.grid.x,
+        layout.grid.bottom() + 6.f,
+        layout.grid.width,
+        24.f
     };
     layout.cardW = (layout.grid.width - kGridGapX * (layout.cols - 1)) / (float)layout.cols;
     layout.cardH = (layout.grid.height - kGridGapY * (layout.rows - 1)) / (float)layout.rows;
@@ -503,106 +494,6 @@ void drawSpinner(nxui::Renderer& ren, const nxui::Vec2& center, float radius,
     }
 }
 
-// GameCube-ish tumble: diagonal roll + GIF-style breathe + soft ghost trail.
-void drawCatalogLoadingCubePose(nxui::Renderer& ren,
-                                const nxui::Vec2& center,
-                                float size,
-                                float yaw,
-                                float pitch,
-                                float roll,
-                                const nxui::Color& color,
-                                float opacity,
-                                float lineScale = 1.f) {
-    const float cy = std::cos(yaw), sy = std::sin(yaw);
-    const float cp = std::cos(pitch), sp = std::sin(pitch);
-    const float cr = std::cos(roll), sr = std::sin(roll);
-    const float s = size * 0.40f;
-
-    nxui::Vec2 projected[8];
-    float depth[8];
-    int nearest = 0;
-    for (int i = 0; i < 8; ++i) {
-        float x = (i & 1) ? 1.f : -1.f;
-        float y = (i & 2) ? 1.f : -1.f;
-        float z = (i & 4) ? 1.f : -1.f;
-        // Roll → pitch → yaw (tumble over a corner).
-        float x0 = x * cr - y * sr;
-        float y0 = x * sr + y * cr;
-        float y1 = y0 * cp - z * sp;
-        float z1 = y0 * sp + z * cp;
-        float x2 = x0 * cy + z1 * sy;
-        float z2 = -x0 * sy + z1 * cy;
-        depth[i] = z2;
-        if (z2 > depth[nearest])
-            nearest = i;
-        projected[i] = {
-            center.x + (x2 - z2) * s * 0.72f,
-            center.y + (y1 * 0.92f + (x2 + z2) * 0.38f) * s * 0.72f
-        };
-    }
-
-    struct Edge { int a; int b; float z; };
-    Edge edges[12] = {
-        {0, 1, 0}, {1, 3, 0}, {3, 2, 0}, {2, 0, 0},
-        {4, 5, 0}, {5, 7, 0}, {7, 6, 0}, {6, 4, 0},
-        {0, 4, 0}, {1, 5, 0}, {2, 6, 0}, {3, 7, 0},
-    };
-    for (auto& e : edges)
-        e.z = 0.5f * (depth[e.a] + depth[e.b]);
-    std::sort(edges, edges + 12, [](const Edge& lhs, const Edge& rhs) {
-        return lhs.z < rhs.z;
-    });
-
-    const float zMin = edges[0].z;
-    const float zMax = edges[11].z;
-    const float zSpan = std::max(0.001f, zMax - zMin);
-
-    for (const auto& e : edges) {
-        const nxui::Vec2& a = projected[e.a];
-        const nxui::Vec2& b = projected[e.b];
-        const float t = (e.z - zMin) / zSpan;
-        const bool touchesNear = (e.a == nearest || e.b == nearest);
-        const float edgeAlpha = (0.28f + 0.72f * t) * opacity * (touchesNear ? 1.f : 0.82f);
-        const float thick = (touchesNear ? 2.85f : 2.2f) * lineScale;
-        ren.drawLine(a, b, nxui::Color(0.f, 0.f, 0.f, 0.20f * edgeAlpha), thick + 1.6f);
-        ren.drawLine(a, b, color.withAlpha(edgeAlpha), thick);
-    }
-
-    // Soft highlight on the nearest corner (logo “apex” energy).
-    if (opacity > 0.15f) {
-        ren.drawCircle(projected[nearest], 2.6f * lineScale,
-                       color.withAlpha(0.55f * opacity), 12);
-    }
-}
-
-void drawCatalogLoadingCube(nxui::Renderer& ren,
-                            const nxui::Vec2& center,
-                            float size,
-                            float time,
-                            const nxui::Color& color,
-                            float opacity) {
-    // Slightly snappier breathe than the first tumble pass.
-    const float breathe = 0.5f + 0.5f * std::sin(time * 2.65f);
-    const float eased = breathe * breathe * (3.f - 2.f * breathe);
-    const float pulse = 0.78f + 0.42f * eased;
-
-    // Continuous corner-over-corner tumble (~25% faster).
-    const float yaw = time * 1.35f;
-    const float pitch = 0.55f + time * 0.92f;
-    const float roll = time * 0.62f;
-
-    // Ghost trail — slightly smaller / earlier pose.
-    drawCatalogLoadingCubePose(ren, center, size * pulse * 0.96f,
-                               yaw - 0.22f, pitch - 0.16f, roll - 0.12f,
-                               color, opacity * 0.20f, 0.85f);
-    drawCatalogLoadingCubePose(ren, center, size * pulse * 0.98f,
-                               yaw - 0.10f, pitch - 0.07f, roll - 0.05f,
-                               color, opacity * 0.38f, 0.92f);
-    drawCatalogLoadingCubePose(ren, center, size * pulse,
-                               yaw, pitch, roll,
-                               color, opacity, 1.f);
-}
-
 void drawChip(nxui::Renderer& ren, nxui::Font* font, const nxui::Rect& rect,
               const std::string& text, const nxui::Color& fill, const nxui::Color& border,
               const nxui::Color& textColor, float opacity, float scale = 0.72f) {
@@ -798,13 +689,9 @@ void drawFrostedInsetPanel(nxui::Renderer& ren,
     ren.drawRoundedRect(rect,
                         theme->panelBase.withAlpha(0.96f * opacity), radius);
     ren.drawRoundedRectOutline(
-        rect.shrunk(1.f),
-        theme->panelHighlight.withAlpha(0.20f * opacity),
-        std::max(0.f, radius - 1.f), 1.f);
-    ren.drawRoundedRectOutline(
         rect,
-        theme->panelBorder.withAlpha(0.56f * borderBoost * opacity),
-        radius, 1.4f);
+        theme->panelBorder.withAlpha(0.34f * borderBoost * opacity),
+        radius, 1.15f);
 }
 
 void drawPreviewPlaceholder(nxui::Renderer& ren,
@@ -1102,8 +989,8 @@ void drawThemePreview(nxui::Renderer& ren,
             // #1c1e25 plate). Glyphs keep alpha and sit on this glass.
             const bool dark = theme->mode == nxui::ThemeMode::Dark;
             const nxui::Color glassBase = theme->panelBase.withAlpha((dark ? 0.58f : 0.78f) * opacity);
-            const nxui::Color glassBorder = theme->panelBorder.withAlpha(0.36f * opacity);
-            const nxui::Color glassHighlight = theme->panelHighlight.withAlpha(0.16f * opacity);
+            const nxui::Color glassBorder = theme->panelBorder.withAlpha(0.20f * opacity);
+            const nxui::Color glassHighlight = theme->panelHighlight.withAlpha(0.10f * opacity);
             ren.drawFrostedInset(rect, glassBase, glassBorder, glassHighlight, 14.f, opacity);
             drawRect = {rect.x + 10.f, rect.y + 10.f, rect.width - 20.f, rect.height - 20.f};
             corner = 10.f;
@@ -1217,13 +1104,9 @@ void ThemeShopScreen::setActiveShelfMode(ShelfMode mode) {
 }
 
 float ThemeShopScreen::tabBranchExtraHeight(int tabIndex) const {
-    // Portrait icon rail lists shops as peer slots — no inset branch row.
-    if (useTopTabRail())
-        return 0.f;
-    // Landscape: Theme Shop + Icon Shop stay visible under Themes/Icons.
-    if (tabIndex != 0 && tabIndex != 1)
-        return 0.f;
-    return kShopBranchRow;
+    // Theme Shop / Icon Shop are peer rail slots (same chrome as Themes / Icons).
+    (void)tabIndex;
+    return 0.f;
 }
 
 float ThemeShopScreen::topTabRailBranchStripHeight() const {
@@ -1384,31 +1267,19 @@ bool ThemeShopScreen::stepRailFocus(int delta) {
 }
 
 bool ThemeShopScreen::tabBranchConsumesFocus() const {
-    // Portrait: shops are peer icon slots — parent tab keeps normal selection chrome.
-    if (useTopTabRail())
-        return false;
-    return showsShelfBranch() && m_shopBranchFocused && m_focusArea == FocusArea::Tabs;
+    return false;
 }
 
 bool ThemeShopScreen::tabBranchHitTest(float x, float y, int& outTabIndex) const {
-    if (useTopTabRail())
-        return false;
-    if (m_themeShopBranchRect.width > 1.f && m_themeShopBranchRect.contains(x, y)) {
-        outTabIndex = 0;
-        return true;
-    }
-    if (m_iconShopBranchRect.width > 1.f && m_iconShopBranchRect.contains(x, y)) {
-        outTabIndex = 1;
-        return true;
-    }
+    (void)x;
+    (void)y;
+    (void)outTabIndex;
     return false;
 }
 
 bool ThemeShopScreen::tabFocusCursorRect(nxui::Rect& outRect) const {
-    if (useTopTabRail() || !tabBranchConsumesFocus() || m_shopBranchRect.width <= 1.f)
-        return false;
-    outRect = m_shopBranchRect.expanded(1.f);
-    return true;
+    (void)outRect;
+    return false;
 }
 
 void ThemeShopScreen::onTabRailParentActivated(int tabIndex) {
@@ -1429,60 +1300,11 @@ void ThemeShopScreen::drawTabBranch(nxui::Renderer& ren,
                                     int tabIndex,
                                     const nxui::Rect& branchRect,
                                     float opacity) {
-    if (!m_theme || !m_font || (tabIndex != 0 && tabIndex != 1))
-        return;
-    if (branchRect.width <= 1.f || branchRect.height <= 1.f)
-        return;
-
-    auto& i18n = nxui::I18n::instance();
-    nxui::Rect r = branchRect;
-    if (tabIndex == 0)
-        m_themeShopBranchRect = r;
-    else if (tabIndex == 1)
-        m_iconShopBranchRect = r;
-    // Focus cursor uses the active parent's shop child rect.
-    if (tabIndex == m_tabIndex)
-        m_shopBranchRect = r;
-
-    const bool shopActive = (tabIndex == m_tabIndex)
-        && activeShelfMode() == ShelfMode::Shop;
-    const bool focused = (tabIndex == m_tabIndex) && tabBranchConsumesFocus();
-    const float alpha = opacity;
-
-    // Landscape side rail: elbow stem. Portrait top rail: short stub from parent.
-    const nxui::Color stem = focused
-        ? m_theme->cursorNormal.withAlpha(0.72f * alpha)
-        : m_theme->panelBorder.withAlpha(0.36f * alpha);
-    if (useTopTabRail()) {
-        const float stubX = r.x + 10.f;
-        ren.drawLine({stubX, r.y - 5.f}, {stubX, r.y + 1.f}, stem, focused ? 2.0f : 1.5f);
-    } else {
-        const float elbowX = r.x - 12.f;
-        const float elbowMidY = r.y + r.height * 0.5f;
-        ren.drawLine({elbowX, r.y - 6.f}, {elbowX, elbowMidY}, stem, focused ? 2.0f : 1.5f);
-        ren.drawLine({elbowX, elbowMidY}, {r.x + 2.f, elbowMidY}, stem, focused ? 2.0f : 1.5f);
-    }
-
-    // Match parent tab pills: panel fill only. Focus ring comes from SelectionCursor.
-    const nxui::Color fill = m_theme->panelBase.withAlpha((shopActive ? 0.94f : 0.88f) * alpha);
-    const nxui::Color border = shopActive
-        ? m_theme->cursorNormal.withAlpha(0.46f * alpha)
-        : m_theme->panelBorder.withAlpha(0.22f * alpha);
-    ren.drawRoundedRect(r, fill, 18.f);
-    ren.drawRoundedRectOutline(r, border, 18.f, shopActive ? 1.2f : 1.f);
-
-    const std::string label = (tabIndex == 1)
-        ? i18n.tr("themeshop.icons.shop_item", "Icon Shop")
-        : i18n.tr("themeshop.themes.shop_item", "Theme Shop");
-    float scale = shopActive ? 0.91f : 0.87f;
-    nxui::Vec2 size = measureTextCached(m_font, label);
-    if (size.x > 0.f && r.width > 44.f)
-        scale = std::max(0.55f, std::min(scale, (r.width - 44.f) / size.x));
-    ren.drawText(label,
-                 {r.x + 22.f, r.y + (r.height - size.y * scale) * 0.5f},
-                 m_font,
-                 (shopActive ? m_theme->textPrimary : m_theme->textSecondary).withAlpha(alpha),
-                 scale);
+    // Shops are peer SettingsTabWidget slots — no nested branch chrome.
+    (void)ren;
+    (void)tabIndex;
+    (void)branchRect;
+    (void)opacity;
 }
 
 int ThemeShopScreen::currentEntryCount() const {
@@ -1936,17 +1758,6 @@ bool ThemeShopScreen::handleCustomPressA() {
         return true;
     }
 
-    if (!m_detailOpen && m_contentFocusArea == ContentFocusArea::Pager) {
-        int before = currentPage();
-        if (m_pageButtonIndex == 0)
-            stepPage(-1);
-        else
-            stepPage(1);
-        if (before != currentPage() && m_navSfxCb)
-            m_navSfxCb();
-        return true;
-    }
-
     if (m_detailOpen) {
         if (m_detailFullscreen) {
             m_detailFullscreen = false;
@@ -2102,12 +1913,7 @@ void ThemeShopScreen::currentAccessibilityParts(std::string& context,
         return;
     }
 
-    if (m_contentFocusArea == ContentFocusArea::Pager) {
-        summary = i18n.tr("themeshop.accessibility.pagination", "Pagination");
-        if (m_accessibilitySpeakHints)
-            summary += ". " + i18n.tr("themeshop.accessibility.pagination_actions", "Left and right to change button. A to change page. Up to the grid.");
-        return;
-    }
+    // Pager focus is retired — fall through as grid for accessibility copy.
 
     std::string themeName;
     std::string detail;
@@ -2252,18 +2058,8 @@ bool ThemeShopScreen::handleCustomNavUp() {
         return true;
     }
 
-    if (m_contentFocusArea == ContentFocusArea::Pager) {
-        if (currentEntryCount() > 0) {
-            m_contentFocusArea = ContentFocusArea::Grid;
-            int pageStart = currentPage() * shelfEntriesPerPage();
-            int target = std::min(currentEntryCount() - 1,
-                                  pageStart + (shelfVisibleRows() - 1) * shelfGridCols() + m_pageButtonIndex);
-            setCurrentSelectedIndex(target);
-            ensureSelectionVisible();
-        }
-        if (m_navSfxCb) m_navSfxCb();
-        return true;
-    }
+    if (m_contentFocusArea == ContentFocusArea::Pager)
+        m_contentFocusArea = ContentFocusArea::Grid;
 
     int count = currentEntryCount();
     if (count <= 0)
@@ -2364,7 +2160,7 @@ bool ThemeShopScreen::handleCustomNavDown() {
     }
 
     if (m_contentFocusArea == ContentFocusArea::Pager)
-        return true;
+        m_contentFocusArea = ContentFocusArea::Grid;
 
     int count = currentEntryCount();
     if (count <= 0)
@@ -2376,11 +2172,8 @@ bool ThemeShopScreen::handleCustomNavDown() {
         setCurrentSelectedIndex(selected + shelfGridCols());
         ensureSelectionVisible();
         if (m_navSfxCb) m_navSfxCb();
-    } else {
-        m_contentFocusArea = ContentFocusArea::Pager;
-        m_pageButtonIndex = std::clamp(selected % shelfGridCols(), 0, 1);
-        if (m_navSfxCb) m_navSfxCb();
     }
+    // Bottom of the shelf: stay put — ZL/ZR (and page dots) own paging.
     return true;
 }
 
@@ -2469,16 +2262,8 @@ bool ThemeShopScreen::handleCustomNavLeft() {
         return true;
     }
 
-    if (m_contentFocusArea == ContentFocusArea::Pager) {
-        if (m_pageButtonIndex > 0)
-            --m_pageButtonIndex;
-        else if (!useTopTabRail()) {
-            m_focusArea = FocusArea::Tabs;
-            m_shopBranchFocused = showsShelfBranch() && activeShelfMode() == ShelfMode::Shop;
-        }
-        if (m_navSfxCb) m_navSfxCb();
-        return true;
-    }
+    if (m_contentFocusArea == ContentFocusArea::Pager)
+        m_contentFocusArea = ContentFocusArea::Grid;
 
     int count = currentEntryCount();
     if (count <= 0)
@@ -2597,12 +2382,8 @@ bool ThemeShopScreen::handleCustomNavRight() {
         return true;
     }
 
-    if (m_contentFocusArea == ContentFocusArea::Pager) {
-        if (m_pageButtonIndex < 1)
-            ++m_pageButtonIndex;
-        if (m_navSfxCb) m_navSfxCb();
-        return true;
-    }
+    if (m_contentFocusArea == ContentFocusArea::Pager)
+        m_contentFocusArea = ContentFocusArea::Grid;
 
     int count = currentEntryCount();
     if (count <= 0)
@@ -2655,13 +2436,20 @@ bool ThemeShopScreen::handleCustomTouch(nxui::Input& input, const nxui::Rect&, c
         return showsCatalogRefresh()
             && headerLayout().refreshButton.contains(x, y);
     };
-    auto pagePrevHit = [&](float x, float y) {
-        return pageCount() > 1
-            && headerLayout().pagePrevButton.contains(x, y);
-    };
-    auto pageNextHit = [&](float x, float y) {
-        return pageCount() > 1
-            && headerLayout().pageNextButton.contains(x, y);
+    auto pageDotsHitIndex = [&](float x, float y) {
+        const int pages = pageCount();
+        if (pages <= 1)
+            return -1;
+        const auto layout = headerLayout();
+        if (!layout.pageDots.contains(x, y))
+            return -1;
+        const float dotsW = pages * kPageDotRadius * 2.f + (pages - 1) * kPageDotGap;
+        const float startX = layout.pageDots.x + (layout.pageDots.width - dotsW) * 0.5f;
+        if (x < startX - 8.f || x > startX + dotsW + 8.f)
+            return -1;
+        const float slot = kPageDotRadius * 2.f + kPageDotGap;
+        int idx = (int)std::floor((x - startX) / std::max(1.f, slot));
+        return std::clamp(idx, 0, pages - 1);
     };
     auto installedHasCover = [&]() {
         const auto* entry = selectedThemeShopEntry();
@@ -2819,14 +2607,13 @@ bool ThemeShopScreen::handleCustomTouch(nxui::Input& input, const nxui::Rect&, c
             return true;
         }
 
-        if (pagePrevHit(x, y)) {
-            m_themeTouchTarget = ThemeTouchTarget::PagePrev;
-            return true;
-        }
-
-        if (pageNextHit(x, y)) {
-            m_themeTouchTarget = ThemeTouchTarget::PageNext;
-            return true;
+        {
+            const int dot = pageDotsHitIndex(x, y);
+            if (dot >= 0) {
+                m_themeTouchTarget = ThemeTouchTarget::PageDots;
+                m_themeTouchIndex = dot;
+                return true;
+            }
         }
 
         int hit = hitTestGridCard(content, x, y);
@@ -2913,21 +2700,10 @@ bool ThemeShopScreen::handleCustomTouch(nxui::Input& input, const nxui::Rect&, c
                     if (m_activateSfxCb) m_activateSfxCb();
                 }
                 return true;
-            case ThemeTouchTarget::PagePrev:
-                if (pagePrevHit(x, y)) {
-                    m_contentFocusArea = ContentFocusArea::Pager;
-                    m_pageButtonIndex = 0;
+            case ThemeTouchTarget::PageDots:
+                if (pageDotsHitIndex(x, y) == hitIndex && hitIndex >= 0) {
                     int before = currentPage();
-                    stepPage(-1);
-                    if (before != currentPage() && m_navSfxCb) m_navSfxCb();
-                }
-                return true;
-            case ThemeTouchTarget::PageNext:
-                if (pageNextHit(x, y)) {
-                    m_contentFocusArea = ContentFocusArea::Pager;
-                    m_pageButtonIndex = 1;
-                    int before = currentPage();
-                    stepPage(1);
+                    setCurrentPage(hitIndex);
                     if (before != currentPage() && m_navSfxCb) m_navSfxCb();
                 }
                 return true;
@@ -3097,9 +2873,7 @@ void ThemeShopScreen::drawCustomContent(nxui::Renderer& ren, const nxui::Rect&, 
     layout.sortButton.y += slideOffset;
     layout.searchButton.y += slideOffset;
     layout.clearButton.y += slideOffset;
-    layout.pagePrevButton.y += slideOffset;
-    layout.pageCounter.y += slideOffset;
-    layout.pageNextButton.y += slideOffset;
+    layout.pageDots.y += slideOffset;
     layout.grid.y += slideOffset;
 
     std::string title;
@@ -3119,19 +2893,27 @@ void ThemeShopScreen::drawCustomContent(nxui::Renderer& ren, const nxui::Rect&, 
         subtitle = i18n.tr("themeshop.themes.subtitle_installed", "Themes on this console.");
     }
 
-    std::string counterText;
+    // Secondary line: total count (no page fraction). Loading / empty keep copy.
+    const bool catalogLoading = (isCommunityTab() || isIconsShopMode())
+        && count == 0
+        && m_searchQuery.empty()
+        && !m_communityTransferState.hasFailed()
+        && (m_communityTransferState.isRunning() || m_communityRevision == 0);
     if (count > 0) {
-        const int selected = std::max(0, currentSelectedIndex()) + 1;
-        counterText = std::to_string(selected) + "/" + std::to_string(count);
-    } else if ((isCommunityTab() || isIconsShopMode())
-               && m_searchQuery.empty()
-               && !m_communityTransferState.hasFailed()
-               && (m_communityTransferState.isRunning() || m_communityRevision == 0)) {
-        counterText = i18n.tr("themeshop.community.counter_loading", "Loading");
-    } else {
-        counterText = "0/0";
+        if (isIconsTab()) {
+            subtitle = (count == 1)
+                ? i18n.tr("themeshop.count.icon_pack_one", "1 icon pack")
+                : (std::to_string(count) + " "
+                   + i18n.tr("themeshop.count.icon_packs", "icon packs"));
+        } else {
+            subtitle = (count == 1)
+                ? i18n.tr("themeshop.count.theme_one", "1 theme")
+                : (std::to_string(count) + " "
+                   + i18n.tr("themeshop.count.themes", "themes"));
+        }
+    } else if (catalogLoading) {
+        subtitle = i18n.tr("themeshop.community.counter_loading", "Loading");
     }
-    title += " (" + counterText + ")";
 
     // Keep the title from colliding with header actions.
     float titleMaxWidth = layout.sortButton.x - layout.header.x - 16.f;
@@ -3309,55 +3091,21 @@ void ThemeShopScreen::drawCustomContent(nxui::Renderer& ren, const nxui::Rect&, 
 
     const int pages = pageCount();
     const int page = currentPage();
-    const bool canPagePrev = page > 0;
-    const bool canPageNext = page + 1 < pages;
-    const bool pagerFocused = !m_detailOpen
-        && m_focusArea == FocusArea::Content
-        && m_contentFocusArea == ContentFocusArea::Pager;
-    drawActionButtonChip(ren,
-                         m_smallFont,
-                         layout.pagePrevButton,
-                         i18n.tr("themeshop.page.prev", "Previous"),
-                         m_theme,
-                         canPagePrev ? m_theme->textPrimary : m_theme->textSecondary,
-                         contentOpacity,
-                         pagerFocused && m_pageButtonIndex == 0 ? 1.f : 0.f,
-                         canPagePrev ? (pagerFocused && m_pageButtonIndex == 0 ? 1.f : 0.18f) : 0.f,
-                         0.74f);
-    drawChip(ren,
-             m_smallFont,
-             layout.pageCounter,
-             std::to_string(page + 1) + " / " + std::to_string(pages),
-             m_theme->panelBase.withAlpha(0.16f),
-             m_theme->panelBorder.withAlpha(0.24f),
-             m_theme->textPrimary,
-             contentOpacity,
-             0.74f);
-    drawActionButtonChip(ren,
-                         m_smallFont,
-                         layout.pageNextButton,
-                         i18n.tr("themeshop.page.next", "Next"),
-                         m_theme,
-                         canPageNext ? m_theme->textPrimary : m_theme->textSecondary,
-                         contentOpacity,
-                         pagerFocused && m_pageButtonIndex == 1 ? 1.f : 0.f,
-                         canPageNext ? (pagerFocused && m_pageButtonIndex == 1 ? 1.f : 0.18f) : 0.f,
-                         0.74f);
-
-    if (pagerFocused) {
-        nxui::Rect target = m_pageButtonIndex == 0 ? layout.pagePrevButton : layout.pageNextButton;
-        m_focusCursor.moveTo(target.expanded(2.f), 20.f, 0.08f);
+    if (pages > 1 && !m_detailOpen) {
+        const float dotsW = pages * kPageDotRadius * 2.f + (pages - 1) * kPageDotGap;
+        const float startX = layout.pageDots.x + (layout.pageDots.width - dotsW) * 0.5f;
+        const float cy = layout.pageDots.y + layout.pageDots.height * 0.5f;
+        const nxui::Color inactive = m_theme->pageIndicator;
+        const nxui::Color active = m_theme->pageIndicatorActive;
+        for (int i = 0; i < pages; ++i) {
+            const float cx = startX + i * (kPageDotRadius * 2.f + kPageDotGap) + kPageDotRadius;
+            const nxui::Color c = (i == page) ? active : inactive;
+            ren.drawCircle({cx, cy}, kPageDotRadius, c.withAlpha(c.a * contentOpacity), 16);
+        }
     }
 
-    if ((isCommunityTab() || isIconsShopMode())
-        && !m_communityTransferState.label().empty()
-        && m_packageTransferState.label().empty()) {
-        ren.drawText(m_communityTransferState.label(),
-                     {layout.header.x, layout.header.bottom() - 6.f},
-                     m_smallFont,
-                     m_theme->textSecondary.withAlpha(0.78f * contentOpacity),
-                     0.72f);
-    }
+    // Catalog success used to print "N themes available." under the title; the
+    // count subtitle owns that slot now (Refresh chrome covers in-flight state).
 
     // Same catalog cube for Theme Shop Community and Icon Shop — including the
     // brief window before the first fetch has started (revision still 0).
@@ -3369,7 +3117,7 @@ void ThemeShopScreen::drawCustomContent(nxui::Renderer& ren, const nxui::Rect&, 
         // High + roomy gap — breathe peaks ~1.2× and must clear the label.
         nxui::Vec2 center = {layout.grid.x + layout.grid.width * 0.5f,
                              layout.grid.y + layout.grid.height * 0.30f};
-        drawCatalogLoadingCube(ren, center, 112.f, m_uiTime, m_theme->cursorNormal, contentOpacity);
+        switchu::ui::drawLoadingCube(ren, center, 112.f, m_uiTime, m_theme->cursorNormal, contentOpacity);
         std::string loadingLabel = isIconsShopMode()
             ? i18n.tr("themeshop.icons.loading", "Loading icon catalog...")
             : i18n.tr("themeshop.community.loading", "Loading theme catalog...");
@@ -3469,7 +3217,7 @@ void ThemeShopScreen::drawCustomContent(nxui::Renderer& ren, const nxui::Rect&, 
         if (isCommunityTab()) {
             const auto& entry = m_communityEntries[(size_t)globalIndex];
             titleText = entry.name;
-            subtitleText = entry.author.empty() ? i18n.tr("themeshop.community.author_unknown", "Unknown") : entry.author;
+            subtitleText = entry.author;
             versionText = entry.version;
             previewTexture = communityPreviewTexture(entry);
             previewPhase = communityPreviewPhase(entry);
@@ -3483,9 +3231,8 @@ void ThemeShopScreen::drawCustomContent(nxui::Renderer& ren, const nxui::Rect&, 
                 : m_themeShopEntries[(size_t)globalIndex];
             titleText = entry.name;
             // Shelf caption: author only (source/version live as chips or detail).
-            subtitleText = entry.author.empty()
-                ? i18n.tr("themeshop.community.author_unknown", "Unknown")
-                : entry.author;
+            // Skip empty authors — don't show a placeholder "Unknown".
+            subtitleText = entry.author;
             versionText = entry.version;
             activeTheme = entry.active;
             previewRequested = !entry.coverPath.empty() || !entry.coverUrl.empty();
@@ -3683,17 +3430,18 @@ void ThemeShopScreen::drawCustomContent(nxui::Renderer& ren, const nxui::Rect&, 
         if (showSoundsBadge)
             titleReserve += kGlyphBadge + kGlyphBadgeGap;
         const float titleMaxW = titleReserve > 0.f
-            ? std::max(40.f, card.width - 18.f - titleReserve)
-            : (card.width - 18.f);
-        std::string titleFitted = ellipsize(m_font, titleText, titleMaxW, 0.82f);
-        const float titleY = card.bottom() - kCardCaptionH + 6.f;
+            ? std::max(40.f, card.width - kCaptionPadX * 2.f - titleReserve)
+            : (card.width - kCaptionPadX * 2.f);
+        std::string titleFitted = ellipsize(m_font, titleText, titleMaxW, kCaptionTitleScale);
+        const float titleY = card.bottom() - kCardCaptionH + kCaptionPadTop;
+        const float titleH = measureTextCached(m_font, titleFitted).y * kCaptionTitleScale;
         ren.drawText(titleFitted,
-                     {card.x + 12.f, titleY},
+                     {card.x + kCaptionPadX, titleY},
                      m_font,
                      m_theme->textPrimary.withAlpha(rowOpacity),
-                     0.82f);
-        float badgeX = card.x + 12.f + measureTextCached(m_font, titleFitted).x * 0.82f + kBadgeGap;
-        const float titleH = measureTextCached(m_font, titleFitted).y * 0.82f;
+                     kCaptionTitleScale);
+        float badgeX = card.x + kCaptionPadX
+            + measureTextCached(m_font, titleFitted).x * kCaptionTitleScale + kBadgeGap;
         auto drawCaptionBadge = [&](float width, const std::string& label,
                                     const ShelfBadgeColors& colors) {
             nxui::Rect chip = {
@@ -3734,12 +3482,19 @@ void ThemeShopScreen::drawCustomContent(nxui::Renderer& ren, const nxui::Rect&, 
             drawGlyphBadge(ShelfBadgeKind::Sounds,
                            shelfBadgeColors(ShelfBadgeStyle::Sounds, darkBadges));
         // Author only — eShop shelves don't dump source/version in the caption.
-        std::string subtitleFitted = ellipsize(m_smallFont, subtitleText, card.width - 24.f, 0.70f);
-        ren.drawText(subtitleFitted,
-                     {card.x + 12.f, card.bottom() - 22.f},
-                     m_smallFont,
-                     m_theme->textSecondary.withAlpha(0.78f * rowOpacity),
-                     0.70f);
+        if (!subtitleText.empty()) {
+            std::string subtitleFitted = ellipsize(
+                m_smallFont, subtitleText, card.width - kCaptionPadX * 2.f, kCaptionAuthorScale);
+            const float authorH = measureTextCached(m_smallFont, subtitleFitted).y * kCaptionAuthorScale;
+            const float authorY = std::min(
+                titleY + titleH + kCaptionTitleAuthorGap,
+                card.bottom() - kCaptionPadBottom - authorH);
+            ren.drawText(subtitleFitted,
+                         {card.x + kCaptionPadX, authorY},
+                         m_smallFont,
+                         m_theme->textSecondary.withAlpha(0.82f * rowOpacity),
+                         kCaptionAuthorScale);
+        }
 
         // Hold grid focus until the detail close anim finishes, then snap once.
         // Mid-close updates let the fading sheet steal the ring back to Apply.
@@ -3761,15 +3516,6 @@ void ThemeShopScreen::drawCustomContent(nxui::Renderer& ren, const nxui::Rect&, 
             m_focusCursor.moveTo(headerButtons[(size_t)headerIndex].expanded(2.f), 20.f, 0.08f);
         }
     }
-
-    int firstVisible = start + 1;
-    int lastVisible = end;
-    std::string footer = std::to_string(firstVisible) + "-" + std::to_string(lastVisible) + " / " + std::to_string(count);
-    ren.drawText(footer,
-                 {layout.grid.x, layout.grid.bottom() + 15.f},
-                 m_smallFont,
-                 m_theme->textSecondary.withAlpha(0.84f * contentOpacity),
-                 0.76f);
 
     float detailT = std::clamp(m_detailSheetAnim.value(), 0.f, 1.f);
     if (!m_detailOpen && detailT <= 0.01f)
@@ -3813,7 +3559,7 @@ void ThemeShopScreen::drawCustomContent(nxui::Renderer& ren, const nxui::Rect&, 
         if (!entry)
             return;
         detailTitle = entry->name;
-        detailSubtitle = entry->author.empty() ? i18n.tr("themeshop.community.author_unknown", "Unknown") : entry->author;
+        detailSubtitle = entry->author;
         if (!entry->version.empty())
             detailStatusBadges.push_back(entry->version);
         detailShowIconsBadge = entry->hasIcons;
@@ -3844,10 +3590,12 @@ void ThemeShopScreen::drawCustomContent(nxui::Renderer& ren, const nxui::Rect&, 
         if (!entry)
             return;
         detailTitle = entry->name;
-        std::string author = entry->author.empty()
-            ? i18n.tr("themeshop.community.author_unknown", "Unknown")
-            : entry->author;
-        detailSubtitle = entry->source.empty() ? author : (author + " - " + entry->source);
+        if (!entry->author.empty() && !entry->source.empty())
+            detailSubtitle = entry->author + " - " + entry->source;
+        else if (!entry->author.empty())
+            detailSubtitle = entry->author;
+        else
+            detailSubtitle = entry->source;
         const std::string statusText = entry->active
             ? i18n.tr("themeshop.installed.status_active", "Active")
             : (entry->installed
@@ -4044,11 +3792,13 @@ void ThemeShopScreen::drawCustomContent(nxui::Renderer& ren, const nxui::Rect&, 
                      m_font,
                      m_theme->textPrimary.withAlpha(detailOpacity),
                      1.10f);
-        ren.drawText(ellipsize(m_smallFont, detailSubtitle, headerW * 0.55f, 0.84f),
-                     {headerX, dialog.y + 56.f},
-                     m_smallFont,
-                     m_theme->textSecondary.withAlpha(0.90f * detailOpacity),
-                     0.84f);
+        if (!detailSubtitle.empty()) {
+            ren.drawText(ellipsize(m_smallFont, detailSubtitle, headerW * 0.55f, 0.84f),
+                         {headerX, dialog.y + 56.f},
+                         m_smallFont,
+                         m_theme->textSecondary.withAlpha(0.90f * detailOpacity),
+                         0.84f);
+        }
         ren.drawText(ellipsize(m_smallFont, detailInfoA, headerW * 0.40f, 0.78f),
                      {headerX + headerW * 0.58f, dialog.y + 28.f},
                      m_smallFont,
@@ -4168,13 +3918,15 @@ void ThemeShopScreen::drawCustomContent(nxui::Renderer& ren, const nxui::Rect&, 
             std::max(80.f, preview.x - dialog.x - 56.f),
             std::max(80.f, preview.height)
         };
-        ren.drawText(ellipsize(m_smallFont, detailSubtitle, infoBounds.width, 0.86f),
-                     {infoBounds.x, infoBounds.y + 2.f},
-                     m_smallFont,
-                     m_theme->textSecondary.withAlpha(0.88f * detailOpacity),
-                     0.86f);
+        if (!detailSubtitle.empty()) {
+            ren.drawText(ellipsize(m_smallFont, detailSubtitle, infoBounds.width, 0.86f),
+                         {infoBounds.x, infoBounds.y + 2.f},
+                         m_smallFont,
+                         m_theme->textSecondary.withAlpha(0.88f * detailOpacity),
+                         0.86f);
+        }
 
-        float badgeY = infoBounds.y + 42.f;
+        float badgeY = infoBounds.y + (detailSubtitle.empty() ? 2.f : 42.f);
         float badgeX = infoBounds.x;
         constexpr float kBadgeH = 30.f;
         constexpr float kBadgeGap = 8.f;
@@ -4273,7 +4025,7 @@ void ThemeShopScreen::drawCustomContent(nxui::Renderer& ren, const nxui::Rect&, 
             50.f
         };
         ren.drawRoundedRect(sheet, m_theme->panelBase.withAlpha(0.22f * detailOpacity), 14.f);
-        ren.drawRoundedRectOutline(sheet, m_theme->panelBorder.withAlpha(0.28f * detailOpacity), 14.f, 1.f);
+        ren.drawRoundedRectOutline(sheet, m_theme->panelBorder.withAlpha(0.16f * detailOpacity), 14.f, 1.f);
 
         nxui::Color statusColor = m_theme->textSecondary;
         if (m_packageTransferState.isRunning())

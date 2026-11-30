@@ -177,7 +177,27 @@
     "artwork": "Art",
     "place": "Place",
     "modes": "Modes",
-    "skip": "Skip"
+    "skip": "Skip",
+    "clear": "Clear",
+    "style": "Style",
+    "size": "Size",
+    "fit_fill": "Fit/Fill",
+    "crop": "Crop",
+    "pan": "Pan",
+    "zoom": "Zoom",
+    "reset": "Reset",
+    "done": "Done",
+    "type": "Type",
+    "erase": "Erase",
+    "shift": "Shift",
+    "symbols": "Symbols",
+    "ok": "OK",
+    "keys": "Keys",
+    "caret": "Caret",
+    "select_all": "Select all",
+    "show_hide": "Show/Hide",
+    "close": "Close",
+    "hold_close": "Hold close"
   },
   "settings": {
     "tabs": {
@@ -317,6 +337,8 @@
       "ui_wireframe_desc": "Show outlines of all Box widgets for layout debugging.",
       "orientation_button": "HOME Orientation Button",
       "orientation_button_desc": "Cycle orientation button next to Change View on HOME.",
+      "page_arrows": "Page arrows",
+      "page_arrows_desc": "Show the arrows beside HOME pages. ZL/ZR still turn pages.",
       "cycle_landscape": "Landscape",
       "cycle_rot90": "Portrait (90°)",
       "cycle_rot180": "Landscape Flipped (180°)",
@@ -350,6 +372,7 @@
       "show_logo_line_desc": "Logo above the carousel.",
       "hero_quality": "Hero backdrop quality",
       "hero_quality_desc": "Adjust hero backdrop for quality/performance.",
+      "hero_quality_high_warn": "High uses full-resolution heroes and can hurt HOME performance / hitching.",
       "hero_quality_off": "Off (don't store files)",
       "hero_quality_low": "Low (320, 4×)",
       "hero_quality_medium": "Medium (640, 2×)",
@@ -734,7 +757,7 @@
     "sleep": "Sleep",
     "shutdown": "Shutdown",
     "off": "Off",
-    "reboot": "Reboot"
+    "reboot": "Reset"
   },
   "languages": {
     "ja-JP": "Japanese",
@@ -994,9 +1017,10 @@
     "minus_hint": "View · hold delete"
   },
   "text_entry": {
-    "backspace": "←",
+    "backspace": "Erase",
     "caps": "CAPS",
     "erase": "Erase",
+    "return": "Return",
     "field_focus": "Text field. Left and Right move the caret. L and R select. Y select all. A returns to keys.",
     "full": "Maximum length reached",
     "hint": "↑ field · A type · X erase · Y shift · L/R symbols · − size · ZR style · + OK · B cancel",
@@ -1005,7 +1029,7 @@
     "hint_password": "↑ field · A type · X erase · Y shift · − show/hide · ZL clear · + OK · B cancel",
     "layout_compact": "Compact keyboard",
     "layout_full": "Full keyboard",
-    "letters": "ABC",
+    "letters": "abc",
     "opened": "On-screen keyboard. Directional pad to choose a key, A to type, X to erase, Plus to confirm, B to cancel.",
     "password_hidden": "Password hidden",
     "password_shown": "Password visible",
@@ -1013,13 +1037,13 @@
     "space": "Space",
     "style_flat": "Flat keyboard",
     "style_glass": "Glass keyboard",
-    "symbols": "?12#"
+    "symbols": "#+="
   },
   "quicksettings": {
     "title": "Quick Settings",
     "close_hint": "[B] Close",
     "battery": "BATTERY",
-    "charging": "⚡ Charging",
+    "charging": "Charging",
     "discharging": "Discharging",
     "hardware_temp": "THERMALS",
     "temp_optimal": "Optimal",
@@ -1034,7 +1058,7 @@
     "power_options": "POWER OPTIONS",
     "sleep": "Sleep",
     "lock": "Lock",
-    "reboot": "Reboot",
+    "reboot": "Reset",
     "power_off": "Power Off",
     "hint_adjust": "Adjust",
     "hint_shortcut": "Quick Settings",

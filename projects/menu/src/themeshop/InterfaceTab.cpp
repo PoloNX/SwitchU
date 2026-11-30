@@ -12,6 +12,7 @@ ThemeShopScreen::Tab themeshop::tabs::InterfaceTab::build(ThemeShopScreen& scree
 
     Tab t;
     t.name = i18n.tr("themeshop.tabs.interface", "Interface");
+    t.glyph = ThemeShopScreen::TabGlyph::Interface;
 
     {
         SettingItem it;
@@ -179,6 +180,22 @@ ThemeShopScreen::Tab themeshop::tabs::InterfaceTab::build(ThemeShopScreen& scree
         it.onChange = [&screen](SettingItem&) {
             if (screen.m_autoThemeOpenCb)
                 screen.m_autoThemeOpenCb();
+        };
+        t.items.push_back(std::move(it));
+    }
+
+    {
+        SettingItem it;
+        it.label = i18n.tr("settings.display.page_arrows", "Page arrows");
+        it.description = i18n.tr("settings.display.page_arrows_desc",
+            "Show the arrows beside HOME pages. ZL/ZR still turn pages.");
+        it.type = ItemType::Toggle;
+        it.boolVal = screen.m_showPageArrows;
+        it.anim01 = it.boolVal ? 1.f : 0.f;
+        it.onChange = [&screen](SettingItem& self) {
+            screen.m_showPageArrows = self.boolVal;
+            if (screen.m_showPageArrowsCb)
+                screen.m_showPageArrowsCb(self.boolVal);
         };
         t.items.push_back(std::move(it));
     }

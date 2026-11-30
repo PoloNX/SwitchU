@@ -11,6 +11,54 @@
 
 namespace nxui {
 
+namespace {
+
+constexpr float kIdleHalfRateSec  = 2.f;   // no input for this long → 30 Hz
+constexpr float kIdleThirdRateSec = 30.f;  // → 20 Hz
+
+constexpr uint64_t kAsleepTickNs     = 50'000'000ULL;
+constexpr uint64_t kAsleepMaxWaitNs  = 500'000'000ULL;
+constexpr uint64_t kAsleepInstantNs  = 1'000'000ULL;
+constexpr int      kAsleepInstantMax = 3;
+
+// Daemon messages (the wake notification among them) arrive as interactive
+// in-data; the system signals this event while one is waiting and clears it
+// once the activity has popped the last one.
+Event g_inDataEvent{};
+bool  g_inDataEventTried = false;
+bool  g_inDataEventOk = false;
+int   g_inDataInstantCount = 0;
+
+// Park the asleep loop until the next daemon message instead of waking 20
+// times a second. Falls back to the 50 ms tick when the event is unavailable
+// (not a library applet) or keeps returning at once with nothing popped.
+void waitWhileAsleep() {
+    if (!g_inDataEventTried) {
+        g_inDataEventTried = true;
+        g_inDataEventOk = appletGetAppletType() == AppletType_LibraryApplet
+            && R_SUCCEEDED(appletGetPopInteractiveInDataEvent(&g_inDataEvent));
+    }
+    if (g_inDataEventOk && g_inDataInstantCount < kAsleepInstantMax) {
+        const uint64_t start = armGetSystemTick();
+        const Result rc = eventWait(&g_inDataEvent, kAsleepMaxWaitNs);
+        const bool instant = R_SUCCEEDED(rc)
+            && armTicksToNs(armGetSystemTick() - start) < kAsleepInstantNs;
+        g_inDataInstantCount = instant ? g_inDataInstantCount + 1 : 0;
+        return;
+    }
+    g_inDataInstantCount = 0;
+    svcSleepThread(kAsleepTickNs);
+}
+
+void closeSleepWaitEvent() {
+    if (g_inDataEventOk)
+        eventClose(&g_inDataEvent);
+    g_inDataEventOk = false;
+    g_inDataEventTried = false;
+}
+
+} // namespace
+
 Application::~Application() {
     shutdown();
 }
@@ -150,7 +198,12 @@ void Application::dispatchInput() {
         // keeps a normal press precise and makes the start of a hold calmer.
         m_navHeldMask = heldMask;
         m_navHeldFrames = 0;
-        m_navRepeatCountdown = 28;
+        {
+            Widget* cur = fm.current();
+            const bool fast = cur && cur->wantsFastNavRepeat();
+            // Sliders: short pause then snappy ticks. Lists keep the calmer cadence.
+            m_navRepeatCountdown = fast ? 8 : 28;
+        }
         dispatchNavigation = true;
     } else {
         ++m_navHeldFrames;
@@ -158,13 +211,20 @@ void Application::dispatchInput() {
             --m_navRepeatCountdown;
         if (m_navRepeatCountdown == 0) {
             dispatchNavigation = true;
-            // Accelerate one step per second from ~5 moves/s to ~10 moves/s.
-            // The cap leaves enough time for artwork streaming to catch up.
-            // A held analog stick is much easier to overshoot with than the
-            // D-pad, so it repeats about 1.6x slower (~4 to ~7 moves/s).
-            m_navRepeatCountdown = (heldMask & ~kStickMask) == 0
-                ? std::clamp(19 - m_navHeldFrames / 60, 10, 19)
-                : std::clamp(12 - m_navHeldFrames / 60, 6, 12);
+            Widget* cur = fm.current();
+            const bool fast = cur && cur->wantsFastNavRepeat();
+            if (fast) {
+                // ~12→30 Hz (D-pad) / ~8→20 Hz (stick) while a slider owns focus.
+                m_navRepeatCountdown = (heldMask & ~kStickMask) == 0
+                    ? std::clamp(8 - m_navHeldFrames / 40, 3, 8)
+                    : std::clamp(5 - m_navHeldFrames / 40, 2, 5);
+            } else {
+                // Accelerate one step per second from ~5 moves/s to ~10 moves/s.
+                // A held analog stick repeats about 1.6x slower (~4 to ~7 moves/s).
+                m_navRepeatCountdown = (heldMask & ~kStickMask) == 0
+                    ? std::clamp(19 - m_navHeldFrames / 60, 10, 19)
+                    : std::clamp(12 - m_navHeldFrames / 60, 6, 12);
+            }
         }
     }
 
@@ -282,7 +342,7 @@ void Application::run() {
             // If onUpdate cleared sleeping (wake), fall through and present
             // immediately — don't burn another 50ms before the first frame.
             if (m_sleeping) {
-                svcSleepThread(50'000'000ULL);
+                waitWhileAsleep();
                 prevTick = armGetSystemTick();
                 continue;
             }
@@ -310,9 +370,15 @@ void Application::run() {
                 // once the UI has been idle long enough for transitions to
                 // settle, present every second vblank (a steady 30 Hz; the old
                 // 16 ms sleep drifted off vsync and stuttered anything still
-                // animating). Any new input restores 60 Hz on the next frame.
-                const bool idle = idleSeconds >= 2.f;
-                m_gpu.setSwapInterval(idle ? 2 : 1);
+                // animating), and every third (20 Hz) after a longer idle.
+                // Ambient motion (cursor glow, backgrounds) keeps drawing at
+                // those rates; a moving tween or any new input restores 60 Hz
+                // on the next frame.
+                const bool moving = AnimationManager::instance().anyMoving();
+                const bool idle = !moving && idleSeconds >= kIdleHalfRateSec;
+                const bool longIdle = idle && idleSeconds >= kIdleThirdRateSec;
+                const uint32_t interval = longIdle ? 3u : (idle ? 2u : 1u);
+                m_gpu.setSwapInterval(interval);
                 const uint64_t updateEnd = armGetSystemTick();
                 m_gpu.beginFrame();
                 const uint64_t renderStart = armGetSystemTick();
@@ -330,13 +396,14 @@ void Application::run() {
                     const float intervalMs = dt * 1000.f;
                     ++window.frames;
                     if (idle) ++window.idleFrames;
+                    if (longIdle) ++window.longIdleFrames;
                     window.seconds += dt;
                     windowIntervalSumMs += intervalMs;
                     window.maxMs = std::max(window.maxMs, intervalMs);
                     window.maxUpdateMs = std::max(window.maxUpdateMs, updateMs);
                     window.maxRenderMs = std::max(window.maxRenderMs, renderMs);
-                    // 60 Hz budget 16.7 ms (idle 33.3 ms); half a vblank of slack.
-                    if (intervalMs > (idle ? 41.7f : 25.f)) ++window.missed;
+                    // Budget is one vblank per swap interval, plus half a vblank of slack.
+                    if (intervalMs > 16.7f * static_cast<float>(interval) + 8.3f) ++window.missed;
 
                     if (updateMs + renderMs > kSlowFrameWorkMs
                         && static_cast<float>(renderEnd - lastSlowReport) * tickToMs > 1000.f) {
@@ -378,6 +445,7 @@ void Application::shutdown() {
     m_pendingActivity.reset();
     m_renderer.reset();
     m_gpu.shutdown();
+    closeSleepWaitEvent();
 }
 
 } // namespace nxui

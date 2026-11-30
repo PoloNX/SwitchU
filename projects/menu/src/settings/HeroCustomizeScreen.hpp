@@ -27,7 +27,10 @@ public:
     void show(std::uint64_t titleId, const std::string& title);
     void hide();
     bool isActive() const { return m_active; }
+    bool isAdjusting() const { return m_adjusting; }
     std::uint64_t titleId() const { return m_titleId; }
+    /// Content-column band under the preview for the universal legend.
+    nxui::Rect legendFooterRect() const;
 
     void onClosed(std::function<void()> cb) { m_closedCb = std::move(cb); }
     void onSaved(std::function<void(std::uint64_t)> cb) { m_savedCb = std::move(cb); }
@@ -59,7 +62,6 @@ private:
     nxui::Rect tabsRect(const nxui::Rect& panel) const;
     nxui::Rect contentRect(const nxui::Rect& panel) const;
     nxui::Rect previewFrame(const nxui::Rect& content) const;
-    nxui::Rect cropButtonRect(const nxui::Rect& content, const nxui::Rect& frame) const;
     nxui::Rect saveButtonRect(const nxui::Rect& content) const;
     nxui::Rect cancelButtonRect(const nxui::Rect& content) const;
     nxui::Rect focusRectFor(FocusItem item) const;

@@ -118,6 +118,7 @@ public:
     void setInputSource(const nxui::Input* input) { m_input = input; }
     void onAutoThemeOpen(VoidCb cb) { m_autoThemeOpenCb = std::move(cb); }
     void onCursorMotionModeChange(IntCb cb) { m_cursorMotionModeCb = std::move(cb); }
+    void onShowPageArrowsChange(BoolCb cb) { m_showPageArrowsCb = std::move(cb); }
     void onPageTransitionModeChange(IntCb cb) { m_pageTransitionModeCb = std::move(cb); }
     void onNextTrack(VoidCb cb)          { m_nextTrackCb = std::move(cb); }
     void onThemeShopApply(StringCb cb)   { m_themeShopApplyCb = std::move(cb); }
@@ -214,6 +215,9 @@ public:
     void setCursorMotionModeState(int mode) {
         m_cursorMotionMode = std::clamp(mode, 0, 1);
     }
+    void setShowPageArrowsState(bool enabled) {
+        m_showPageArrows = enabled;
+    }
     void setPageTransitionModeState(int mode) {
         m_pageTransitionMode = std::clamp(mode, 0, 1);
     }
@@ -240,6 +244,8 @@ public:
     // Linear focus order including inset shop rows, then Sounds/Interface/Lock.
     int currentRailFocusIndex() const;
     bool stepRailFocus(int delta);
+    // Shelf pages for legend (ZL/ZR Page when > 1).
+    int shelfPageCount() const { return pageCount(); }
 
     void setThemeShopState(const std::vector<ThemeShopEntry>& entries,
                            const std::string& activeId);
@@ -271,6 +277,7 @@ protected:
     bool handleCustomNavLeft() override;
     bool handleCustomNavRight() override;
     bool handleCustomTouch(nxui::Input& input, const nxui::Rect& panel, const nxui::Rect& tabs, const nxui::Rect& content) override;
+    bool railUsesPeerSlots() const override { return true; }
     float tabBranchExtraHeight(int tabIndex) const override;
     float topTabRailBranchStripHeight() const override;
     void drawTabBranch(nxui::Renderer& ren, int tabIndex, const nxui::Rect& branchRect, float opacity) override;
@@ -336,8 +343,7 @@ private:
         Sort,
         ClearSearch,
         Refresh,
-        PagePrev,
-        PageNext,
+        PageDots,
         GridCard,
         DetailPreviewControl,
         DetailButton,
@@ -509,6 +515,7 @@ private:
     IconPackTintCb m_iconPackTintCb;
     VoidCb m_autoThemeOpenCb;
     IntCb m_cursorMotionModeCb;
+    BoolCb m_showPageArrowsCb;
     IntCb m_pageTransitionModeCb;
     VoidCb m_nextTrackCb;
     StringCb m_themeShopApplyCb;
@@ -566,6 +573,7 @@ private:
     const nxui::Input* m_input = nullptr;
     std::string m_autoThemeSummary;
     int m_cursorMotionMode = 0;
+    bool m_showPageArrows = true;
     int m_pageTransitionMode = 0;
     std::string m_searchQuery;
     CatalogSortMode m_catalogSortMode = CatalogSortMode::Newest;
@@ -603,7 +611,6 @@ private:
     ContentFocusArea m_contentFocusArea = ContentFocusArea::Grid;
     DetailFocusArea m_detailFocusArea = DetailFocusArea::Buttons;
     int m_headerButtonIndex = 0;
-    int m_pageButtonIndex = 1;
     int m_detailButtonIndex = 0;
     int m_detailPreviewButtonIndex = 0;
     int m_detailScreenshotIndex = 0;

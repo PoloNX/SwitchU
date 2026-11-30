@@ -9,6 +9,10 @@ namespace {
 constexpr float kStickSelectThreshold = 0.55f;
 constexpr float kStickSelectDelay = 0.45f;
 constexpr float kDeadzone = 0.12f;
+// Match Customize Hero: chip row + air under the content panels.
+constexpr float kLegendReserve = 52.f;
+// Same duration as HOME add-page / delete-page hold meters.
+constexpr float kBHoldDur = 1.0f;
 
 void drawPanel(nxui::Renderer& ren, const nxui::Theme& theme, const nxui::Rect& rect, float alpha) {
     ren.drawRoundedRect(rect, theme.panelBase.withAlpha(0.93f * alpha), 22.f);
@@ -41,7 +45,7 @@ void ControllerTestScreen::show() {
     m_stickX = m_stickY = 0.f;
     m_recordingTouch = false;
     m_touchFullscreen = false;
-    m_bHoldTime = 0.f;
+    m_bHoldProgress = 0.f;
     m_touchTrace.clear();
     m_touchFullscreenAnim.setImmediate(0.f);
     m_alpha.setImmediate(0.f);
@@ -66,10 +70,6 @@ void ControllerTestScreen::hide() {
 
 void ControllerTestScreen::setupActions() {
     clearActions();
-    addAction(static_cast<std::uint64_t>(nxui::Button::X), [this]() {
-        if (m_touchFullscreen)
-            exitTouchFullscreen();
-    });
 }
 
 nxui::Rect ControllerTestScreen::panelRect(float scale) const {
@@ -86,17 +86,32 @@ nxui::Rect ControllerTestScreen::panelRect(float scale) const {
     return rect;
 }
 
+nxui::Rect ControllerTestScreen::legendFooterRect() const {
+    const float scale = m_scale.value();
+    const nxui::Rect p = panelRect(scale);
+    if (isPortraitCanvas()) {
+        const float inset = 20.f * scale;
+        return {p.x + inset, p.bottom() - kLegendReserve,
+                p.width - inset * 2.f, kLegendReserve};
+    }
+    // Landscape: footer lives under the right column only so the joystick
+    // panel can keep its full height.
+    const float rightX = p.x + 516.f * scale;
+    const float rightW = 668.f * scale;
+    return {rightX, p.bottom() - kLegendReserve, rightW, kLegendReserve};
+}
+
 void ControllerTestScreen::contentPanelRects(float scale,
                                              nxui::Rect& stick,
                                              nxui::Rect& buttons,
                                              nxui::Rect& touch) const {
     nxui::Rect p = panelRect(scale);
     if (isPortraitCanvas()) {
-        // Stack: joysticks → buttons → touch.
+        // Stack: joysticks → buttons → touch (above the legend footer).
         const float pad = 20.f * scale;
         const float gap = 14.f * scale;
         const float top = p.y + 78.f * scale;
-        const float bottom = p.bottom() - pad;
+        const float bottom = p.bottom() - pad - kLegendReserve;
         const float innerW = p.width - pad * 2.f;
         const float availH = std::max(120.f, bottom - top - gap * 2.f);
         const float stickH = availH * 0.36f;
@@ -107,9 +122,22 @@ void ControllerTestScreen::contentPanelRects(float scale,
         touch = {p.x + pad, buttons.bottom() + gap, innerW, touchH};
         return;
     }
-    stick = {p.x + 30.f * scale, p.y + 82.f * scale, 456.f * scale, 542.f * scale};
-    buttons = {p.x + 516.f * scale, p.y + 82.f * scale, 668.f * scale, 254.f * scale};
-    touch = {p.x + 516.f * scale, p.y + 360.f * scale, 668.f * scale, 264.f * scale};
+    // Landscape: joystick column keeps full height; only buttons + touch
+    // shrink to clear the right-side legend footer.
+    const float pad = 30.f * scale;
+    const float gap = 24.f * scale;
+    const float top = p.y + 82.f * scale;
+    const float leftBottom = p.bottom() - 24.f * scale;
+    const float rightBottom = p.bottom() - kLegendReserve;
+    const float leftW = 456.f * scale;
+    const float rightW = 668.f * scale;
+    const float rightX = p.x + 516.f * scale;
+    stick = {p.x + pad, top, leftW, std::max(120.f, leftBottom - top)};
+    const float rightH = std::max(120.f, rightBottom - top);
+    const float buttonsH = rightH * (254.f / (254.f + 264.f));
+    buttons = {rightX, top, rightW, buttonsH};
+    touch = {rightX, buttons.bottom() + gap, rightW,
+             std::max(80.f, rightBottom - (buttons.bottom() + gap))};
 }
 
 nxui::Rect ControllerTestScreen::touchPanelRect(float scale) const {
@@ -151,7 +179,7 @@ void ControllerTestScreen::enterTouchFullscreen() {
     if (m_accessibilityCb)
         m_accessibilityCb(nxui::I18n::instance().tr(
             "controller_test.touch_fullscreen_opened",
-            "Full-screen touch test. Press X to return. Hold B for one second or press HOME to close."));
+            "Full-screen touch test. Press B to return. Hold B on the main screen or press HOME to close."));
 }
 
 void ControllerTestScreen::exitTouchFullscreen() {
@@ -205,15 +233,23 @@ void ControllerTestScreen::update(float dt) {
     if (!m_active || !m_input)
         return;
 
-    if (m_input->isHeld(nxui::Button::B)) {
-        m_bHoldTime += dt;
-        if (m_bHoldTime >= 1.f) {
-            m_bHoldTime = 0.f;
+    // Full-screen touch: B returns immediately (X was never needed — entry is
+    // by touching the panel). Main screen: Hold B closes, add-page cadence.
+    if (m_touchFullscreen) {
+        m_bHoldProgress = 0.f;
+        if (m_input->isDown(nxui::Button::B)) {
+            exitTouchFullscreen();
+            return;
+        }
+    } else if (m_input->isHeld(nxui::Button::B)) {
+        m_bHoldProgress = std::min(1.f, m_bHoldProgress + dt / kBHoldDur);
+        if (m_bHoldProgress >= 1.f) {
+            m_bHoldProgress = 0.f;
             hide();
             return;
         }
     } else {
-        m_bHoldTime = 0.f;
+        m_bHoldProgress = std::max(0.f, m_bHoldProgress - dt / (kBHoldDur * 0.4f));
     }
 
     const float lm = std::hypot(m_input->leftStickX(), m_input->leftStickY());
@@ -366,13 +402,7 @@ void ControllerTestScreen::drawFullscreenTouch(nxui::Renderer& ren, float alpha)
         ren.drawLine({0.f, y}, {m_canvasW, y}, guide, 1.f);
 
     drawTouchTrace(ren, screen, a, 6.f);
-    nxui::Rect hint{24.f, 20.f, std::min(700.f, m_canvasW - 48.f), 48.f};
-    ren.drawRoundedRect(hint, m_theme->panelBase.withAlpha(0.95f * a), 18.f);
-    ren.drawText(nxui::I18n::instance().tr(
-                     "controller_test.touch_fullscreen_hint",
-                     "Touch test · X: return · Hold B 1 s or HOME: close"),
-                 {hint.x + 18.f, hint.y + 12.f}, m_smallFont,
-                 m_theme->textPrimary.withAlpha(a), 0.74f);
+    // Close hint is the universal B Close chip — no baked overlay legend.
 }
 
 void ControllerTestScreen::render(nxui::Renderer& ren) {
@@ -386,17 +416,18 @@ void ControllerTestScreen::render(nxui::Renderer& ren) {
                         m_theme->panelBorder.withAlpha(0.32f), m_theme->panelHighlight.withAlpha(0.10f), 26.f, alpha);
     ren.drawText(nxui::I18n::instance().tr("controller_test.title", "Controller Test"),
                  {p.x + 30.f, p.y + 24.f}, m_font, m_theme->textPrimary.withAlpha(alpha), 1.f);
-    const std::string closeHint = nxui::I18n::instance().tr(
-        "controller_test.close_hint", "Hold B 1 s or press HOME to close");
-    nxui::Vec2 closeSize = m_smallFont->measure(closeHint);
-    const float closeScale = isPortraitCanvas() ? 0.58f : 0.68f;
-    ren.drawText(closeHint,
-                 {p.right() - 30.f - closeSize.x * closeScale, p.y + 30.f},
-                 m_smallFont, m_theme->textSecondary.withAlpha(alpha), closeScale);
+    // Close / touch-test hints live in the universal legend (footer band below).
     nxui::Rect stick, buttons, touch;
     contentPanelRects(scale, stick, buttons, touch);
     drawStickPanel(ren, stick, alpha);
     drawButtonsPanel(ren, buttons, alpha);
     drawTouchPanel(ren, touch, alpha);
+    // Hairline above the reserved legend strip (same idea as tabbed windows).
+    {
+        const nxui::Rect footer = legendFooterRect();
+        const float y = footer.y;
+        ren.drawLine({footer.x, y}, {footer.right(), y},
+                     m_theme->panelBorder.withAlpha(0.28f * alpha), 1.f);
+    }
     drawFullscreenTouch(ren, alpha);
 }

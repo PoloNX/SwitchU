@@ -3,6 +3,7 @@
 #include "core/ChunkedIo.hpp"
 #include "core/DebugLog.hpp"
 
+#include <nxui/core/ImageDecode.hpp>
 #include <nxui/third_party/stb/stb_image.h>
 
 #include <algorithm>
@@ -21,11 +22,13 @@ namespace {
 constexpr std::uint32_t kArtworkCacheMagic = 0x43415553; // "SUAC"
 constexpr std::uint32_t kArtworkCacheVersion = 1;
 
-// Decoded fit RGBA in RAM so neighbour poster warm after layout morph skips
-// repeated SD .fit320x480.rgba-cache reads (~10–30ms each). Disk cache remains.
-// Cap ~4 MiB / 6 entries (was 10 MiB / 16) — MEMORY_OPTIMIZATION_PLAN.
-constexpr std::size_t kFitRamMaxEntries = 6;
-constexpr std::size_t kFitRamMaxBytes = 4ull * 1024ull * 1024ull;
+// Decoded fit RGBA in RAM so neighbour poster warm after layout morph / folder
+// close skips repeated SD .fit320x480.rgba-cache reads (~10–30ms; can spike
+// multi-second under bus contention). Disk cache remains.
+// ~8 MiB / 14 entries — enough for a single-row shelf neighbourhood without
+// the thrash that landed when this was cut to 6 / 4 MiB.
+constexpr std::size_t kFitRamMaxEntries = 14;
+constexpr std::size_t kFitRamMaxBytes = 8ull * 1024ull * 1024ull;
 
 struct ArtworkCacheHeader {
     std::uint32_t magic = kArtworkCacheMagic;
@@ -41,6 +44,7 @@ static_assert(sizeof(ArtworkCacheHeader) == 40);
 // stbi_load reads through stdio about a kilobyte at a time, so a multi-MB
 // SteamGridDB PNG cost thousands of SD round trips (load=561ms for a 4.4 MB
 // logo). Read the file in large chunks and decode from memory instead.
+// Size first: over 3840x2160 refused; 2 MiP+ decode one at a time.
 stbi_uc* loadSourceRgba(const std::string& source, int& width, int& height,
                         int& channels) {
     std::ifstream input(source, std::ios::binary | std::ios::ate);
@@ -50,6 +54,12 @@ stbi_uc* loadSourceRgba(const std::string& source, int& width, int& height,
     input.seekg(0);
     std::vector<stbi_uc> bytes(static_cast<std::size_t>(size));
     if (!switchu::io::readChunked(input, bytes.data(), bytes.size())) return nullptr;
+    if (!stbi_info_from_memory(bytes.data(), static_cast<int>(bytes.size()),
+                               &width, &height, &channels)
+        || !nxui::image::sizeAllowed(width, height, source.c_str())) {
+        return nullptr;
+    }
+    nxui::image::BigDecode one(width, height);
     return stbi_load_from_memory(bytes.data(), static_cast<int>(bytes.size()),
                                  &width, &height, &channels, 4);
 }

@@ -20,6 +20,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
+#include <iterator>
 #ifdef SWITCHU_MENU
 #include <cstring>
 #endif
@@ -222,7 +223,28 @@ constexpr size_t kHeapLadderBootLean[] = {
     256u * 1024u * 1024u,
     240u * 1024u * 1024u,
     kMenuAppletHeapSize,
+    // With a title suspended the applet pool can be short: with no heap at all
+    // the menu can't even open its log. Peak use is ~50-80 MiB.
+    192u * 1024u * 1024u,
+    160u * 1024u * 1024u,
+    128u * 1024u * 1024u,
+    96u * 1024u * 1024u,
 };
+
+// 64 MiB of the applet pool stay free (cristowo/SwitchU / HomeNX): a title or
+// sysmodule using the pool leaves HOME enough to paint instead of a black screen.
+constexpr size_t kHeapHeadroom = 64u * 1024u * 1024u;
+
+size_t heapCeilingLeavingHeadroom() {
+    u64 total = 0, used = 0;
+    if (R_SUCCEEDED(svcGetInfo(&total, InfoType_TotalMemorySize, CUR_PROCESS_HANDLE, 0)) &&
+        R_SUCCEEDED(svcGetInfo(&used, InfoType_UsedMemorySize, CUR_PROCESS_HANDLE, 0)) &&
+        total > used) {
+        const size_t available = static_cast<size_t>(total - used);
+        return available > kHeapHeadroom ? available - kHeapHeadroom : 0;
+    }
+    return 0; // unknown → do not filter rungs
+}
 
 bool frameTapConfigPresent() {
     FILE* f = std::fopen("sdmc:/config/switch-frame-tap/config.ini", "rb");
@@ -241,8 +263,12 @@ void expandHeapIfNoFrameTap() {
 
     void* address = nullptr;
     size_t granted = 0;
+    const size_t ceiling = heapCeilingLeavingHeadroom();
+    const size_t lastRung = kHeapLadderFull[std::size(kHeapLadderFull) - 1];
     for (size_t requested : kHeapLadderFull) {
         if (requested <= g_switchuHeapSize)
+            continue;
+        if (ceiling != 0 && requested > ceiling && requested > lastRung)
             continue;
         if (R_SUCCEEDED(svcSetHeapSize(&address, requested)) && address) {
             granted = requested;
@@ -267,7 +293,12 @@ size_t g_switchuHeapSize = 0;
 extern "C" void __libnx_initheap(void) {
     void* address = nullptr;
     size_t granted = 0;
+    // Leave 64 MiB free for background apps / sysmodules in the applet pool.
+    const size_t ceiling = heapCeilingLeavingHeadroom();
+    const size_t lastRung = kHeapLadderBootLean[std::size(kHeapLadderBootLean) - 1];
     for (size_t requested : kHeapLadderBootLean) {
+        if (ceiling != 0 && requested > ceiling && requested > lastRung)
+            continue;
         if (R_SUCCEEDED(svcSetHeapSize(&address, requested))) {
             granted = requested;
             break;
@@ -538,7 +569,16 @@ int main(int argc, char* argv[]) {
     DebugLog::log("[hb] main() entry");
     DebugLog::log("[main] applet config...");
 #else
-    DebugLog::log("[menu] main() entry");
+    DebugLog::log("[menu] main() entry tick_ms=%lu",
+                  static_cast<unsigned long>(armTicksToNs(armGetSystemTick()) / 1'000'000ULL));
+    {
+        u64 total = 0, used = 0;
+        svcGetInfo(&total, InfoType_TotalMemorySize, CUR_PROCESS_HANDLE, 0);
+        svcGetInfo(&used, InfoType_UsedMemorySize, CUR_PROCESS_HANDLE, 0);
+        DebugLog::log("[menu] heap %zu MiB; applet pool free after it %llu MiB",
+                      g_switchuHeapSize >> 20,
+                      static_cast<unsigned long long>(total > used ? (total - used) >> 20 : 0));
+    }
 
     auto startMode = readStartMode();
     auto sysStatus = readSystemStatus();
