@@ -22,11 +22,13 @@ namespace {
 constexpr std::uint32_t kArtworkCacheMagic = 0x43415553; // "SUAC"
 constexpr std::uint32_t kArtworkCacheVersion = 1;
 
-// Decoded fit RGBA in RAM so neighbour poster warm after layout morph skips
-// repeated SD .fit320x480.rgba-cache reads (~10–30ms each). Disk cache remains.
-// Cap ~4 MiB / 6 entries (was 10 MiB / 16) — MEMORY_OPTIMIZATION_PLAN.
-constexpr std::size_t kFitRamMaxEntries = 6;
-constexpr std::size_t kFitRamMaxBytes = 4ull * 1024ull * 1024ull;
+// Decoded fit RGBA in RAM so neighbour poster warm after layout morph / folder
+// close skips repeated SD .fit320x480.rgba-cache reads (~10–30ms; can spike
+// multi-second under bus contention). Disk cache remains.
+// ~8 MiB / 14 entries — enough for a single-row shelf neighbourhood without
+// the thrash that landed when this was cut to 6 / 4 MiB.
+constexpr std::size_t kFitRamMaxEntries = 14;
+constexpr std::size_t kFitRamMaxBytes = 8ull * 1024ull * 1024ull;
 
 struct ArtworkCacheHeader {
     std::uint32_t magic = kArtworkCacheMagic;

@@ -192,6 +192,9 @@ private:
     // the root grid is rebuilt); otherwise the root grid is rebuilt right away.
     void closeFolder(bool preserveEditMode = false, bool animated = false);
     void finishCloseFolder(std::uint32_t oldId, bool preserveEditMode);
+    // Soft-land streamer + paced hero preload after focus dumps back onto the
+    // poster shelf (folder / keyboard / SGDB / settings leave).
+    void paceShelfAfterOverlayClose();
     nxui::Rect folderPanelRect() const;
     // Re-anchor open-folder glass + title after leave-splash / layout settles.
     void refreshOpenFolderChrome();

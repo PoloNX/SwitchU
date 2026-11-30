@@ -57,6 +57,8 @@ void IconStreamer::softInvalidateArt() {
 }
 
 bool IconStreamer::setPreferPosterArt(bool preferPoster) {
+    // Folder / overlay close rebuilds the model often — only soft-invalidate
+    // when poster vs square kind actually flips, so shelf neighbours keep RAM.
     if (m_preferPosterArt == preferPoster)
         return false;
     m_preferPosterArt = preferPoster;

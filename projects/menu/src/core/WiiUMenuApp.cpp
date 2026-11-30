@@ -983,19 +983,7 @@ void WiiUMenuApp::updateLeaveSplashHandoff(float dt) {
             // Soft-land then pace the deferred burst: tight streamer → widen →
             // paced hero preload → peeks last (logs showed all three dumping
             // together when the old 2s gate opened).
-            if (preferSingleRowPosters()) {
-                m_deferBackdropPreloadSec = 2.0f;
-                m_returnPreloadPaceSec = 4.0f; // paced heroes past defer
-                // With an FT viewer, stay at ±2 (light path); don't widen to 3
-                // and refill past what launch reclaim just freed.
-                m_frameTapStatus.probe(0.f, 0.f);
-                if (m_frameTapStatus.viewerConnected())
-                    m_iconStreamer.startSoftLanding(2.0f, 2, 0.f, kFrameTapLightBrowseRadius);
-                else
-                    m_iconStreamer.startSoftLanding(2.0f, 2, 1.75f, 3);
-                if (m_steamGridDbBackdrop)
-                    m_steamGridDbBackdrop->setPreloadMinInterval(0.45f);
-            }
+            paceShelfAfterOverlayClose();
             if (m_armFolderCoverFillAfterSplash) {
                 m_armFolderCoverFillAfterSplash = false;
                 m_pendingFolderCoverFill = false;
@@ -3761,6 +3749,9 @@ void WiiUMenuApp::requestTextEntry(
             focusManager().setFocus(target);
             if (m_cursor) m_cursor->moveTo(target->focusRect().expanded(4.f), 0.f);
         }
+        // Keyboard leave dumps focus back onto the shelf — same soft-land as
+        // folder / SGDB close so poster + hero I/O do not stack.
+        paceShelfAfterOverlayClose();
     };
     m_textEntry->onAccept([restoreFocus, onAccept = std::move(onAccept)](
                               const std::string& value) {
@@ -6453,6 +6444,23 @@ void WiiUMenuApp::closeFolder(bool preserveEditMode, bool animated) {
     m_audio.playSfx(Sfx::ModalHide);
 }
 
+void WiiUMenuApp::paceShelfAfterOverlayClose() {
+    if (!preferSingleRowPosters())
+        return;
+    // Same hitch class as HOME return: folder / keyboard / SGDB leave dump
+    // focus onto the poster shelf and used to schedule streamer + hero
+    // neighbour I/O together. Tight radius + deferred/paced preload first.
+    m_deferBackdropPreloadSec = std::max(m_deferBackdropPreloadSec, 2.0f);
+    m_returnPreloadPaceSec = std::max(m_returnPreloadPaceSec, 4.0f);
+    m_frameTapStatus.probe(0.f, 0.f);
+    if (m_frameTapStatus.viewerConnected())
+        m_iconStreamer.startSoftLanding(2.0f, 2, 0.f, kFrameTapLightBrowseRadius);
+    else
+        m_iconStreamer.startSoftLanding(2.0f, 2, 1.75f, 3);
+    if (m_steamGridDbBackdrop)
+        m_steamGridDbBackdrop->setPreloadMinInterval(0.45f);
+}
+
 void WiiUMenuApp::finishCloseFolder(std::uint32_t oldId, bool preserveEditMode) {
     // Remember which page they were on so reopen (incl. mid-move) lands there
     // instead of always page 0 — or worse, prefer-empty yanking to a blank page.
@@ -6500,7 +6508,9 @@ void WiiUMenuApp::finishCloseFolder(std::uint32_t oldId, bool preserveEditMode) 
     // briefly (or permanently) show the previous title's artwork.
     if (m_steamGridDbBackdrop)
         m_steamGridDbBackdrop->showTitle(0, true);
-    showFocusedSteamGridDbArtwork(true);
+    // Soft-reload: showTitle(0) already cleared; force would thrash caches.
+    showFocusedSteamGridDbArtwork(false);
+    paceShelfAfterOverlayClose();
     // Leaving a folder into single-row often has an empty texture pool for the
     // HOME row — hold the geometric loader until the focused neighbourhood is
     // streamed instead of flashing a blank carousel.
@@ -8204,20 +8214,11 @@ void WiiUMenuApp::buildGrid() {
     if (m_grid) {
         const auto posterSyncStarted = std::chrono::steady_clock::now();
         syncSingleRowPosterPresentation(false);
-        if (preferSingleRowPosters()) {
-            m_deferBackdropPreloadSec = 2.0f;
-            // Under splash, keep full streamer radius so neighbours warm while
-            // covered; soft-land arms at handoff. No-splash return arms here.
-            if (m_fastReturnRequested && !leaveSplashActive()) {
-                m_returnPreloadPaceSec = 4.0f;
-                m_frameTapStatus.probe(0.f, 0.f);
-                if (m_frameTapStatus.viewerConnected())
-                    m_iconStreamer.startSoftLanding(2.0f, 2, 0.f, kFrameTapLightBrowseRadius);
-                else
-                    m_iconStreamer.startSoftLanding(2.0f, 2, 1.75f, 3);
-                if (m_steamGridDbBackdrop)
-                    m_steamGridDbBackdrop->setPreloadMinInterval(0.45f);
-            }
+        // Under splash, keep full streamer radius so neighbours warm while
+        // covered; soft-land arms at handoff. No-splash return arms here.
+        if (preferSingleRowPosters()
+            && m_fastReturnRequested && !leaveSplashActive()) {
+            paceShelfAfterOverlayClose();
         }
         // Fast-return without a leave-splash hold still needs the fill armed.
         if (m_armFolderCoverFillAfterSplash && !leaveSplashActive()) {
@@ -8508,6 +8509,9 @@ void WiiUMenuApp::buildGrid() {
             focusManager().setFocus(m_folderOptions.get());
         else if (m_settings && m_settings->isActive())
             focusManager().setFocus(m_settings.get());
+        // Even under an options overlay, arm shelf pace so closing back to
+        // HOME does not inherit a cold preload window.
+        paceShelfAfterOverlayClose();
     });
     m_heroCustomize = std::make_shared<HeroCustomizeScreen>(
         app().gpu(), app().renderer());

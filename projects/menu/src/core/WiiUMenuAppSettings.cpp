@@ -777,6 +777,7 @@ void WiiUMenuApp::createSettings() {
         // SteamGridDB toggles / scans may have changed what artwork exists while
         // the overlay owned focus; re-evaluate the hero once the menu is back.
         showFocusedSteamGridDbArtwork(true);
+        paceShelfAfterOverlayClose();
         if (isCurrentFocusableWidget(m_sidebar.settingsButton())) {
             m_suppressNextNavigateSfx = true;
             focusManager().setFocus(m_sidebar.settingsButton());
@@ -2049,6 +2050,7 @@ void WiiUMenuApp::createGameOptions() {
             if (auto* focused = m_grid->focusManager().current())
                 focusManager().setFocus(focused);
         }
+        paceShelfAfterOverlayClose();
     });
 }
 
@@ -2079,6 +2081,7 @@ void WiiUMenuApp::createFolderOptions() {
         });
     m_folderOptions->onClosed([this]() {
         m_navigator.routeDidClose(switchu::navigation::Route::FolderOptions);
+        paceShelfAfterOverlayClose();
         if (focusTitle(folderTitleId(m_folderOptionsId))) {
             if (auto* focused = m_grid->focusManager().current())
                 focusManager().setFocus(focused);
