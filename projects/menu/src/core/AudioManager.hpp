@@ -21,6 +21,7 @@ enum class Sfx {
     SliderDown,
     ConfirmPositive,
     Volume,
+    GiftUnwrap,
 };
 
 enum class MusicRepeatMode {

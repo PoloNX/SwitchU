@@ -2441,6 +2441,7 @@ void WiiUMenuApp::createThemeShop() {
     refreshAutoThemeSummary();
     m_themeShop->setCursorMotionModeState(m_config.cursorMotionMode);
     m_themeShop->setShowPageArrowsState(m_config.showPageArrows);
+    m_themeShop->setGiftWrapNewInstallsState(m_config.giftWrapNewInstalls);
     m_themeShop->setPageTransitionModeState(m_config.pageTransitionMode);
     m_themeShop->setAccessibilityVoiceEnabled(m_config.accessibilityEnabled);
     m_themeShop->setAccessibilitySpeechPreferences(m_config.accessibilitySpeakHints,
@@ -2561,6 +2562,19 @@ void WiiUMenuApp::createThemeShop() {
             return;
         m_config.showPageArrows = enabled;
         m_config.save();
+    });
+    m_themeShop->onGiftWrapNewInstallsChange([this](bool enabled) {
+        if (m_config.giftWrapNewInstalls == enabled)
+            return;
+        m_config.giftWrapNewInstalls = enabled;
+        m_config.save();
+        // Opting out clears wraps so HOME never shows gifts with the feature off.
+        if (!enabled && m_giftStore.clearGifts() && m_openFolderId == 0 && m_grid) {
+            const int idx = m_grid->focusedGlobalIndex();
+            const std::uint64_t focus =
+                (idx >= 0 && idx < m_model.count()) ? m_model.at(idx).titleId : 0;
+            applyDisplayModel(buildRootFolderModel(), focus, false, {}, true);
+        }
     });
     m_themeShop->onCursorMotionModeChange([this](int mode) {
         m_config.cursorMotionMode = std::clamp(mode, 0, 1);
@@ -3761,6 +3775,7 @@ void WiiUMenuApp::refreshThemeShopState(bool rebuildTab, bool forceEntries) {
     m_themeShop->setMusicResumePositionState(m_config.musicResumePosition);
     m_themeShop->setCursorMotionModeState(m_config.cursorMotionMode);
     m_themeShop->setShowPageArrowsState(m_config.showPageArrows);
+    m_themeShop->setGiftWrapNewInstallsState(m_config.giftWrapNewInstalls);
     m_themeShop->setPageTransitionModeState(m_config.pageTransitionMode);
     m_themeShop->setThemeMatchAccent(m_activeColors.accentH,
                                      m_activeColors.accentS,

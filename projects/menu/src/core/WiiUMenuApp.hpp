@@ -47,6 +47,7 @@
 #include "core/FrameHealth.hpp"
 #include "core/HomeLayoutMetrics.hpp"
 #include "core/FolderStore.hpp"
+#include "core/GiftWrapStore.hpp"
 #include "core/FolderPeekComposite.hpp"
 #include "core/WidgetStore.hpp"
 #include "core/ThemePreset.hpp"
@@ -192,6 +193,14 @@ private:
     // the root grid is rebuilt); otherwise the root grid is rebuilt right away.
     void closeFolder(bool preserveEditMode = false, bool animated = false);
     void finishCloseFolder(std::uint32_t oldId, bool preserveEditMode);
+    // 3DS-style gift wrap for newly installed titles (Theme Shop → Interface).
+    void syncGiftWrapFromCatalog(const std::vector<std::uint64_t>& titleIds);
+    void applyGiftPresentation(GlossyIcon& icon, std::uint64_t titleId,
+                               const std::string& realTitle);
+    void unwrapGift(std::uint64_t titleId, GlossyIcon* icon);
+    void finishUnwrapGift(std::uint64_t titleId, GlossyIcon* icon);
+    void unwrapAllGifts();
+    void showGiftOptionsDialog(GlossyIcon* icon);
     // Soft-land streamer + paced hero preload after focus dumps back onto the
     // poster shelf (folder / keyboard / SGDB / settings leave).
     void paceShelfAfterOverlayClose();
@@ -784,6 +793,7 @@ private:
     std::shared_ptr<TextEntryScreen>      m_textEntry;
 
     nxui::Texture m_gameCardTex;
+    nxui::Texture m_giftTex;
     nxui::Texture m_arrowTexLeft;
     nxui::Texture m_arrowTexRight;
     nxui::Texture m_batteryConsoleTex;
@@ -955,6 +965,7 @@ private:
     // (not owned by m_folderPeekCache). Must be promoted before art swaps.
     std::unordered_set<std::uint64_t> m_folderPeekBorrowed;
     switchu::folders::FolderStore m_folderStore;
+    switchu::gifts::GiftWrapStore m_giftStore;
     switchu::widgets::WidgetStore m_widgetStore;
     std::uint64_t m_recentWidgetAssetTitleId = 0;
     std::uint64_t m_recentWidgetLoadedTitleId = 0;
