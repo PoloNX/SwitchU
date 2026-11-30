@@ -4833,6 +4833,65 @@ void WiiUMenuApp::deletePreset(const std::string& presetId) {
     m_audio.playSfx(Sfx::ConfirmPositive);
 }
 
+void WiiUMenuApp::forgetUninstalledTitle(std::uint64_t titleId) {
+    if (titleId == 0)
+        return;
+
+    m_pendingUninstalledIds.insert(titleId);
+    m_giftStore.unwrap(titleId);
+
+    m_allApps.erase(std::remove_if(m_allApps.begin(), m_allApps.end(),
+        [titleId](const AppEntry& entry) { return entry.titleId == titleId; }),
+        m_allApps.end());
+
+    auto clearSlots = [titleId](std::vector<std::uint64_t>& slots) {
+        for (auto& slot : slots) {
+            if (slot == titleId)
+                slot = 0;
+        }
+    };
+    clearSlots(m_layoutSlots);
+    clearSlots(m_portraitLayoutSlots);
+    clearSlots(m_derivedPortraitSlots);
+    clearSlots(m_lastProjectedSlots);
+
+    if (const std::uint32_t folderId = m_folderStore.folderForTitle(titleId)) {
+        m_folderStore.removeTitle(folderId, titleId);
+        m_folderStore.save();
+    }
+
+    m_gameSizes.erase(titleId);
+    m_gameArtwork.erase(titleId);
+    m_layoutDirty = true;
+
+    // Prefer focusing a neighbour that remains after the rebuild.
+    std::uint64_t focusId = 0;
+    const int oldIdx = findTitleIndex(titleId);
+    if (m_grid && oldIdx >= 0) {
+        for (int delta : {1, -1, 2, -2}) {
+            const int n = oldIdx + delta;
+            if (n >= 0 && n < m_model.count()) {
+                const auto& entry = m_model.at(n);
+                if (entry.titleId != 0 && entry.titleId != titleId) {
+                    focusId = entry.titleId;
+                    break;
+                }
+            }
+        }
+    }
+
+    if (m_openFolderId != 0)
+        applyDisplayModel(buildOpenFolderModel(m_openFolderId), focusId, false, {}, true);
+    else
+        applyDisplayModel(buildRootFolderModel(), focusId, false, {}, true);
+
+    if (m_layoutDirty)
+        saveMenuLayout();
+
+    DebugLog::log("[software-delete] forgot title=%016llX locally (pending daemon catalog)",
+                  static_cast<unsigned long long>(titleId));
+}
+
 void WiiUMenuApp::startSoftwareDeletion(uint64_t titleId, const std::string& title,
                                         bool closeGameOptionsOnSuccess) {
     if (m_softwareDeleteFuture.valid()
@@ -4886,10 +4945,11 @@ void WiiUMenuApp::syncSoftwareDeletion() {
     auto& i18n = nxui::I18n::instance();
     if (R_SUCCEEDED(rc)) {
         DebugLog::log("[software-delete] complete: %s", m_softwareDeleteTitle.c_str());
+        const std::uint64_t deletedId = m_softwareDeleteTitleId;
         // Drop NACP/icon cache so a reinstall with a new icon is not stuck
         // on the previous control_cache entry.
-        if (m_softwareDeleteTitleId != 0)
-            switchu::control_cache::remove(m_softwareDeleteTitleId);
+        if (deletedId != 0)
+            switchu::control_cache::remove(deletedId);
         m_audio.playSfx(Sfx::ConfirmPositive);
         if (m_softwareDeleteClosesGameOptions && m_gameOptions) {
             m_gameOptions->hide();
@@ -4899,8 +4959,15 @@ void WiiUMenuApp::syncSoftwareDeletion() {
             m_settings->rebuildCurrentTab();
             focusManager().setFocus(m_settings.get());
         }
+        // Optimistic local drop — daemon catalog rebuild is async and an early
+        // refresh can still see the old applist. forgetUninstalledTitle keeps
+        // the id filtered until the daemon catches up.
+        if (deletedId != 0)
+            forgetUninstalledTitle(deletedId);
         m_refreshQueued = true;
-        m_deferredRefreshFrames = std::max(m_deferredRefreshFrames, 3);
+        // Give the daemon a beat to finish the record-event rebuild; the local
+        // grid is already updated. AppRecordsChanged will refresh again too.
+        m_deferredRefreshFrames = std::max(m_deferredRefreshFrames, 45);
     } else {
         DebugLog::log("[software-delete] failed rc=0x%08X module=%u description=%u",
                       rc, R_MODULE(rc), R_DESCRIPTION(rc));

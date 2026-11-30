@@ -2744,6 +2744,32 @@ void WiiUMenuApp::composeRootPending(std::vector<PendingApp>& apps) {
     const int landPerPage = std::max(1, landCols * landRows);
     const bool derivedPortrait = portraitLayoutDerived();
 
+    // Uninstall can finish before the daemon republishes applist.bin. Keep
+    // those titles filtered out so an early refresh cannot resurrect the tile.
+    if (!m_pendingUninstalledIds.empty()) {
+        std::unordered_set<std::uint64_t> stillReported;
+        for (const auto& pending : apps) {
+            if (pending.titleId != 0
+                && m_pendingUninstalledIds.count(pending.titleId) > 0)
+                stillReported.insert(pending.titleId);
+        }
+        for (auto it = m_pendingUninstalledIds.begin();
+             it != m_pendingUninstalledIds.end();) {
+            if (stillReported.count(*it) == 0)
+                it = m_pendingUninstalledIds.erase(it);
+            else
+                ++it;
+        }
+        if (!m_pendingUninstalledIds.empty()) {
+            apps.erase(std::remove_if(apps.begin(), apps.end(),
+                [this](const PendingApp& pending) {
+                    return pending.titleId != 0
+                        && m_pendingUninstalledIds.count(pending.titleId) > 0;
+                }),
+                apps.end());
+        }
+    }
+
     // Gift wrap: seed / mark brand-new title IDs before sizes are applied.
     {
         std::vector<std::uint64_t> catalogIds;

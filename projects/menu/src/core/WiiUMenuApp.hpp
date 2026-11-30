@@ -338,6 +338,9 @@ private:
     void startSoftwareDeletion(uint64_t titleId, const std::string& title,
                                bool closeGameOptionsOnSuccess);
     void syncSoftwareDeletion();
+    // Drop a title from the local HOME model immediately after uninstall so the
+    // tile does not linger until the daemon catalog rebuild finishes.
+    void forgetUninstalledTitle(std::uint64_t titleId);
     void updateCursor();
     struct ActionHint {
         std::string icon;
@@ -1197,6 +1200,9 @@ private:
     std::uint64_t m_softwareDeleteTitleId = 0;
     std::string m_softwareDeleteTitle;
     bool m_softwareDeleteClosesGameOptions = false;
+    // Titles deleted locally while the daemon catalog may still list them.
+    // Filtered out of composeRootPending until a refresh no longer reports them.
+    std::unordered_set<std::uint64_t> m_pendingUninstalledIds;
     std::shared_ptr<ThemePackageTransferShared> m_themePackageTransfer;
     std::uint64_t m_themePackageTransferUiRevision = 0;
     std::uint64_t m_themePackageTransferHandledRevision = 0;
