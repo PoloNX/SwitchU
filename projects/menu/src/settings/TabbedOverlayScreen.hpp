@@ -73,8 +73,6 @@ public:
         Sounds,
         Interface,
         LockScreen,
-        // Two stacked wide bars (Material view_agenda) — tile footprint picker.
-        TileSize,
     };
 
     // When iconFont is set, draws a Material Icon codepoint; else line-art fallback.
@@ -186,9 +184,7 @@ public:
     ScreenMode screenMode() const { return m_mode; }
 
     enum class ItemType {
-        Info, InfoDeck, Loading, Toggle, Slider, Progress, Selector, Action, Section,
-        // Radio row with optional span wireframe (tile-size picker, etc.).
-        Choice
+        Info, InfoDeck, Loading, Toggle, Slider, Progress, Selector, Action, Section
     };
 
     struct InfoDeckEntry {
@@ -234,15 +230,6 @@ public:
         // When true, description draws in alert red (e.g. High hero quality cost).
         bool                     descriptionAlert = false;
 
-        // Choice (radio) group id — activating one clears boolVal on siblings
-        // that share the same non-empty group.
-        std::string              choiceGroup;
-        // Mini grid wireframe for Choice rows (0 span = radio+text only).
-        int                      previewSpanCols = 0;
-        int                      previewSpanRows = 0;
-        int                      previewGridCols = 4;
-        int                      previewGridRows = 3;
-
         std::function<void(SettingItem&)> onChange;
         std::function<void(SettingItem&)> onSecondary;
 
@@ -266,8 +253,7 @@ public:
             if (hidden || !enabled)
                 return false;
             return type == ItemType::Toggle || type == ItemType::Slider
-                || type == ItemType::Selector || type == ItemType::Action
-                || type == ItemType::Choice;
+                || type == ItemType::Selector || type == ItemType::Action;
         }
 
         bool hasSecondaryAction() const {
