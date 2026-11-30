@@ -315,7 +315,21 @@ void WiiUMenuApp::startEditGhost(GlossyIcon* sourceIcon) {
     // copyWidgetPresentationFrom also copies the source's borrowed streamer
     // pointer. Install the owned texture afterwards so leaving a folder cannot
     // make the ghost inherit the first remaining game's recycled pool slot.
-    ghost->setTexture(adoptEditGhostTexture(sourceIcon));
+    // Wrapped gifts keep the gift face while dragging — never flash real art.
+    if (sourceIcon->isGifted()) {
+        ghost->setGiftTexture(sourceIcon->giftTexture()
+                                  ? sourceIcon->giftTexture()
+                                  : &m_giftTex);
+        ghost->setGifted(true);
+        ghost->setTexture(nullptr);
+        ghost->setGridSpan(1, 1);
+        ghost->setWideGameTextures(nullptr, nullptr);
+        ghost->setTallGamePoster(nullptr);
+        ghost->setPosterFrame(false);
+    } else {
+        ghost->setGifted(false);
+        ghost->setTexture(adoptEditGhostTexture(sourceIcon));
+    }
     ghost->setIsGameCard(sourceIcon->isGameCard());
     ghost->setGameCardTexture(sourceIcon->gameCardTexture());
     ghost->setNotLaunchable(sourceIcon->isNotLaunchable());
@@ -398,8 +412,18 @@ void WiiUMenuApp::reattachEditSourceIcon() {
     m_editSourceIcon->setOpacity(0.10f);
     syncEditJiggle();
     m_iconStreamer.setPinnedIndex(index);
-    if (m_editGhostIcon && !m_editGhostTexture)
-        m_editGhostIcon->setTexture(m_editSourceIcon->texture());
+    if (m_editGhostIcon && !m_editGhostTexture) {
+        if (m_editSourceIcon->isGifted()) {
+            m_editGhostIcon->setGiftTexture(m_editSourceIcon->giftTexture()
+                                                ? m_editSourceIcon->giftTexture()
+                                                : &m_giftTex);
+            m_editGhostIcon->setGifted(true);
+            m_editGhostIcon->setTexture(nullptr);
+        } else {
+            m_editGhostIcon->setGifted(false);
+            m_editGhostIcon->setTexture(m_editSourceIcon->texture());
+        }
+    }
 }
 
 void WiiUMenuApp::syncEditPlacementAfterModelChange(bool preferEmptySlot) {
@@ -1965,8 +1989,12 @@ void WiiUMenuApp::openFocusedSelectionProperties() {
     else if (m_model.at(index).isWidget())
         showWidgetOptionsMenu(m_model.at(index).widgetId,
                               index, icon->focusRect());
-    else if (m_model.at(index).isApplication())
-        showGameContextMenu(icon);
+    else if (m_model.at(index).isApplication()) {
+        if (m_giftStore.isGifted(icon->titleId()))
+            showGiftOptionsDialog(icon);
+        else
+            showGameContextMenu(icon);
+    }
 #endif
 }
 

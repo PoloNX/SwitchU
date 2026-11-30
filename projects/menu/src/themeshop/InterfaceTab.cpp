@@ -202,6 +202,23 @@ ThemeShopScreen::Tab themeshop::tabs::InterfaceTab::build(ThemeShopScreen& scree
 
     {
         SettingItem it;
+        it.label = i18n.tr("themeshop.options.gift_wrap", "Gift wrap new installs");
+        it.description = i18n.tr(
+            "themeshop.options.gift_wrap_desc",
+            "New software appears as a gift on HOME.");
+        it.type = ItemType::Toggle;
+        it.boolVal = screen.m_giftWrapNewInstalls;
+        it.anim01 = it.boolVal ? 1.f : 0.f;
+        it.onChange = [&screen](SettingItem& self) {
+            screen.m_giftWrapNewInstalls = self.boolVal;
+            if (screen.m_giftWrapNewInstallsCb)
+                screen.m_giftWrapNewInstallsCb(self.boolVal);
+        };
+        t.items.push_back(std::move(it));
+    }
+
+    {
+        SettingItem it;
         it.label = i18n.tr("settings.display.cursor_motion", "Cursor Movement");
         it.type = ItemType::Selector;
         it.description = i18n.tr(

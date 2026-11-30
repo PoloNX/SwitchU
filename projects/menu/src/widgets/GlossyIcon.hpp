@@ -12,6 +12,8 @@
 #include <vector>
 #include <algorithm>
 #include <future>
+#include <functional>
+#include <nxui/core/Types.hpp>
 
 namespace nxui { class Font; class ThreadPool; }
 struct WidgetGifDecodeState;
@@ -50,6 +52,18 @@ public:
 
     void setNotLaunchable(bool nl)  { m_notLaunchable = nl; }
     bool isNotLaunchable() const    { return m_notLaunchable; }
+    // 3DS-style wrap: draw a gift face instead of title art (always 1×1).
+    void setGifted(bool gifted) { m_gifted = gifted; }
+    bool isGifted() const { return m_gifted; }
+    void setGiftTexture(nxui::Texture* tex) { m_giftTex = tex; }
+    nxui::Texture* giftTexture() const { return m_giftTex; }
+    // Wiggle → pop + confetti, then invoke onDone (persist unwrap / reveal art).
+    // onBurst fires once at the confetti pop (good for SFX).
+    void startGiftUnwrap(nxui::VoidCallback onDone = {},
+                         nxui::VoidCallback onBurst = {});
+    bool isGiftUnwrapping() const { return m_giftUnwrapActive; }
+    // Finish early (grid rebuild / destructor) so the store unwrap is not lost.
+    void completeGiftUnwrapNow();
     void setLoadingColor(const nxui::Color& color) { m_loadingColor = color; }
     void setEntryKind(GridEntryKind kind) { m_entryKind = kind; }
     GridEntryKind entryKind() const { return m_entryKind; }
@@ -174,6 +188,8 @@ public:
     }
 
     void setJiggle(bool on, float phaseSeed = 0.f);
+    // One-shot celebrate jiggle (same motion as edit-mode, auto-stops).
+    void pulseJiggle(float seconds, float phaseSeed = 0.f);
     bool isJiggling() const { return m_jiggle; }
 
     void setFocusable(bool f) { m_focusable = f; }
@@ -203,6 +219,23 @@ private:
     bool        m_motionPaused = false;
     bool        m_isGameCard = false;
     bool        m_notLaunchable = false;
+    bool        m_gifted = false;
+    nxui::Texture* m_giftTex = nullptr;
+    bool        m_giftUnwrapActive = false;
+    bool        m_giftUnwrapRevealed = false;
+    bool        m_giftUnwrapBurstSpawned = false;
+    float       m_giftUnwrapT = 0.f;
+    nxui::VoidCallback m_onGiftUnwrapDone;
+    nxui::VoidCallback m_onGiftUnwrapBurst;
+    struct GiftParticle {
+        float x = 0.f, y = 0.f;
+        float vx = 0.f, vy = 0.f;
+        float life = 0.f, maxLife = 0.f;
+        float size = 4.f;
+        float spin = 0.f, angle = 0.f;
+        nxui::Color color{1.f, 1.f, 1.f, 1.f};
+    };
+    std::vector<GiftParticle> m_giftParticles;
     bool        m_posterFrame = false;
     nxui::Color m_loadingColor = nxui::Color::white();
     float       m_suspendPulse = 0.f;
@@ -224,6 +257,8 @@ private:
     bool          m_jiggle      = false;
     float         m_jigglePhase = 0.f;
     float         m_jiggleSeed  = 0.f;
+    float         m_jigglePulseRemain = 0.f;
+    float         m_giftFlash = 0.f;
     float         m_appearDelay = 0.f;
     float         m_appearTimer = 0.f;
     bool          m_appearing   = false;

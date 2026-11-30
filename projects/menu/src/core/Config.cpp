@@ -105,6 +105,7 @@ bool AppConfig::load() {
     readJsonOpt(j, "clockUse12Hour", clockUse12Hour);
     readJsonOpt(j, "actionHintsVisible", actionHintsVisible);
     readJsonOpt(j, "showPageArrows", showPageArrows);
+    readJsonOpt(j, "giftWrapNewInstalls", giftWrapNewInstalls);
     readJsonOpt(j, "webClockSyncEnabled", webClockSyncEnabled);
     readJsonOpt(j, "accessibilityEnabled", accessibilityEnabled);
     readJsonOpt(j, "accessibilitySpeakHints", accessibilitySpeakHints);
@@ -344,6 +345,7 @@ bool AppConfig::save() const {
     j["clockUse12Hour"] = clockUse12Hour;
     j["actionHintsVisible"] = actionHintsVisible;
     j["showPageArrows"] = showPageArrows;
+    j["giftWrapNewInstalls"] = giftWrapNewInstalls;
     j["webClockSyncEnabled"] = webClockSyncEnabled;
     j["accessibilityEnabled"] = accessibilityEnabled;
     j["accessibilitySpeakHints"] = accessibilitySpeakHints;

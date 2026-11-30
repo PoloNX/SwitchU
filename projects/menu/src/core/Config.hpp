@@ -52,6 +52,9 @@ struct AppConfig {
     // HOME page chevrons beside the grid. ZL/ZR and swipe still page when off;
     // the add-page (+) and delete-page affordances stay visible.
     bool  showPageArrows = true;
+    // Theme Shop → Interface: wrap newly installed titles as 3DS-style gifts.
+    // On by default; only titles seen after the first catalog seed are wrapped.
+    bool  giftWrapNewInstalls = true;
     // Alternate to Nintendo auto clock correction: HTTPS Date sync on boot.
     bool  webClockSyncEnabled = false;
     bool  accessibilityEnabled = true;

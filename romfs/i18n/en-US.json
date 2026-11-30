@@ -35,6 +35,7 @@
       "button": "button",
       "game": "game",
       "game_card": "game card",
+      "gift": "gift",
       "slot": "slot",
       "profile": "profile",
       "toggle": "toggle",
@@ -51,6 +52,7 @@
       "grid_empty": "Plus opens the add menu. A places software being moved out of a folder.",
       "game_launchable": "A to launch. Plus for options. Y to move. ZL or ZR to change page.",
       "game_blocked": "A to show why this item is blocked. Plus for options.",
+      "gift": "A to unwrap. Plus for gift options.",
       "widget": "Plus for widget options. Y to move. Minus to change view.",
       "recently_played_widget": "A to launch the recently played game. Plus for widget options. Y to move."
     },
@@ -831,6 +833,8 @@
       "action_hints_desc": "How controls appear in the bottom-right.",
       "sort_large_tiles": "Sort Large Tiles Too",
       "sort_large_tiles_desc": "Include large tiles in A-Z and Recent sorts.",
+      "gift_wrap": "Gift wrap new installs",
+      "gift_wrap_desc": "New software appears as a gift on HOME.",
       "hint_panel": "Panel",
       "hint_capsules": "Capsules",
       "theme_music_override": "Allow themes to replace my playlist",
@@ -1015,6 +1019,14 @@
   },
   "page": {
     "minus_hint": "View · hold delete"
+  },
+  "gift": {
+    "title": "Gift",
+    "unwrap": "Unwrap",
+    "open": "Open gift",
+    "open_all": "Open all gifts",
+    "options_title": "Gift",
+    "options_message": "This software is still wrapped."
   },
   "text_entry": {
     "backspace": "Erase",

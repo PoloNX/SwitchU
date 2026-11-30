@@ -2046,9 +2046,19 @@ void WiiUMenuApp::createGameOptions() {
         });
     m_gameOptions->onClosed([this]() {
         m_navigator.routeDidClose(switchu::navigation::Route::GameOptions);
-        if (focusTitle(m_gameOptionsTitleId)) {
+        // After uninstall, forgetUninstalledTitle already parked focus (and may
+        // have rewritten m_gameOptionsTitleId). Prefer the live grid cursor when
+        // the original title is gone so we do not snap to the first tile.
+        const bool titleStillPresent = m_gameOptionsTitleId != 0
+            && findTitleIndex(m_gameOptionsTitleId) >= 0;
+        if (titleStillPresent && focusTitle(m_gameOptionsTitleId)) {
             if (auto* focused = m_grid->focusManager().current())
                 focusManager().setFocus(focused);
+        } else if (m_grid) {
+            if (auto* focused = m_grid->focusManager().current())
+                focusManager().setFocus(focused);
+            else
+                ensureHomeTitleFocus(0);
         }
         paceShelfAfterOverlayClose();
     });
@@ -2441,6 +2451,7 @@ void WiiUMenuApp::createThemeShop() {
     refreshAutoThemeSummary();
     m_themeShop->setCursorMotionModeState(m_config.cursorMotionMode);
     m_themeShop->setShowPageArrowsState(m_config.showPageArrows);
+    m_themeShop->setGiftWrapNewInstallsState(m_config.giftWrapNewInstalls);
     m_themeShop->setPageTransitionModeState(m_config.pageTransitionMode);
     m_themeShop->setAccessibilityVoiceEnabled(m_config.accessibilityEnabled);
     m_themeShop->setAccessibilitySpeechPreferences(m_config.accessibilitySpeakHints,
@@ -2561,6 +2572,19 @@ void WiiUMenuApp::createThemeShop() {
             return;
         m_config.showPageArrows = enabled;
         m_config.save();
+    });
+    m_themeShop->onGiftWrapNewInstallsChange([this](bool enabled) {
+        if (m_config.giftWrapNewInstalls == enabled)
+            return;
+        m_config.giftWrapNewInstalls = enabled;
+        m_config.save();
+        // Opting out clears wraps so HOME never shows gifts with the feature off.
+        if (!enabled && m_giftStore.clearGifts() && m_openFolderId == 0 && m_grid) {
+            const int idx = m_grid->focusedGlobalIndex();
+            const std::uint64_t focus =
+                (idx >= 0 && idx < m_model.count()) ? m_model.at(idx).titleId : 0;
+            applyDisplayModel(buildRootFolderModel(), focus, false, {}, true);
+        }
     });
     m_themeShop->onCursorMotionModeChange([this](int mode) {
         m_config.cursorMotionMode = std::clamp(mode, 0, 1);
@@ -3761,6 +3785,7 @@ void WiiUMenuApp::refreshThemeShopState(bool rebuildTab, bool forceEntries) {
     m_themeShop->setMusicResumePositionState(m_config.musicResumePosition);
     m_themeShop->setCursorMotionModeState(m_config.cursorMotionMode);
     m_themeShop->setShowPageArrowsState(m_config.showPageArrows);
+    m_themeShop->setGiftWrapNewInstallsState(m_config.giftWrapNewInstalls);
     m_themeShop->setPageTransitionModeState(m_config.pageTransitionMode);
     m_themeShop->setThemeMatchAccent(m_activeColors.accentH,
                                      m_activeColors.accentS,
@@ -4818,6 +4843,99 @@ void WiiUMenuApp::deletePreset(const std::string& presetId) {
     m_audio.playSfx(Sfx::ConfirmPositive);
 }
 
+void WiiUMenuApp::forgetUninstalledTitle(std::uint64_t titleId) {
+    if (titleId == 0)
+        return;
+
+    m_pendingUninstalledIds.insert(titleId);
+    m_giftStore.unwrap(titleId);
+
+    m_allApps.erase(std::remove_if(m_allApps.begin(), m_allApps.end(),
+        [titleId](const AppEntry& entry) { return entry.titleId == titleId; }),
+        m_allApps.end());
+
+    auto clearSlots = [titleId](std::vector<std::uint64_t>& slots) {
+        for (auto& slot : slots) {
+            if (slot == titleId)
+                slot = 0;
+        }
+    };
+    clearSlots(m_layoutSlots);
+    clearSlots(m_portraitLayoutSlots);
+    clearSlots(m_derivedPortraitSlots);
+    clearSlots(m_lastProjectedSlots);
+
+    if (const std::uint32_t folderId = m_folderStore.folderForTitle(titleId)) {
+        m_folderStore.removeTitle(folderId, titleId);
+        m_folderStore.save();
+    }
+
+    m_gameSizes.erase(titleId);
+    m_gameArtwork.erase(titleId);
+    m_layoutDirty = true;
+
+    // Capture focus intent before the model rebuild.
+    // Grid keeps the same slot (now empty). Single-row hides empties, so land
+    // on a neighbouring real title instead of snapping to the first tile.
+    const int oldIdx = findTitleIndex(titleId);
+    const bool singleRow = m_appLayoutMode == AppLayoutMode::DynamicLine;
+    std::uint64_t focusId = 0;
+    if (m_grid && oldIdx >= 0) {
+        for (int delta : {1, -1, 2, -2, 3, -3}) {
+            const int n = oldIdx + delta;
+            if (n >= 0 && n < m_model.count()) {
+                const auto& entry = m_model.at(n);
+                if (entry.titleId != 0 && entry.titleId != titleId
+                    && entry.kind != GridEntryKind::Empty
+                    && entry.kind != GridEntryKind::WidgetContinuation) {
+                    focusId = entry.titleId;
+                    break;
+                }
+            }
+        }
+    }
+
+    if (m_openFolderId != 0)
+        applyDisplayModel(buildOpenFolderModel(m_openFolderId), focusId, false, {}, true);
+    else
+        applyDisplayModel(buildRootFolderModel(), focusId, false, {}, true);
+
+    if (m_grid) {
+        bool focused = false;
+        if (!singleRow && oldIdx >= 0
+            && oldIdx < m_model.count()
+            && m_grid->focusGlobalIndex(oldIdx, true)) {
+            focused = true;
+        } else if (focusId != 0 && focusTitle(focusId, true)) {
+            focused = true;
+        } else if (oldIdx >= 0) {
+            // Compacted single-row: clamp to the nearest surviving index.
+            const int clamped = std::clamp(oldIdx, 0, std::max(0, m_model.count() - 1));
+            if (m_model.count() > 0 && m_grid->focusGlobalIndex(clamped, true))
+                focused = true;
+        }
+        if (focused) {
+            if (auto* cur = m_grid->focusManager().current()) {
+                focusManager().setFocus(cur);
+                // So Game Options onClosed does not seek the deleted title and
+                // fall through to the top-left tile.
+                if (cur->tag() == "glossy_icon") {
+                    const auto* icon = static_cast<const GlossyIcon*>(cur);
+                    if (icon->titleId() != 0)
+                        m_gameOptionsTitleId = icon->titleId();
+                }
+            }
+            updateCursor();
+        }
+    }
+
+    if (m_layoutDirty)
+        saveMenuLayout();
+
+    DebugLog::log("[software-delete] forgot title=%016llX locally (pending daemon catalog)",
+                  static_cast<unsigned long long>(titleId));
+}
+
 void WiiUMenuApp::startSoftwareDeletion(uint64_t titleId, const std::string& title,
                                         bool closeGameOptionsOnSuccess) {
     if (m_softwareDeleteFuture.valid()
@@ -4833,6 +4951,9 @@ void WiiUMenuApp::startSoftwareDeletion(uint64_t titleId, const std::string& tit
         ? static_cast<nxui::Widget*>(m_gameOptions.get())
         : static_cast<nxui::Widget*>(m_settings.get());
     if (m_progressDialog) {
+        // Clear any leftover cancellable state from SteamGridDB / theme jobs.
+        m_progressDialog->setCancellable(false);
+        raiseProgressDialogAboveOverlays();
         m_progressDialog->show(
             i18n.tr("game.uninstall_progress_title", "Deleting software"),
             i18n.tr("game.uninstall_progress", "Please wait. Do not turn off the console.")
@@ -4871,10 +4992,11 @@ void WiiUMenuApp::syncSoftwareDeletion() {
     auto& i18n = nxui::I18n::instance();
     if (R_SUCCEEDED(rc)) {
         DebugLog::log("[software-delete] complete: %s", m_softwareDeleteTitle.c_str());
+        const std::uint64_t deletedId = m_softwareDeleteTitleId;
         // Drop NACP/icon cache so a reinstall with a new icon is not stuck
         // on the previous control_cache entry.
-        if (m_softwareDeleteTitleId != 0)
-            switchu::control_cache::remove(m_softwareDeleteTitleId);
+        if (deletedId != 0)
+            switchu::control_cache::remove(deletedId);
         m_audio.playSfx(Sfx::ConfirmPositive);
         if (m_softwareDeleteClosesGameOptions && m_gameOptions) {
             m_gameOptions->hide();
@@ -4884,8 +5006,15 @@ void WiiUMenuApp::syncSoftwareDeletion() {
             m_settings->rebuildCurrentTab();
             focusManager().setFocus(m_settings.get());
         }
+        // Optimistic local drop — daemon catalog rebuild is async and an early
+        // refresh can still see the old applist. forgetUninstalledTitle keeps
+        // the id filtered until the daemon catches up.
+        if (deletedId != 0)
+            forgetUninstalledTitle(deletedId);
         m_refreshQueued = true;
-        m_deferredRefreshFrames = std::max(m_deferredRefreshFrames, 3);
+        // Give the daemon a beat to finish the record-event rebuild; the local
+        // grid is already updated. AppRecordsChanged will refresh again too.
+        m_deferredRefreshFrames = std::max(m_deferredRefreshFrames, 45);
     } else {
         DebugLog::log("[software-delete] failed rc=0x%08X module=%u description=%u",
                       rc, R_MODULE(rc), R_DESCRIPTION(rc));

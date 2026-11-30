@@ -119,6 +119,7 @@ public:
     void onAutoThemeOpen(VoidCb cb) { m_autoThemeOpenCb = std::move(cb); }
     void onCursorMotionModeChange(IntCb cb) { m_cursorMotionModeCb = std::move(cb); }
     void onShowPageArrowsChange(BoolCb cb) { m_showPageArrowsCb = std::move(cb); }
+    void onGiftWrapNewInstallsChange(BoolCb cb) { m_giftWrapNewInstallsCb = std::move(cb); }
     void onPageTransitionModeChange(IntCb cb) { m_pageTransitionModeCb = std::move(cb); }
     void onNextTrack(VoidCb cb)          { m_nextTrackCb = std::move(cb); }
     void onThemeShopApply(StringCb cb)   { m_themeShopApplyCb = std::move(cb); }
@@ -217,6 +218,9 @@ public:
     }
     void setShowPageArrowsState(bool enabled) {
         m_showPageArrows = enabled;
+    }
+    void setGiftWrapNewInstallsState(bool enabled) {
+        m_giftWrapNewInstalls = enabled;
     }
     void setPageTransitionModeState(int mode) {
         m_pageTransitionMode = std::clamp(mode, 0, 1);
@@ -516,6 +520,7 @@ private:
     VoidCb m_autoThemeOpenCb;
     IntCb m_cursorMotionModeCb;
     BoolCb m_showPageArrowsCb;
+    BoolCb m_giftWrapNewInstallsCb;
     IntCb m_pageTransitionModeCb;
     VoidCb m_nextTrackCb;
     StringCb m_themeShopApplyCb;
@@ -574,6 +579,7 @@ private:
     std::string m_autoThemeSummary;
     int m_cursorMotionMode = 0;
     bool m_showPageArrows = true;
+    bool m_giftWrapNewInstalls = true;
     int m_pageTransitionMode = 0;
     std::string m_searchQuery;
     CatalogSortMode m_catalogSortMode = CatalogSortMode::Newest;
