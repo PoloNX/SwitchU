@@ -110,8 +110,6 @@ SettingsScreen::Tab settings::tabs::SteamGridDbTab::build(SettingsScreen& screen
     SettingItem quality;
     quality.type = ItemType::Selector;
     quality.label = i18n.tr("settings.steamgriddb.hero_quality", "Hero backdrop quality");
-    quality.description = i18n.tr("settings.steamgriddb.hero_quality_desc",
-        "Adjust hero backdrop for quality/performance.");
     quality.options = {
         i18n.tr("settings.steamgriddb.hero_quality_off", "Off (don't store files)"),
         i18n.tr("settings.steamgriddb.hero_quality_low", "Low (320, 4×)"),
@@ -121,10 +119,24 @@ SettingsScreen::Tab settings::tabs::SteamGridDbTab::build(SettingsScreen& screen
     quality.intVal = std::clamp(screen.m_steamGridDbHeroQuality, 0, 3);
     quality.indentLevel = 1;
     quality.enabled = screen.m_steamGridDbEnabled;
-    quality.onChange = [&screen](SettingItem& self) {
+    auto applyHeroQualityDesc = [](SettingItem& self) {
+        auto& i18n = nxui::I18n::instance();
+        if (self.intVal >= 3) {
+            self.description = i18n.tr("settings.steamgriddb.hero_quality_high_warn",
+                "High uses full-resolution heroes and can hurt HOME performance / hitching.");
+            self.descriptionAlert = true;
+        } else {
+            self.description = i18n.tr("settings.steamgriddb.hero_quality_desc",
+                "Adjust hero backdrop for quality/performance.");
+            self.descriptionAlert = false;
+        }
+    };
+    applyHeroQualityDesc(quality);
+    quality.onChange = [&screen, applyHeroQualityDesc](SettingItem& self) {
         if (!screen.m_steamGridDbEnabled)
             return;
         screen.m_steamGridDbHeroQuality = std::clamp(self.intVal, 0, 3);
+        applyHeroQualityDesc(self);
         if (screen.m_steamGridDbHeroQualityCb)
             screen.m_steamGridDbHeroQualityCb(screen.m_steamGridDbHeroQuality);
     };

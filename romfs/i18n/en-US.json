@@ -372,6 +372,7 @@
       "show_logo_line_desc": "Logo above the carousel.",
       "hero_quality": "Hero backdrop quality",
       "hero_quality_desc": "Adjust hero backdrop for quality/performance.",
+      "hero_quality_high_warn": "High uses full-resolution heroes and can hurt HOME performance / hitching.",
       "hero_quality_off": "Off (don't store files)",
       "hero_quality_low": "Low (320, 4×)",
       "hero_quality_medium": "Medium (640, 2×)",
@@ -570,7 +571,7 @@
     "set_default": "Set as default"
   },
   "game": {
-    "tile_size": "Tile size",
+    "tile_size": "Tile Size",
     "tile_size_desc": "Changes the size of this game on the grid.",
     "options": "Software Options",
     "data_management": "Data Management",
@@ -696,7 +697,7 @@
     "customize_hero_desc": "Crop and pan this folder's hero.",
     "override_title_heroes": "Override Title Heroes",
     "override_title_heroes_desc": "Use folders hero for all folder items.",
-    "tile_size": "Tile size",
+    "tile_size": "Tile Size",
     "tile_size_desc": "Change folder tile size on HOME.",
     "steamgriddb": "SteamGridDB"
   },

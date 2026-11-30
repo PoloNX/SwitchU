@@ -64,6 +64,8 @@ public:
     bool fieldFocused() const { return m_focusField; }
     bool isPassword() const { return m_request.password; }
     const std::string& text() const { return m_text; }
+    // Reserved band under the key grid for the universal legend (1–2 rows).
+    nxui::Rect legendFooterRect() const;
     // Logical canvas (1280×720 landscape, 720×1280 portrait).
     void setCanvasSize(float width, float height);
 

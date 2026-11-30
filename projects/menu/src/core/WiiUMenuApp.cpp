@@ -11058,9 +11058,12 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
     }
 
     // R3 "Info": show / hide the legend (the Info chip itself always stays).
+    // Keyboard keeps Info so a dense shortcut row can be tucked away; Controller
+    // Test still blocks it (R3 is under test there).
     if (app().input().isDown(nxui::Button::RStick) && !leaveSplashActive() && !m_lockViewActive
-        && !(m_textEntry && m_textEntry->isActive())
         && !(m_controllerTest && m_controllerTest->isActive())
+        && !(m_heroCustomize && m_heroCustomize->isActive()
+            && m_heroCustomize->isAdjusting())
         && !(m_launchAnim && m_launchAnim->isPlaying())
         && !m_hintCapsules.empty()) {
         m_config.actionHintsVisible = !m_config.actionHintsVisible;
@@ -11592,17 +11595,16 @@ std::vector<WiiUMenuApp::ActionHint> WiiUMenuApp::buildActionHints() {
         hints.clear();
     const bool textEntry = m_textEntry && m_textEntry->isActive();
     // Cap screen hints so Info (always last) is not dropped by kHintMaxItems.
-    // Keyboard wraps to two rows in portrait — keep the full shortcut set.
+    // Keyboard keeps the full shortcut set (+ Info) and wraps inside its footer.
     const int screenCap = textEntry ? 10 : (kHintMaxItems - 1);
     if ((int)hints.size() > screenCap)
         hints.resize((size_t)screenCap);
-    // Hero adjust binds R-Stick to zoom; keyboard skips Info so portrait wrap
-    // can show Clear / Style / Size / OK without clipping. Controller Test
-    // skips Info because R3 is under test and cannot hide/show the legend.
+    // Hero adjust binds R-Stick to zoom. Controller Test skips Info because R3
+    // is under test and cannot hide/show the legend. Keyboard keeps Info so
+    // the dense shortcut row can be tucked with R3.
     const bool skipInfo =
         (m_heroCustomize && m_heroCustomize->isActive()
             && m_heroCustomize->isAdjusting())
-        || textEntry
         || controllerTest;
     if (!skipInfo) {
         hints.push_back({buttonGlyph(nxui::Button::RStick),
@@ -11941,8 +11943,8 @@ float WiiUMenuApp::hintCapsuleWidth(const std::string& icon, const std::string& 
 
 void WiiUMenuApp::syncHintCapsules(float dt) {
     std::vector<ActionHint> hints = buildActionHints();
-    // Keyboard may carry ~9 chips across two portrait rows.
-    const int cap = (m_textEntry && m_textEntry->isActive()) ? 10 : kHintMaxItems;
+    // Keyboard may carry ~9 shortcuts + Info across two footer rows.
+    const int cap = (m_textEntry && m_textEntry->isActive()) ? 11 : kHintMaxItems;
     if ((int)hints.size() > cap)
         hints.resize((size_t)cap);
 
@@ -12176,21 +12178,69 @@ void WiiUMenuApp::renderActionHintBar(nxui::Renderer& ren) {
             }
             return;
         }
-        const bool textEntryOwnsLegend = m_textEntry && m_textEntry->isActive();
-        // Tabbed windows: legend in the content-column footer band.
-        if (!textEntryOwnsLegend) {
-            if (const TabbedOverlayScreen* win = activeTabbedWindow()) {
-                const nxui::Rect footer = win->footerRect();
-                const float inset = win->overlayInnerPad();
-                float x = footer.right() - inset - rowW;
-                const float y = footer.y + (footer.height - kHintCapH) * 0.5f;
-                for (size_t i = 0; i < slots.size(); ++i) {
-                    if (!keep[i]) continue;
-                    drawChip(*slots[i].cap, x, y);
-                    x += slots[i].cap->width + kHintCapGap;
+        if (m_textEntry && m_textEntry->isActive()) {
+            // Own the panel footer — never right-align to the full canvas or
+            // chips clip past Compact glass (B Cancel was hard against the edge).
+            const nxui::Rect footer = m_textEntry->legendFooterRect();
+            const float maxRowW = std::max(1.f, footer.width);
+            std::vector<size_t> kept;
+            kept.reserve(slots.size());
+            for (size_t i = 0; i < slots.size(); ++i)
+                if (keep[i]) kept.push_back(i);
+            std::vector<std::vector<size_t>> rows(1);
+            float rowUsed = 0.f;
+            for (size_t idx : kept) {
+                const float w = slots[idx].cap->width;
+                const float need = w + (rowUsed > 0.f ? kHintCapGap : 0.f);
+                if (rowUsed > 0.f && rowUsed + need > maxRowW + 0.5f) {
+                    rows.emplace_back();
+                    rowUsed = 0.f;
                 }
-                return;
+                rows.back().push_back(idx);
+                rowUsed += (rowUsed > 0.f ? kHintCapGap : 0.f) + w;
             }
+            while (rows.size() > 2) {
+                auto& last = rows.back();
+                auto& prev = rows[rows.size() - 2];
+                prev.insert(prev.end(), last.begin(), last.end());
+                rows.pop_back();
+            }
+            auto rowWidth = [&](const std::vector<size_t>& row) {
+                float w = 0.f;
+                for (size_t i = 0; i < row.size(); ++i)
+                    w += slots[row[i]].cap->width + (i > 0 ? kHintCapGap : 0.f);
+                return w;
+            };
+            const float stackH = rows.size() > 1
+                ? (kHintCapH * 2.f + kHintRowGap) : kHintCapH;
+            const float yTop = footer.y + (footer.height - stackH) * 0.5f
+                + (1.f - reveal) * 4.f;
+            auto drawRow = [&](const std::vector<size_t>& row, float y) {
+                const float rw = std::min(rowWidth(row), maxRowW);
+                float x = footer.x + (footer.width - rw) * 0.5f;
+                for (size_t idx : row) {
+                    drawChip(*slots[idx].cap, x, y);
+                    x += slots[idx].cap->width + kHintCapGap;
+                }
+            };
+            if (rows.size() > 1)
+                drawRow(rows[0], yTop);
+            drawRow(rows.back(),
+                    rows.size() > 1 ? yTop + kHintCapH + kHintRowGap : yTop);
+            return;
+        }
+        // Tabbed windows: legend in the content-column footer band.
+        if (const TabbedOverlayScreen* win = activeTabbedWindow()) {
+            const nxui::Rect footer = win->footerRect();
+            const float inset = win->overlayInnerPad();
+            float x = footer.right() - inset - rowW;
+            const float y = footer.y + (footer.height - kHintCapH) * 0.5f;
+            for (size_t i = 0; i < slots.size(); ++i) {
+                if (!keep[i]) continue;
+                drawChip(*slots[i].cap, x, y);
+                x += slots[i].cap->width + kHintCapGap;
+            }
+            return;
         }
         // Dense legends (portrait keyboard, etc.): pack into centered rows when
         // a single row would overrun. Width-greedy so wide chips don't clip.

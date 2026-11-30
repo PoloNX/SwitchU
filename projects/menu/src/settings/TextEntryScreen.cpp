@@ -115,7 +115,8 @@ TextEntryScreen::Metrics TextEntryScreen::metrics() const {
         m.keyRadius = 10.f;
         m.boardPad = 0.f;
         const int rowCount = std::max(1, static_cast<int>(rows().size()));
-        constexpr float kHintH = 32.f;
+        // Match landscape: room for a two-row legend under the board.
+        constexpr float kHintH = 76.f;
         constexpr float kBottomPad = 14.f;
         if (m_fullLayout) {
             constexpr float kEdge = 6.f;
@@ -155,35 +156,45 @@ TextEntryScreen::Metrics TextEntryScreen::metrics() const {
         }
         return m;
     }
+    // Reserve a two-row legend band under the keys so chips stay inside glass.
+    constexpr float kHintBand = 76.f;
+    constexpr float kBottomPad = 10.f;
     if (m_fullLayout) {
         // Large glass sheet — nearly full screen, still a rounded panel so the
         // frosted look matches the original keyboard language.
         m.panelX = 28.f;
-        m.panelY = 18.f;
+        m.panelY = 12.f;
         m.panelW = 1224.f;
-        m.panelH = 684.f;
         m.inset = 24.f;
         m.keyGap = 5.f;
-        m.rowHeight = 86.f;
+        m.rowHeight = 82.f;
         m.fieldTop = 88.f;
         m.fieldHeight = 64.f;
         m.keyboardTop = 168.f;
         m.keyRadius = 12.f;
         m.boardPad = 0.f;
+        const int rowCount = std::max(1, static_cast<int>(rows().size()));
+        const float boardH = static_cast<float>(rowCount) * m.rowHeight
+            + static_cast<float>(std::max(0, rowCount - 1)) * m.keyGap;
+        m.panelH = m.keyboardTop + boardH + kHintBand + kBottomPad;
+        m.panelY = std::max(8.f, (m_canvasH - m.panelH) * 0.5f);
     } else {
         // Compact glass card — denser/taller than the first keyboard, same look.
         m.panelX = 64.f;
-        m.panelY = 70.f;
         m.panelW = 1152.f;
-        m.panelH = 580.f;
         m.inset = 26.f;
         m.keyGap = 6.f;
-        m.rowHeight = 70.f;
+        m.rowHeight = 66.f;
         m.fieldTop = 90.f;
         m.fieldHeight = 58.f;
         m.keyboardTop = 162.f;
         m.keyRadius = 12.f;
         m.boardPad = 0.f;
+        const int rowCount = std::max(1, static_cast<int>(rows().size()));
+        const float boardH = static_cast<float>(rowCount) * m.rowHeight
+            + static_cast<float>(std::max(0, rowCount - 1)) * m.keyGap;
+        m.panelH = m.keyboardTop + boardH + kHintBand + kBottomPad;
+        m.panelY = std::max(12.f, (m_canvasH - m.panelH) * 0.5f);
     }
     return m;
 }
@@ -192,6 +203,17 @@ void TextEntryScreen::applyPanelRect() {
     const Metrics m = metrics();
     setRect({m.panelX, m.panelY, m.panelW, m.panelH});
     setCornerRadius(26.f);
+}
+
+nxui::Rect TextEntryScreen::legendFooterRect() const {
+    const Metrics m = metrics();
+    const nxui::Rect panel = rect();
+    // Two hint rows (30 + gap + 30) + pad so landscape Compact no longer
+    // right-aligns chips past the glass edge.
+    constexpr float kHintBand = 76.f;
+    const float h = std::min(kHintBand, std::max(36.f, panel.height * 0.14f));
+    return {panel.x + m.inset, panel.bottom() - h - 6.f,
+            panel.width - m.inset * 2.f, h};
 }
 
 void TextEntryScreen::setFullLayout(bool full) {
