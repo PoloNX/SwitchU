@@ -285,6 +285,23 @@ target("SwitchU")
         set_values("switch.install_contents", false)
         set_values("switch.assets_dir", "SwitchU")
         set_values("switch.raw_exefs_dir", "switch/SwitchU/bin/menu")
+
+        after_install(function(target)
+            -- Vendored uLaunch uLoader applet ExeFS — ECS takeover for NRO launch.
+            local installdir = target:installdir()
+            local loader_src = path.join(os.projectdir(), "sd_assets/loader")
+            local loader_dst = path.join(installdir, "switch/SwitchU/bin/loader")
+            if os.isfile(path.join(loader_src, "main")) then
+                os.mkdir(loader_dst)
+                os.cp(path.join(loader_src, "main"), path.join(loader_dst, "main"))
+                os.cp(path.join(loader_src, "main.npdm"), path.join(loader_dst, "main.npdm"))
+                if os.isfile(path.join(loader_src, "README.md")) then
+                    os.cp(path.join(loader_src, "README.md"),
+                          path.join(loader_dst, "README.md"))
+                end
+                cprint("${bright green}installed${clear} homebrew loader → %s", loader_dst)
+            end
+        end)
     end
 target_end()
 

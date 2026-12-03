@@ -57,6 +57,10 @@ struct AppConfig {
     bool  giftWrapNewInstalls = true;
     // Alternate to Nintendo auto clock correction: HTTPS Date sync on boot.
     bool  webClockSyncEnabled = false;
+    // Quiet GitHub release check on boot + About → Check for updates.
+    bool  checkForUpdatesEnabled = true;
+    // When set to a release tag, skip nagging until a newer tag appears.
+    std::string dismissedUpdateVersion;
     bool  accessibilityEnabled = true;
     bool  accessibilitySpeakHints = true;
     bool  accessibilitySpeakContextEveryFocus = false;

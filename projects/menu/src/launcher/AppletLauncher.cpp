@@ -111,6 +111,21 @@ void AppletLauncher::launchUserCreator() {
     }
 }
 
+void AppletLauncher::launchHomebrewNro(const char* path) {
+    DebugLog::log("[launcher] requesting homebrew NRO via daemon path=%s",
+                  path ? path : "(null)");
+    Result rc = switchu::menu::smi_cmd::launchHomebrewNro(path);
+    DebugLog::log("[launcher] homebrew NRO rc=0x%X", rc);
+    if (R_SUCCEEDED(rc)) {
+        if (m_cb.playSfxModalHide) m_cb.playSfxModalHide();
+        if (m_cb.requestExit)      m_cb.requestExit();
+    }
+}
+
+void AppletLauncher::launchSwitchUManager() {
+    launchHomebrewNro(switchu::smi::kManagerNroPath);
+}
+
 void AppletLauncher::enterSleep() {
     if (!preparePowerAction()) return;
     DebugLog::log("[launcher] requesting sleep");
@@ -183,6 +198,18 @@ void AppletLauncher::launchControllerRemapping() {}
 void AppletLauncher::launchNetConnect()        {}
 void AppletLauncher::launchUserPage(AccountUid) {}
 void AppletLauncher::launchUserCreator()       {}
+void AppletLauncher::launchHomebrewNro(const char* path) {
+    // Homebrew .nro build: hand off through the loader's next-load slot.
+    if (!path || !path[0])
+        return;
+    DebugLog::log("[launcher] homebrew next-load path=%s", path);
+    envSetNextLoad(path, path);
+    if (m_cb.playSfxModalHide) m_cb.playSfxModalHide();
+    if (m_cb.requestExit)      m_cb.requestExit();
+}
+void AppletLauncher::launchSwitchUManager() {
+    launchHomebrewNro("sdmc:/switch/SwitchU-Manager/SwitchU-Manager.nro");
+}
 void AppletLauncher::enterSleep()              {}
 void AppletLauncher::shutdown()                {}
 void AppletLauncher::reboot()                  {}

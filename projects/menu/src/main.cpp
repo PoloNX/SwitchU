@@ -58,6 +58,7 @@ namespace switchu::menu {
 #ifdef SWITCHU_HOMEBREW
 bool initScreenFitLayer(std::uint64_t) { return false; }
 bool applyScreenUnderscan(int) { return true; }
+bool restoreTvDisplayMagnification() { return true; }
 bool applyHomeOrientation(HomeOrientation) { return true; }
 #else
 namespace {
@@ -82,9 +83,28 @@ u32 nativeTransformFor(HomeOrientation orientation) {
     }
 }
 
+bool readDisplayLogicalResolution(s32& outW, s32& outH) {
+    ViDisplay display{};
+    if (R_FAILED(viOpenDefaultDisplay(&display)))
+        return false;
+    s32 lw = 0, lh = 0;
+    const Result rc = viGetDisplayLogicalResolution(&display, &lw, &lh);
+    viCloseDisplay(&display);
+    if (R_FAILED(rc) || lw <= 0 || lh <= 0)
+        return false;
+    outW = lw;
+    outH = lh;
+    return true;
+}
+
 // Stock "Adjust Screen Size" also updates display magnification so games and
 // other layers shrink/grow — setsys alone is not enough (#214).
+// Only apply when the logical display looks like docked TV output. Forcing the
+// Console underscan path while still on the handheld LCD (1280×720) used to
+// leave a 720p island after docking / disabling SwitchU.
 void applyTvDisplayMagnification(s32 fullW, s32 fullH, s32 w, s32 h) {
+    if (fullW < 1920 || fullH < 1080)
+        return;
     ViDisplay display{};
     if (R_FAILED(viOpenDefaultDisplay(&display)))
         return;
@@ -141,13 +161,16 @@ bool applyScreenUnderscan(int operationMode) {
 
     // Docked: size the managed layer toward 1920x1080 (underscan %). Handheld:
     // always reset to 1280x720 — otherwise a prior dock pass leaves the LCD
-    // stuck on a TV-sized layer (soft/pixelated / wrong crop).
+    // stuck on a TV-sized layer (soft/pixelated / wrong crop). Also clear any
+    // system-wide display magnification so a prior dock/settings pass cannot
+    // stick after undock or after disabling SwitchU.
     if (mode != AppletOperationMode_Console) {
         constexpr s32 kHandW = 1280;
         constexpr s32 kHandH = 720;
         const Result rc = viSetLayerSize(&layer, kHandW, kHandH);
         if (R_SUCCEEDED(rc))
             viSetLayerPosition(&layer, 0.f, 0.f);
+        restoreTvDisplayMagnification();
         DebugLog::log("[menu] display mode=handheld layer %dx%d rc=0x%X",
                       kHandW, kHandH, rc);
         return R_SUCCEEDED(rc);
@@ -156,15 +179,10 @@ bool applyScreenUnderscan(int operationMode) {
     s32 fullW = 1920;
     s32 fullH = 1080;
     {
-        ViDisplay display{};
-        if (R_SUCCEEDED(viOpenDefaultDisplay(&display))) {
-            s32 lw = 0, lh = 0;
-            if (R_SUCCEEDED(viGetDisplayLogicalResolution(&display, &lw, &lh))
-                && lw > 0 && lh > 0) {
-                fullW = lw;
-                fullH = lh;
-            }
-            viCloseDisplay(&display);
+        s32 lw = 0, lh = 0;
+        if (readDisplayLogicalResolution(lw, lh)) {
+            fullW = lw;
+            fullH = lh;
         }
     }
 
@@ -188,6 +206,25 @@ bool applyScreenUnderscan(int operationMode) {
 
     DebugLog::log("[menu] display mode=docked underscan=%u%% logical=%dx%d -> layer %dx%d rc=0x%X",
                   underscan, fullW, fullH, w, h, rc);
+    return R_SUCCEEDED(rc);
+}
+
+bool restoreTvDisplayMagnification() {
+    s32 fullW = 1920;
+    s32 fullH = 1080;
+    s32 lw = 0, lh = 0;
+    if (readDisplayLogicalResolution(lw, lh)) {
+        fullW = lw;
+        fullH = lh;
+    }
+
+    ViDisplay display{};
+    if (R_FAILED(viOpenDefaultDisplay(&display)))
+        return false;
+    const Result rc = viSetDisplayMagnification(&display, 0, 0, fullW, fullH);
+    DebugLog::log("[menu] restore display magnification %dx%d rc=0x%X",
+                  fullW, fullH, rc);
+    viCloseDisplay(&display);
     return R_SUCCEEDED(rc);
 }
 #endif

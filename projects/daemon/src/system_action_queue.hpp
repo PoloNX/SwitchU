@@ -19,6 +19,7 @@ enum class SystemActionType : std::uint32_t {
     OpenUserPage,
     OpenUserCreator,
     ParentalAuthenticate,
+    LaunchHomebrewNro,
 };
 
 struct SystemAction {
@@ -27,6 +28,7 @@ struct SystemAction {
     std::uint64_t titleId = 0;
     AccountUid uid{};
     std::uint8_t parentalAuthMode = 0; // ParentalAuthMode
+    char homebrewPath[0x300]{};
 };
 
 // The menu is an all-foreground applet: accepting multiple navigation actions

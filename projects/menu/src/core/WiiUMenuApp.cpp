@@ -1366,6 +1366,9 @@ void WiiUMenuApp::onDestroy() {
     bluetooth::Finalize();
 
 #ifdef SWITCHU_MENU
+    // Clear system-wide TV magnification before yielding qlaunch so a docked
+    // underscan / mistaken 720p-island pass cannot survive Disable SwitchU.
+    switchu::menu::restoreTvDisplayMagnification();
     switchu::menu::smi_cmd::menuClosing();
 #endif
     if (m_layoutDirty)
@@ -11162,9 +11165,31 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
             }
         }
     }
+    // Quiet SwitchU release check once per boot (About toggle; default on).
+    if (m_config.checkForUpdatesEnabled && !m_updateBootCheckStarted) {
+        if (leaveSplashActive() || m_deferredInitialAssetFrames > 0) {
+            m_updateBootCheckDelayFrames =
+                std::max(m_updateBootCheckDelayFrames, 120);
+        } else if (m_updateBootCheckDelayFrames > 0) {
+            --m_updateBootCheckDelayFrames;
+        } else if (!themeshop::http::isInternetReadyForHttp()) {
+            m_updateBootCheckDelayFrames = 60;
+        } else {
+            m_updateBootCheckStarted = true;
+            createSettings();
+            if (m_settings) {
+                m_settings->setCheckForUpdatesState(
+                    m_config.checkForUpdatesEnabled,
+                    m_config.dismissedUpdateVersion);
+                DebugLog::log("[boot] starting SwitchU update check");
+                m_settings->startUpdateCheck(true);
+            }
+        }
+    }
     if (m_settings) {
         m_settings->pollClockSync();
         m_settings->pollClockVerify();
+        m_settings->pollUpdateCheck();
     }
 
     // Finish music start only after leave-splash + deferred assets. Doing
