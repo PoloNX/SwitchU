@@ -1366,6 +1366,9 @@ void WiiUMenuApp::onDestroy() {
     bluetooth::Finalize();
 
 #ifdef SWITCHU_MENU
+    // Clear system-wide TV magnification before yielding qlaunch so a docked
+    // underscan / mistaken 720p-island pass cannot survive Disable SwitchU.
+    switchu::menu::restoreTvDisplayMagnification();
     switchu::menu::smi_cmd::menuClosing();
 #endif
     if (m_layoutDirty)

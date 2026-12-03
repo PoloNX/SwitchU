@@ -23,6 +23,11 @@ bool initScreenFitLayer(std::uint64_t managedLayerId);
 // cache is often stale).
 bool applyScreenUnderscan(int operationMode = -1);
 
+// Reset display magnification to the full logical resolution. Call on undock
+// and when leaving SwitchU so a docked underscan/720p-island pass cannot stick
+// after disable (vi magnification is system-wide).
+bool restoreTvDisplayMagnification();
+
 // Rotate the default NWindow for Flip-Grip / TATE. UI framebuffer stays
 // 1280×720; pair with Input::setDisplayOrientation so touch/sticks match.
 bool applyHomeOrientation(HomeOrientation orientation);
