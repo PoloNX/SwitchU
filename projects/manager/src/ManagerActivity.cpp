@@ -1,4 +1,5 @@
 #include "ManagerActivity.hpp"
+#include "ManagerNroPromote.hpp"
 
 #include <nxui/Application.hpp>
 #include <nxui/core/Animation.hpp>
@@ -247,6 +248,11 @@ void ManagerActivity::onDestroy() {
 }
 
 void ManagerActivity::refreshState() {
+    // Atmosphere loads exefs.nsp when both override names exist — drop the
+    // unused .disabled twin so toggle/update are not stuck in Conflict.
+    if (m_installation.healConflict(/*preferActive=*/true))
+        switchu::FileLog::log("[state] healed exefs.nsp / .disabled conflict");
+
     m_snapshot = m_installation.inspect();
     // There is no SwitchU runtime service to query from a regular homebrew.
     // At launch, the active override is therefore the best persistent source
@@ -254,9 +260,12 @@ void ManagerActivity::refreshState() {
     // and present the renamed file separately as the next-boot configuration.
     if (!m_restartRequired)
         m_runtimeState = m_snapshot.state;
-    switchu::FileLog::log("[state] override=%u menu_payload=%d",
+    if (consumeManagerRelaunchNotice())
+        m_managerRelaunchNeeded = true;
+    switchu::FileLog::log("[state] override=%u menu_payload=%d relaunch=%d",
                           static_cast<unsigned>(m_snapshot.state),
-                          m_snapshot.menuPayloadPresent ? 1 : 0);
+                          m_snapshot.menuPayloadPresent ? 1 : 0,
+                          m_managerRelaunchNeeded ? 1 : 0);
 }
 
 void ManagerActivity::setButtonVisible(ButtonView& view, bool visible, bool focusable) {
@@ -310,7 +319,7 @@ void ManagerActivity::refreshPresentation() {
     } else if (m_restartRequired) {
         if (m_updateInstalledRestart) {
             m_detailLabel->setText(tr("manager.update_installed_detail",
-                "Update installed. Restart to apply."));
+                "Update installed. Restart to apply SwitchU. Then exit and reopen Manager once so its version matches."));
             m_noticeLabel->setText(tr("manager.restart_required", "Restart required"));
         } else {
             m_detailLabel->setText(configuredEnabled
@@ -318,6 +327,10 @@ void ManagerActivity::refreshPresentation() {
                 : tr("manager.next_boot_disabled", "SwitchU will be disabled after the next restart."));
             m_noticeLabel->setText(tr("manager.restart_required", "Restart required"));
         }
+    } else if (m_managerRelaunchNeeded) {
+        m_detailLabel->setText(tr("manager.relaunch_detail",
+            "Manager was updated on disk. Exit and reopen SwitchU Manager once to finish applying it. The version number will then match."));
+        m_noticeLabel->setText(tr("manager.relaunch_required", "Relaunch Manager required"));
     } else if (m_snapshot.state == InstallationState::Conflict) {
         m_detailLabel->setText(tr("manager.conflict",
             "Both enabled and disabled override files exist. Resolve the installation manually."));
@@ -333,7 +346,7 @@ void ManagerActivity::refreshPresentation() {
         m_noticeLabel->setText("");
     }
 
-    if (!m_restartRequired && !m_loading && !updaterBusy) {
+    if (!m_restartRequired && !m_managerRelaunchNeeded && !m_loading && !updaterBusy) {
         if (m_updateState == UpdateUiState::Available) {
             m_noticeLabel->setText(
                 tr("manager.update_available", "A new SwitchU version is available: ")
@@ -621,6 +634,7 @@ void ManagerActivity::syncUpdater() {
                 m_updateState = UpdateUiState::UpToDate;
                 m_restartRequired = true;
                 m_updateInstalledRestart = true;
+                m_managerRelaunchNeeded = true;
                 m_errorMessage.clear();
                 m_updateError.clear();
                 refreshState();
