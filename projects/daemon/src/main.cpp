@@ -172,8 +172,11 @@ extern "C" void __appInit(void) {
     switchu::FileLog::log("[daemon] __appInit complete (sd mount: 0x%X)", rc);
 
     // Manager cannot overwrite its own running NRO during an in-app update.
-    // Promote the staged binary now that nothing holds the file lock.
+    // Promote the staged binary now that nothing holds the file lock. (When
+    // SwitchU is disabled the Manager NRO itself promotes on next launch.)
     {
+        // Keep promote logic inlined for the daemon binary (manager sources are
+        // not linked here). Mirror projects/manager/src/ManagerNroPromote.cpp.
         namespace fs = std::filesystem;
         const fs::path live =
             "sdmc:/switch/SwitchU-Manager/SwitchU-Manager.nro";
@@ -198,6 +201,17 @@ extern "C" void __appInit(void) {
                     fs::remove(pending, promoteEc);
             } else {
                 fs::remove(backup, promoteEc);
+            }
+            // Ask Manager to tell the user to relaunch once so its version
+            // string matches the promoted binary (running image is still old
+            // until the next hbmenu open).
+            promoteEc.clear();
+            fs::create_directories("sdmc:/config/SwitchU", promoteEc);
+            {
+                std::ofstream flag("sdmc:/config/SwitchU/manager-relaunch-needed",
+                                   std::ios::trunc);
+                if (flag)
+                    flag << "1\n";
             }
             fsdevCommitDevice("sdmc");
             switchu::FileLog::log("[daemon] Manager NRO promote done live=%s",

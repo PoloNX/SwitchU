@@ -106,4 +106,40 @@ ToggleResult SwitchUInstallation::setEnabled(bool enabled) const {
     return {true, ToggleError::None, 0, inspect()};
 }
 
+bool SwitchUInstallation::healConflict(bool preferActive) const {
+    const bool active = regularFileExists(kActiveOverride);
+    const bool disabled = regularFileExists(kDisabledOverride);
+    if (!(active && disabled))
+        return false;
+
+    const char* removePath = preferActive ? kDisabledOverride : kActiveOverride;
+    std::error_code ec;
+    std::filesystem::remove(removePath, ec);
+    if (ec) {
+        switchu::FileLog::log("[install] healConflict remove FAIL path=%s ec=%d",
+                              removePath, ec.value());
+        return false;
+    }
+    fsdevCommitDevice("sdmc");
+    switchu::FileLog::log("[install] healConflict removed %s (preferActive=%d)",
+                          removePath, preferActive ? 1 : 0);
+    return true;
+}
+
+void SwitchUInstallation::clearOppositeOverride(bool keepDisabled) const {
+    const char* removePath = keepDisabled ? kActiveOverride : kDisabledOverride;
+    std::error_code ec;
+    if (!regularFileExists(removePath))
+        return;
+    std::filesystem::remove(removePath, ec);
+    if (ec) {
+        switchu::FileLog::log("[install] clearOpposite FAIL path=%s ec=%d",
+                              removePath, ec.value());
+        return;
+    }
+    fsdevCommitDevice("sdmc");
+    switchu::FileLog::log("[install] cleared opposite override %s (keepDisabled=%d)",
+                          removePath, keepDisabled ? 1 : 0);
+}
+
 } // namespace switchu::manager

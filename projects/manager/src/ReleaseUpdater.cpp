@@ -1,4 +1,6 @@
 #include "ReleaseUpdater.hpp"
+#include "ManagerNroPromote.hpp"
+#include "SwitchUInstallation.hpp"
 
 #include <curl/curl.h>
 #include <minizip/unzip.h>
@@ -692,11 +694,18 @@ UpdateInstallResult ReleaseUpdater::install(const ReleaseInfo& release,
         stage.store(static_cast<int>(UpdateWorkerStage::Installing));
         installFiles(files, preserveDisabledOverride, installProgress,
                      kExtractionShare, 1.f - kExtractionShare);
+        // Manual ZIPs always ship exefs.nsp. Updating while disabled (or a
+        // leftover from a previous disable) must not leave both override names
+        // on disk — that is InstallationState::Conflict.
+        SwitchUInstallation{}.clearOppositeOverride(preserveDisabledOverride);
         std::error_code ec;
         std::filesystem::remove_all(kStagingRoot, ec);
         std::filesystem::remove(kArchivePath, ec);
         fsdevCommitDevice("sdmc");
         result.success = true;
+        // Manager NRO is staged as .nro.new; prompt relaunch after reboot /
+        // next Manager open so the UI version string matches the package.
+        markManagerRelaunchNotice();
         switchu::FileLog::log("[updater] installed version=%s preserveDisabled=%d",
                               release.version.c_str(), preserveDisabledOverride ? 1 : 0);
     } catch (const std::exception& ex) {

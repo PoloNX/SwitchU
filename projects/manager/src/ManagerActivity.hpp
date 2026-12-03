@@ -84,6 +84,7 @@ private:
 
     bool m_restartRequired = false;
     bool m_updateInstalledRestart = false;
+    bool m_managerRelaunchNeeded = false;
     bool m_loading = false;
     bool m_rebooting = false;
     bool m_pendingTargetEnabled = false;
