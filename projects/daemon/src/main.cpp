@@ -2380,6 +2380,20 @@ static void handleMenuCommand() {
                               g_actionQueue.size());
         break;
 
+    case smi::SystemMessage::LaunchHomebrewNro: {
+        auto args = reader.pop<smi::LaunchHomebrewArgs>();
+        daemon::SystemAction action{};
+        action.type = daemon::SystemActionType::LaunchHomebrewNro;
+        action.requestId = requestId;
+        std::snprintf(action.homebrewPath, sizeof(action.homebrewPath), "%s",
+                      args.path);
+        result = g_actionQueue.enqueue(action);
+        recordOperationResult(requestId, msg, result);
+        switchu::FileLog::log("[smi] queued homebrew NRO path=%s (actions=%zu)",
+                              action.homebrewPath, g_actionQueue.size());
+        break;
+    }
+
     case smi::SystemMessage::EnterSleep:
         startPowerSequence("smi-sleep", smi::SystemMessage::EnterSleep);
         break;
@@ -2648,6 +2662,46 @@ static bool handleAction(daemon::SystemAction& action) {
                 }
             }
             daemon::menu_la::launch(smi::MenuStartMode::MainMenu, buildSystemStatus());
+            return true;
+        }
+
+        case daemon::SystemActionType::LaunchHomebrewNro: {
+            const char* nroPath = action.homebrewPath[0]
+                ? action.homebrewPath
+                : smi::kManagerNroPath;
+            switchu::FileLog::log("[action] homebrew NRO path=%s", nroPath);
+
+            // PhotoViewer (100D) is SwitchU menu. Take over DataErase for uLoader.
+            Result rc = daemon::unregisterExternalContent(smi::kHomebrewLoaderProgramId);
+            switchu::FileLog::log("[action] homebrew clear prior ECS rc=0x%X", rc);
+            rc = daemon::registerExternalContent(smi::kHomebrewLoaderProgramId,
+                                                 smi::kHomebrewLoaderExefsPath);
+            if (R_FAILED(rc)) {
+                switchu::FileLog::log("[action] homebrew ECS register FAIL: 0x%X", rc);
+                recordOperationResult(action.requestId,
+                                      smi::SystemMessage::LaunchHomebrewNro, rc);
+                relaunchMenuAfterApplet("Homebrew");
+                return true;
+            }
+
+            smi::HomebrewTargetInput target{};
+            target.magic = smi::HomebrewTargetInput::Magic;
+            target.target_once = 1;
+            std::snprintf(target.nro_path, sizeof(target.nro_path), "%s", nroPath);
+            std::snprintf(target.nro_argv, sizeof(target.nro_argv), "%s", nroPath);
+            std::snprintf(target.menu_caption, sizeof(target.menu_caption), "%s",
+                          "SwitchU");
+
+            rc = launchLibraryApplet(AppletId_LibraryAppletDataErase,
+                                     "HomebrewLoader",
+                                     &target,
+                                     sizeof(target),
+                                     0x1);
+            switchu::FileLog::log("[action] homebrew loader finished rc=0x%X", rc);
+            daemon::unregisterExternalContent(smi::kHomebrewLoaderProgramId);
+            recordOperationResult(action.requestId,
+                                  smi::SystemMessage::LaunchHomebrewNro, rc);
+            relaunchMenuAfterApplet("Homebrew");
             return true;
         }
 

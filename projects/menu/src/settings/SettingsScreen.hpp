@@ -54,6 +54,7 @@ public:
     void onCheckForUpdatesChange(BoolCb cb) { m_checkForUpdatesCb = std::move(cb); }
     using DismissUpdateCb = std::function<void(const std::string& version)>;
     void onDismissUpdateVersion(DismissUpdateCb cb) { m_dismissUpdateCb = std::move(cb); }
+    void onOpenSwitchUManager(VoidCb cb) { m_openManagerCb = std::move(cb); }
     using ExternalToastCb = std::function<void(const std::string& msg, float holdSeconds)>;
     void onExternalToast(ExternalToastCb cb) { m_externalToastCb = std::move(cb); }
     using ClockSyncBootRetryCb = std::function<void(const std::string& error)>;
@@ -212,6 +213,7 @@ private:
     BoolCb m_webClockSyncCb;
     BoolCb m_checkForUpdatesCb;
     DismissUpdateCb m_dismissUpdateCb;
+    VoidCb m_openManagerCb;
     ExternalToastCb m_externalToastCb;
     ClockSyncBootRetryCb m_clockSyncBootRetryCb;
     BoolCb m_accessibilityEnabledCb;

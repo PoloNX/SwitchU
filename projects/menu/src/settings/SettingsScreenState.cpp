@@ -525,9 +525,7 @@ void SettingsScreen::showUpdateAvailableDialog(const std::string& version,
     std::string message = i18n.tr(
         "settings.about.update_available_body",
         "Version {version} is available.\n\n"
-        "Open SwitchU Manager from the homebrew menu to install it "
-        "(sdmc:/switch/SwitchU-Manager/).\n\n"
-        "Tip: hold R and press A on a title to open the homebrew menu.");
+        "Open SwitchU Manager to download and install the update.");
     const std::string token = "{version}";
     if (const auto pos = message.find(token); pos != std::string::npos)
         message.replace(pos, token.size(), version.empty() ? name : version);
@@ -536,6 +534,13 @@ void SettingsScreen::showUpdateAvailableDialog(const std::string& version,
         title,
         message,
         {
+            {
+                i18n.tr("settings.about.update_open_manager", "Open Manager"),
+                [this]() {
+                    if (m_openManagerCb)
+                        m_openManagerCb();
+                },
+            },
             {
                 i18n.tr("settings.about.update_later", "Later"),
                 {},

@@ -1,4 +1,5 @@
 #pragma once
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 
@@ -73,6 +74,9 @@ enum class SystemMessage : uint32_t {
 
     // Menu is a library applet — lbl Apply often no-ops there. Daemon owns lbl.
     SetBrightness         = 43,
+
+    // Launch an NRO via Atmosphere ECS + vendored uLoader (DataErase takeover).
+    LaunchHomebrewNro     = 44,
 };
 
 enum class MenuStartMode : uint32_t {
@@ -102,6 +106,36 @@ struct LaunchAppArgs {
     uint8_t  user_uid[16];
 };
 static_assert(sizeof(LaunchAppArgs) == 24);
+
+// Path to an NRO on the SD card (e.g. SwitchU Manager).
+struct LaunchHomebrewArgs {
+    char path[0x300];
+};
+static_assert(sizeof(LaunchHomebrewArgs) == 0x300);
+
+// Layout must match XorTroll/uLaunch ul::loader::TargetInput (magic "ULDI").
+struct HomebrewTargetInput {
+    static constexpr uint32_t Magic = 0x49444C55; // "ULDI"
+    static constexpr std::size_t PathSize = 512;
+    static constexpr std::size_t ArgvSize = 2048;
+    static constexpr std::size_t CaptionSize = 1024;
+
+    uint32_t magic = Magic;
+    uint8_t  target_once = 1;
+    uint8_t  is_auto_game_recording = 0;
+    uint8_t  unused[2]{};
+    char     nro_path[PathSize]{};
+    char     nro_argv[ArgvSize]{};
+    char     menu_caption[CaptionSize]{};
+};
+static_assert(sizeof(HomebrewTargetInput) == 4 + 4 + 512 + 2048 + 1024);
+
+// PhotoViewer is reserved for SwitchU menu ECS. Homebrew uses DataErase.
+static constexpr uint64_t kHomebrewLoaderProgramId = 0x0100000000001004ULL;
+static constexpr const char* kHomebrewLoaderExefsPath =
+    "/switch/SwitchU/bin/loader";
+static constexpr const char* kManagerNroPath =
+    "sdmc:/switch/SwitchU-Manager/SwitchU-Manager.nro";
 
 struct UserArgs {
     uint8_t user_uid[16];

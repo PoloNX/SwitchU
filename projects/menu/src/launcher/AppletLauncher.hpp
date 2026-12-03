@@ -20,6 +20,8 @@ public:
     void launchNetConnect();
     void launchUserPage(AccountUid uid);
     void launchUserCreator();
+    void launchHomebrewNro(const char* path);
+    void launchSwitchUManager();
     void enterSleep();
     void shutdown();
     void reboot();

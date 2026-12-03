@@ -453,6 +453,11 @@ void WiiUMenuApp::createSettings() {
         m_config.dismissedUpdateVersion = version;
         m_config.save();
     });
+    m_settings->onOpenSwitchUManager([this]() {
+        if (m_settings && m_settings->isActive())
+            m_settings->hide();
+        m_launcher.launchSwitchUManager();
+    });
     m_settings->onExternalToast([this](const std::string& msg, float) {
         if (!m_dialog || msg.empty())
             return;

@@ -4,11 +4,12 @@
 #include <switch.h>
 
 #include <algorithm>
+#include <atomic>
+#include <cstdio>
 #include <cstring>
 #include <fstream>
 #include <string>
 #include <vector>
-#include <atomic>
 
 namespace switchu::menu::smi_cmd {
 
@@ -74,6 +75,21 @@ inline Result launchUserPage(AccountUid uid) {
     hdr->message  = static_cast<uint32_t>(smi::SystemMessage::LaunchUserPage);
     hdr->request_id = nextRequestId();
     std::memcpy(args->user_uid, &uid, sizeof(uid));
+
+    return pushOutStorage(buf, sizeof(buf));
+}
+
+inline Result launchHomebrewNro(const char* path) {
+    if (!path || !path[0])
+        return MAKERESULT(Module_Libnx, LibnxError_BadInput);
+    uint8_t buf[sizeof(smi::CommandHeader) + sizeof(smi::LaunchHomebrewArgs)]{};
+    auto* hdr = reinterpret_cast<smi::CommandHeader*>(buf);
+    auto* args = reinterpret_cast<smi::LaunchHomebrewArgs*>(buf + sizeof(smi::CommandHeader));
+
+    hdr->magic = smi::kCommandMagic;
+    hdr->message = static_cast<uint32_t>(smi::SystemMessage::LaunchHomebrewNro);
+    hdr->request_id = nextRequestId();
+    std::snprintf(args->path, sizeof(args->path), "%s", path);
 
     return pushOutStorage(buf, sizeof(buf));
 }
