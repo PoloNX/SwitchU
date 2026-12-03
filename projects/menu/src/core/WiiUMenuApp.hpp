@@ -1153,6 +1153,8 @@ private:
     bool m_webClockBootSyncStarted = false;
     int  m_webClockBootSyncDelayFrames = 0;
     int  m_webClockBootSyncFailures = 0;
+    bool m_updateBootCheckStarted = false;
+    int  m_updateBootCheckDelayFrames = 0;
     bool m_deferredStaticTextures = false;
     int  m_deferredProfileFrames = 0;
     struct DeferredProfileList {

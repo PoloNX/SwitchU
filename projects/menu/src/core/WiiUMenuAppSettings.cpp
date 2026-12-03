@@ -314,6 +314,8 @@ void WiiUMenuApp::createSettings() {
     m_settings->setUiLanguageOverride(m_config.uiLanguageOverride);
     m_settings->setClockUse12HourState(m_config.clockUse12Hour);
     m_settings->setWebClockSyncState(m_config.webClockSyncEnabled);
+    m_settings->setCheckForUpdatesState(m_config.checkForUpdatesEnabled,
+                                        m_config.dismissedUpdateVersion);
     m_settings->setAccessibilityEnabledState(m_config.accessibilityEnabled);
     m_settings->setAccessibilitySpeechState(m_config.accessibilitySpeakHints,
                                             m_config.accessibilitySpeakContextEveryFocus,
@@ -438,6 +440,18 @@ void WiiUMenuApp::createSettings() {
         if (m_config.webClockSyncEnabled == enabled)
             return;
         m_config.webClockSyncEnabled = enabled;
+    });
+    m_settings->onCheckForUpdatesChange([this](bool enabled) {
+        if (m_config.checkForUpdatesEnabled == enabled)
+            return;
+        m_config.checkForUpdatesEnabled = enabled;
+        m_config.save();
+    });
+    m_settings->onDismissUpdateVersion([this](const std::string& version) {
+        if (m_config.dismissedUpdateVersion == version)
+            return;
+        m_config.dismissedUpdateVersion = version;
+        m_config.save();
     });
     m_settings->onExternalToast([this](const std::string& msg, float) {
         if (!m_dialog || msg.empty())

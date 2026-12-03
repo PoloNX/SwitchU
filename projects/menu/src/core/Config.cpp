@@ -107,6 +107,8 @@ bool AppConfig::load() {
     readJsonOpt(j, "showPageArrows", showPageArrows);
     readJsonOpt(j, "giftWrapNewInstalls", giftWrapNewInstalls);
     readJsonOpt(j, "webClockSyncEnabled", webClockSyncEnabled);
+    readJsonOpt(j, "checkForUpdatesEnabled", checkForUpdatesEnabled);
+    readJsonOpt(j, "dismissedUpdateVersion", dismissedUpdateVersion);
     readJsonOpt(j, "accessibilityEnabled", accessibilityEnabled);
     readJsonOpt(j, "accessibilitySpeakHints", accessibilitySpeakHints);
     readJsonOpt(j, "accessibilitySpeakContextEveryFocus", accessibilitySpeakContextEveryFocus);
@@ -347,6 +349,8 @@ bool AppConfig::save() const {
     j["showPageArrows"] = showPageArrows;
     j["giftWrapNewInstalls"] = giftWrapNewInstalls;
     j["webClockSyncEnabled"] = webClockSyncEnabled;
+    j["checkForUpdatesEnabled"] = checkForUpdatesEnabled;
+    j["dismissedUpdateVersion"] = dismissedUpdateVersion;
     j["accessibilityEnabled"] = accessibilityEnabled;
     j["accessibilitySpeakHints"] = accessibilitySpeakHints;
     j["accessibilitySpeakContextEveryFocus"] = accessibilitySpeakContextEveryFocus;

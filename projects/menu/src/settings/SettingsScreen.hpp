@@ -51,6 +51,9 @@ public:
     void onUiLanguageChange(StringCb cb) { m_uiLanguageCb = std::move(cb); }
     void onClockUse12HourChange(BoolCb cb) { m_clockUse12HourCb = std::move(cb); }
     void onWebClockSyncChange(BoolCb cb) { m_webClockSyncCb = std::move(cb); }
+    void onCheckForUpdatesChange(BoolCb cb) { m_checkForUpdatesCb = std::move(cb); }
+    using DismissUpdateCb = std::function<void(const std::string& version)>;
+    void onDismissUpdateVersion(DismissUpdateCb cb) { m_dismissUpdateCb = std::move(cb); }
     using ExternalToastCb = std::function<void(const std::string& msg, float holdSeconds)>;
     void onExternalToast(ExternalToastCb cb) { m_externalToastCb = std::move(cb); }
     using ClockSyncBootRetryCb = std::function<void(const std::string& error)>;
@@ -61,6 +64,9 @@ public:
     void startWebClockSync(bool toastFailureOnly = false);
     void pollClockSync();
     void pollClockVerify();
+    // quietBoot: failures stay silent; update available still shows a dialog.
+    void startUpdateCheck(bool quietBoot = false);
+    void pollUpdateCheck();
     void openSettingDropdown(int rawIdx) { openDropdown(rawIdx); }
     void onAccessibilityEnabledChange(BoolCb cb) { m_accessibilityEnabledCb = std::move(cb); }
     void onAccessibilitySpeakHintsChange(BoolCb cb) { m_accessibilitySpeakHintsCb = std::move(cb); }
@@ -118,6 +124,11 @@ public:
         m_webClockSyncEnabled = enabled;
     }
     bool webClockSyncEnabled() const { return m_webClockSyncEnabled; }
+    void setCheckForUpdatesState(bool enabled, const std::string& dismissedVersion = {}) {
+        m_checkForUpdatesEnabled = enabled;
+        m_dismissedUpdateVersion = dismissedVersion;
+    }
+    bool checkForUpdatesEnabled() const { return m_checkForUpdatesEnabled; }
     void setAccessibilityEnabledState(bool enabled) {
         m_accessibilityEnabled = enabled;
         setAccessibilityVoiceEnabled(enabled);
@@ -199,6 +210,8 @@ private:
     StringCb m_uiLanguageCb;
     BoolCb m_clockUse12HourCb;
     BoolCb m_webClockSyncCb;
+    BoolCb m_checkForUpdatesCb;
+    DismissUpdateCb m_dismissUpdateCb;
     ExternalToastCb m_externalToastCb;
     ClockSyncBootRetryCb m_clockSyncBootRetryCb;
     BoolCb m_accessibilityEnabledCb;
@@ -237,7 +250,10 @@ private:
     std::string m_uiLanguageOverride = "auto";
     bool m_clockUse12Hour = false;
     bool m_webClockSyncEnabled = false;
+    bool m_checkForUpdatesEnabled = true;
+    std::string m_dismissedUpdateVersion;
     bool m_clockSyncToastFailureOnly = false;
+    bool m_updateCheckQuietBoot = false;
     bool m_accessibilityEnabled = true;
     bool m_accessibilitySpeakHints = true;
     bool m_accessibilitySpeakContextEveryFocus = false;
@@ -281,10 +297,20 @@ private:
     bool m_clockVerifyAnnounced = false;
     float m_brightnessSyncTimer = 0.f;
 
+    struct UpdateCheckFetch {
+        bool ok = false;
+        bool updateAvailable = false;
+        std::string version;
+        std::string name;
+        std::string error;
+    };
+    std::future<UpdateCheckFetch> m_updateCheckFuture;
+
     Tab buildTabNow(int tabIndex);
     Tab makeLoadingTab(int tabIndex) const;
     void startAsyncTabLoad(int tabIndex);
     void pollTabLoaders();
     void prefetchOneTab();
     void emitClockSyncToast(const std::string& msg, float holdSeconds = 2.5f);
+    void showUpdateAvailableDialog(const std::string& version, const std::string& name);
 };

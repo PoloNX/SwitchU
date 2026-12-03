@@ -5,7 +5,7 @@
 #define SWITCHU_VERSION "unknown"
 #endif
 
-SettingsScreen::Tab settings::tabs::AboutTab::build(SettingsScreen& /* screen */) {
+SettingsScreen::Tab settings::tabs::AboutTab::build(SettingsScreen& screen) {
     using Tab = SettingsScreen::Tab;
     using SettingItem = SettingsScreen::SettingItem;
     using ItemType = SettingsScreen::ItemType;
@@ -27,6 +27,37 @@ SettingsScreen::Tab settings::tabs::AboutTab::build(SettingsScreen& /* screen */
         it.label = i18n.tr("settings.about.author", "Author");
         it.type  = ItemType::Info;
         it.infoText = "PoloNX";
+        t.items.push_back(std::move(it));
+    }
+
+    {
+        SettingItem it;
+        it.label = i18n.tr("settings.about.check_updates", "Check for updates automatically");
+        it.description = i18n.tr(
+            "settings.about.check_updates_desc",
+            "On boot, check GitHub for a new SwitchU release when online.");
+        it.type = ItemType::Toggle;
+        it.boolVal = screen.m_checkForUpdatesEnabled;
+        it.anim01 = it.boolVal ? 1.f : 0.f;
+        it.onChange = [&screen](SettingItem& self) {
+            screen.m_checkForUpdatesEnabled = self.boolVal;
+            if (screen.m_checkForUpdatesCb)
+                screen.m_checkForUpdatesCb(self.boolVal);
+        };
+        t.items.push_back(std::move(it));
+    }
+
+    {
+        SettingItem it;
+        it.label = i18n.tr("settings.about.check_now", "Check for updates");
+        it.description = i18n.tr(
+            "settings.about.check_now_desc",
+            "Look up the latest SwitchU release on GitHub now.");
+        it.type = ItemType::Action;
+        it.buttonLabel = i18n.tr("settings.about.check_now_button", "Check now");
+        it.onChange = [&screen](SettingItem&) {
+            screen.startUpdateCheck(false);
+        };
         t.items.push_back(std::move(it));
     }
 
