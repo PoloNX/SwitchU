@@ -306,6 +306,7 @@ void WiiUMenuApp::createSettings() {
     m_settings->setCanvasSize(m_homeLayout.logicalW(), m_homeLayout.logicalH());
     m_settings->setInstantCursorMotion(m_config.cursorMotionMode == 1);
     m_settings->setWireframeState(m_showWireframe);
+    m_settings->setBackgroundShapesState(m_config.backgroundShapesEnabled);
     m_settings->setHomeOrientationState(m_config.homeOrientation,
                                         m_config.homeOrientationButton,
                                         m_config.homeOrientationCycle,
@@ -357,6 +358,17 @@ void WiiUMenuApp::createSettings() {
     m_settings->onWireframeChange([this](bool enabled) {
         m_showWireframe = enabled;
         app().renderer().setBoxWireframeEnabled(enabled);
+    });
+    m_settings->onBackgroundShapesChange([this](bool enabled) {
+        m_config.backgroundShapesEnabled = enabled;
+        m_config.save();
+        if (m_background) {
+            auto backgroundConfig = m_background->config();
+            backgroundConfig.shapesEnabled = enabled;
+            m_background->setConfig(backgroundConfig);
+            if (m_frameTapLightActive)
+                applyFrameTapLiteBackground(true);
+        }
     });
     m_settings->onHomeOrientationChange([this](HomeOrientation orientation) {
         m_config.homeOrientation = orientation;
@@ -4415,6 +4427,7 @@ void WiiUMenuApp::applyThemeResources(const ThemePreset& preset) {
             backgroundConfig.imageFocusY = 0.42f;
         else
             backgroundConfig.imageFocusY = preset.background.imageFocusY;
+        backgroundConfig.shapesEnabled = m_config.backgroundShapesEnabled;
         m_background->setConfig(backgroundConfig);
         m_background->setRect(m_homeLayout.isPortrait()
             ? m_homeLayout.contentCanvas()

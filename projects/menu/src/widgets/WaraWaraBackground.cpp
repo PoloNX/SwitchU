@@ -310,14 +310,14 @@ void WaraWaraBackground::onRender(nxui::Renderer& ren) {
     // A batched gradient is cheaper, deterministic and visually close enough.
     ren.drawGradientRect(m_rect, m_secondary, m_accent);
 
-    if (m_backgroundImage.valid() && m_config.imageOpacity > 0.f) {
+    if (!m_imageSuppressed && m_backgroundImage.valid() && m_config.imageOpacity > 0.f) {
         ren.drawTexture(&m_backgroundImage,
                         backgroundImageRect(),
                         nxui::Color::white().withAlpha(m_config.imageOpacity * m_opacity));
     }
 
     // Lite keeps wallpaper; only the floating/grid glass shapes are skipped.
-    if (!m_liteSuppressed) {
+    if (!m_liteSuppressed && m_config.shapesEnabled) {
         for (const auto& s : m_shapes)
             drawShapeWithSymmetry(ren, s);
     }
@@ -329,12 +329,12 @@ void WaraWaraBackground::renderLetterboxOverlay(nxui::Renderer& ren, float opaci
     const float prev = m_opacity;
     m_opacity = prev * std::clamp(opacityMul, 0.f, 1.f);
     // Skip the opaque gradient so the blurred cover stays visible in the bars.
-    if (m_backgroundImage.valid() && m_config.imageOpacity > 0.f) {
+    if (!m_imageSuppressed && m_backgroundImage.valid() && m_config.imageOpacity > 0.f) {
         ren.drawTexture(&m_backgroundImage,
                         backgroundImageRect(),
                         nxui::Color::white().withAlpha(m_config.imageOpacity * m_opacity * 0.55f));
     }
-    if (!m_liteSuppressed) {
+    if (!m_liteSuppressed && m_config.shapesEnabled) {
         for (const auto& s : m_shapes)
             drawShapeWithSymmetry(ren, s);
     }
@@ -373,12 +373,12 @@ void WaraWaraBackground::renderShifted(nxui::Renderer& ren, float dy, float opac
     ren.drawGradientRect(m_rect,
                          m_secondary.withAlpha(m_secondary.a * m_opacity),
                          m_accent.withAlpha(m_accent.a * m_opacity));
-    if (m_backgroundImage.valid() && m_config.imageOpacity > 0.f) {
+    if (!m_imageSuppressed && m_backgroundImage.valid() && m_config.imageOpacity > 0.f) {
         ren.drawTexture(&m_backgroundImage,
                         backgroundImageRect(),
                         nxui::Color::white().withAlpha(m_config.imageOpacity * m_opacity));
     }
-    if (!m_liteSuppressed) {
+    if (!m_liteSuppressed && m_config.shapesEnabled) {
         for (const auto& sh : m_shapes)
             drawShapeWithSymmetry(ren, sh);
     }

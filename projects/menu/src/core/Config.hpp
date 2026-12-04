@@ -98,6 +98,7 @@ struct AppConfig {
     // Battery Saver = user-forced lite HOME path (same reclaim as Frame Tap
     // coexistence). Quick Settings + Theme Shop → Interface, synced.
     bool batterySaver = false;
+    bool backgroundShapesEnabled = true;
     // Lock view (Theme Shop → Lock Screen). Gates Power→Lock entries too.
     bool lockScreenEnabled = false;
     // Hardware power short-press when Lock Screen is enabled:

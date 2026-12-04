@@ -28,6 +28,8 @@ public:
     void onHomeOrientationChange(std::function<void(HomeOrientation)> cb) {
         m_homeOrientationCb = std::move(cb);
     }
+    void onBackgroundShapesChange(BoolCb cb) { m_backgroundShapesCb = std::move(cb); }
+    void setBackgroundShapesState(bool enabled) { m_backgroundShapesEnabled = enabled; }
     void onHomeOrientationButtonChange(BoolCb cb) {
         m_homeOrientationButtonCb = std::move(cb);
     }
@@ -190,6 +192,7 @@ private:
     friend class settings::tabs::AboutTab;
 
     BoolCb m_wireframeCb;
+    BoolCb m_backgroundShapesCb;
     std::function<void(HomeOrientation)> m_homeOrientationCb;
     BoolCb m_homeOrientationButtonCb;
     std::function<void(std::uint8_t)> m_homeOrientationCycleCb;
@@ -229,6 +232,7 @@ private:
 
     bool m_wireframeEnabled = false;
     HomeOrientation m_homeOrientation = HomeOrientation::Landscape0;
+    bool m_backgroundShapesEnabled = true;
     bool m_homeOrientationButton = false;
     std::uint8_t m_homeOrientationCycle = kHomeOrientationCycleAll;
     bool m_separatePortraitLayout = false;
