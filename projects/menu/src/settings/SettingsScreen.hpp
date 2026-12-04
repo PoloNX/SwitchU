@@ -83,6 +83,9 @@ public:
     void onSteamGridDbHeroQualityChange(IntCb cb) {
         m_steamGridDbHeroQualityCb = std::move(cb);
     }
+    void onSteamGridDbArtResolutionChange(IntCb cb) {
+        m_steamGridDbArtResolutionCb = std::move(cb);
+    }
     void onSteamGridDbHeroBlurChange(IntCb cb) {
         m_steamGridDbHeroBlurCb = std::move(cb);
     }
@@ -143,7 +146,8 @@ public:
                              bool scanHeroes = true,
                              bool scanLogos = true,
                              bool scanPosters = true,
-                             bool scanGridWide = true) {
+                             bool scanGridWide = true,
+                             int artResolution = 2) {
         m_steamGridDbEnabled = enabled;
         m_steamGridDbHasApiKey = hasApiKey;
         m_steamGridDbShowInGrid = showInGrid;
@@ -152,6 +156,7 @@ public:
         m_steamGridDbShowPosterInDynamicLine = showPosterInDynamicLine;
         m_steamGridDbShowLogoInDynamicLine = showLogoInDynamicLine;
         m_steamGridDbHeroQuality = std::clamp(heroQuality, 0, 3);
+        m_steamGridDbArtResolution = std::clamp(artResolution, 0, 2);
         m_steamGridDbHeroBlur = std::clamp(heroBlur, 0, 10);
         m_steamGridDbScanHeroes = scanHeroes;
         m_steamGridDbScanLogos = scanLogos;
@@ -215,6 +220,7 @@ private:
     BoolCb m_steamGridDbPosterInLineCb;
     BoolCb m_steamGridDbLogoInLineCb;
     IntCb m_steamGridDbHeroQualityCb;
+    IntCb m_steamGridDbArtResolutionCb;
     IntCb m_steamGridDbHeroBlurCb;
     VoidCb m_steamGridDbApiKeyCb;
     VoidCb m_steamGridDbScrapeCb;
@@ -254,6 +260,7 @@ private:
     bool m_steamGridDbShowPosterInDynamicLine = true;
     bool m_steamGridDbShowLogoInDynamicLine = true;
     int m_steamGridDbHeroQuality = 2;
+    int m_steamGridDbArtResolution = 2;
     int m_steamGridDbHeroBlur = 0;
     bool m_steamGridDbScanHeroes = true;
     bool m_steamGridDbScanLogos = true;

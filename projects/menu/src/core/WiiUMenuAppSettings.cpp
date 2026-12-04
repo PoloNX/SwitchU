@@ -334,7 +334,8 @@ void WiiUMenuApp::createSettings() {
                                     m_config.steamGridDbScanHeroes,
                                     m_config.steamGridDbScanLogos,
                                     m_config.steamGridDbScanPosters,
-                                    m_config.steamGridDbScanGridWide);
+                                    m_config.steamGridDbScanGridWide,
+                                    m_config.steamGridDbArtResolution);
 
     m_settings->onNavigateSfx([this]() { m_audio.playSfx(Sfx::Navigate); });
     m_settings->onActivateSfx([this]() { m_audio.playSfx(Sfx::Activate); });
@@ -636,6 +637,15 @@ void WiiUMenuApp::createSettings() {
         }
         showFocusedSteamGridDbArtwork(true);
     });
+    m_settings->onSteamGridDbArtResolutionChange([this](int resolution) {
+        m_config.steamGridDbArtResolution = std::clamp(resolution, 0, 2);
+        m_config.save();
+        m_iconStreamer.setArtworkResolution(m_config.steamGridDbArtResolution);
+        if (m_grid) {
+            m_iconStreamer.forceReload(m_grid->currentPage(), m_grid->iconsPerPage(),
+                                       app().gpu(), app().renderer(), m_grid->allIcons());
+        }
+    });
     m_settings->onSteamGridDbHeroBlurChange([this](int amount) {
         m_config.steamGridDbHeroBlur = std::clamp(amount, 0, 10);
         m_config.save();
@@ -819,7 +829,8 @@ void WiiUMenuApp::editSteamGridDbApiKey() {
                                              m_config.steamGridDbScanHeroes,
                                              m_config.steamGridDbScanLogos,
                                              m_config.steamGridDbScanPosters,
-                                             m_config.steamGridDbScanGridWide);
+                                             m_config.steamGridDbScanGridWide,
+                                             m_config.steamGridDbArtResolution);
             m_settings->refreshCurrentTabWidgets();
             m_settings->requestToast(value.empty()
                 ? nxui::I18n::instance().tr("settings.steamgriddb.key_cleared", "API key cleared.")

@@ -1091,6 +1091,7 @@ bool WiiUMenuApp::onCreate() {
         return preferPosterIconData(titleId);
     });
     m_config.load();
+    m_iconStreamer.setArtworkResolution(m_config.steamGridDbArtResolution);
     m_appLayoutMode = m_config.appLayoutMode;
     m_iconStreamer.setCarouselWarmFloor(m_appLayoutMode == AppLayoutMode::DynamicLine);
     loadMenuLayout();

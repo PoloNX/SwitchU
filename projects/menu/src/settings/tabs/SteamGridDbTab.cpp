@@ -163,6 +163,28 @@ SettingsScreen::Tab settings::tabs::SteamGridDbTab::build(SettingsScreen& screen
     };
     tab.items.push_back(std::move(blur));
 
+    SettingItem artResolution;
+    artResolution.type = ItemType::Selector;
+    artResolution.label = i18n.tr("settings.steamgriddb.art_resolution", "Tile artwork resolution");
+    artResolution.description = i18n.tr("settings.steamgriddb.art_resolution_desc",
+        "Lower resolutions use less GPU memory and may improve HOME performance. Downloaded files are unchanged.");
+    artResolution.options = {
+        i18n.tr("settings.steamgriddb.art_resolution_low", "Low (50%)"),
+        i18n.tr("settings.steamgriddb.art_resolution_medium", "Medium (75%)"),
+        i18n.tr("settings.steamgriddb.art_resolution_high", "High (100%)")
+    };
+    artResolution.intVal = std::clamp(screen.m_steamGridDbArtResolution, 0, 2);
+    artResolution.indentLevel = 1;
+    artResolution.enabled = screen.m_steamGridDbEnabled;
+    artResolution.onChange = [&screen](SettingItem& self) {
+        if (!screen.m_steamGridDbEnabled)
+            return;
+        screen.m_steamGridDbArtResolution = std::clamp(self.intVal, 0, 2);
+        if (screen.m_steamGridDbArtResolutionCb)
+            screen.m_steamGridDbArtResolutionCb(screen.m_steamGridDbArtResolution);
+    };
+    tab.items.push_back(std::move(artResolution));
+
     SettingItem apiKey;
     apiKey.type = ItemType::Action;
     apiKey.label = i18n.tr("settings.steamgriddb.api_key", "API key");

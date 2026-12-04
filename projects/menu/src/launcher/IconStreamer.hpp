@@ -28,6 +28,9 @@ public:
 
     // CPU-only helper. Safe on a ThreadPool worker; upload stays on the UI thread.
     static DecodedIcon decodeIconData(const std::vector<uint8_t>& data);
+    static DecodedIcon decodeIconData(const std::vector<uint8_t>& data, int maxWidth, int maxHeight);
+    void setArtworkResolution(int resolution);
+    int artworkResolution() const { return m_artworkResolution; }
 
     // Prepare icon metadata for all apps after the app list has been fetched.
     void init(int appCount);
@@ -209,6 +212,7 @@ private:
     std::vector<int> m_freeSlots;
 
     int m_lastPage = -1;
+    int m_artworkResolution = 2;
     int m_lastIconsPerPage = -1;
     int m_pinnedIndex = -1;
 

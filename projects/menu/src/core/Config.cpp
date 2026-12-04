@@ -119,6 +119,8 @@ bool AppConfig::load() {
     readJsonOpt(j, "steamGridDbShowPosterInDynamicLine", steamGridDbShowPosterInDynamicLine);
     readJsonOpt(j, "steamGridDbShowLogoInDynamicLine", steamGridDbShowLogoInDynamicLine);
     readJsonOpt(j, "steamGridDbHeroQuality", steamGridDbHeroQuality);
+    readJsonOpt(j, "steamGridDbArtResolution", steamGridDbArtResolution);
+    steamGridDbArtResolution = std::clamp(steamGridDbArtResolution, 0, 2);
     {
         int qualityScale = 0;
         readJsonOpt(j, "steamGridDbHeroQualityScale", qualityScale);
@@ -360,6 +362,7 @@ bool AppConfig::save() const {
     j["steamGridDbShowPosterInDynamicLine"] = steamGridDbShowPosterInDynamicLine;
     j["steamGridDbShowLogoInDynamicLine"] = steamGridDbShowLogoInDynamicLine;
     j["steamGridDbHeroQuality"] = std::clamp(steamGridDbHeroQuality, 0, 3);
+    j["steamGridDbArtResolution"] = std::clamp(steamGridDbArtResolution, 0, 2);
     j["steamGridDbHeroQualityScale"] = 4;
     j["steamGridDbHeroBlur"] = std::clamp(steamGridDbHeroBlur, 0, 10);
     j["steamGridDbHeroBlurSteps"] = 10;
