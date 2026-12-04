@@ -117,7 +117,7 @@ void WaraWaraBackground::setLiteSuppressed(bool suppressed) {
     m_liteSuppressed = suppressed;
     if (suppressed) {
         // Always clear — theme setConfig can race and leave shapes briefly.
-        m_shapes.clear();
+        std::vector<Shape>().swap(m_shapes);
     } else if (changed) {
         regenerate(0);
     }
@@ -138,6 +138,10 @@ void WaraWaraBackground::setConfig(const Config& config) {
     m_config.opacity = std::clamp(m_config.opacity, 0.f, 1.f);
     m_config.cornerRoundness = std::clamp(m_config.cornerRoundness, 0.f, 1.f);
     m_config.imageOpacity = std::clamp(m_config.imageOpacity, 0.f, 1.f);
+    if (!m_config.shapesEnabled || m_liteSuppressed) {
+        std::vector<Shape>().swap(m_shapes);
+        return;
+    }
     regenerate(0);
 }
 
@@ -181,8 +185,8 @@ WaraWaraBackground::ShapeType WaraWaraBackground::pickShapeType() const {
 }
 
 void WaraWaraBackground::regenerate(int count) {
-    if (m_liteSuppressed) {
-        m_shapes.clear();
+    if (m_liteSuppressed || !m_config.shapesEnabled) {
+        std::vector<Shape>().swap(m_shapes);
         return;
     }
     float areaX = m_rect.x;
@@ -259,7 +263,7 @@ void WaraWaraBackground::regenerate(int count) {
 }
 
 void WaraWaraBackground::onUpdate(float dt) {
-    if (m_motionPaused || m_liteSuppressed)
+    if (m_motionPaused || m_liteSuppressed || !m_config.shapesEnabled)
         return;
     m_time += dt;
     for (auto& s : m_shapes) {
