@@ -1091,6 +1091,7 @@ bool WiiUMenuApp::onCreate() {
         return preferPosterIconData(titleId);
     });
     m_config.load();
+    m_iconStreamer.setArtworkResolution(m_config.steamGridDbArtResolution);
     m_appLayoutMode = m_config.appLayoutMode;
     m_iconStreamer.setCarouselWarmFloor(m_appLayoutMode == AppLayoutMode::DynamicLine);
     loadMenuLayout();
@@ -9777,8 +9778,10 @@ void WiiUMenuApp::logFrameTapLightSoak(const char* tag) {
 void WiiUMenuApp::applyFrameTapLiteBackground(bool lite) {
     if (!m_background)
         return;
-    // Shapes off; theme wallpaper / gradient stay (wallpaper ≠ WaraWara).
-    m_background->setLiteSuppressed(lite);
+    // Battery Saver keeps the lightweight animated shapes but hides wallpaper
+    // images; Frame Tap's viewer-only lite path suppresses the shapes instead.
+    m_background->setLiteSuppressed(lite && !m_config.batterySaver);
+    m_background->setImageSuppressed(m_config.batterySaver);
 }
 
 void WiiUMenuApp::enterFrameTapLightPath(const char* reason) {
@@ -10175,12 +10178,16 @@ void WiiUMenuApp::applyBatterySaver(bool enabled) {
     if (enabled) {
         if (!m_frameTapLightActive)
             enterFrameTapLightPath("battery-saver");
+        else
+            applyFrameTapLiteBackground(true);
     } else if (m_frameTapLightActive && !m_frameTapStatus.viewerConnected()) {
         leaveFrameTapLightPath("battery-saver-off");
         m_frameTapViewerGoneSec = 0.f;
         m_ftHeadroomHoldActive = false;
         m_ftHeadroomHoldSec = 0.f;
         m_ftRemountBrowseRestored = false;
+    } else if (m_frameTapLightActive) {
+        applyFrameTapLiteBackground(true);
     }
 }
 

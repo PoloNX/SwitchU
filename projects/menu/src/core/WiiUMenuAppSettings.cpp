@@ -306,6 +306,7 @@ void WiiUMenuApp::createSettings() {
     m_settings->setCanvasSize(m_homeLayout.logicalW(), m_homeLayout.logicalH());
     m_settings->setInstantCursorMotion(m_config.cursorMotionMode == 1);
     m_settings->setWireframeState(m_showWireframe);
+    m_settings->setBackgroundShapesState(m_config.backgroundShapesEnabled);
     m_settings->setHomeOrientationState(m_config.homeOrientation,
                                         m_config.homeOrientationButton,
                                         m_config.homeOrientationCycle,
@@ -333,7 +334,8 @@ void WiiUMenuApp::createSettings() {
                                     m_config.steamGridDbScanHeroes,
                                     m_config.steamGridDbScanLogos,
                                     m_config.steamGridDbScanPosters,
-                                    m_config.steamGridDbScanGridWide);
+                                    m_config.steamGridDbScanGridWide,
+                                    m_config.steamGridDbArtResolution);
 
     m_settings->onNavigateSfx([this]() { m_audio.playSfx(Sfx::Navigate); });
     m_settings->onActivateSfx([this]() { m_audio.playSfx(Sfx::Activate); });
@@ -357,6 +359,17 @@ void WiiUMenuApp::createSettings() {
     m_settings->onWireframeChange([this](bool enabled) {
         m_showWireframe = enabled;
         app().renderer().setBoxWireframeEnabled(enabled);
+    });
+    m_settings->onBackgroundShapesChange([this](bool enabled) {
+        m_config.backgroundShapesEnabled = enabled;
+        m_config.save();
+        if (m_background) {
+            auto backgroundConfig = m_background->config();
+            backgroundConfig.shapesEnabled = enabled;
+            m_background->setConfig(backgroundConfig);
+            if (m_frameTapLightActive)
+                applyFrameTapLiteBackground(true);
+        }
     });
     m_settings->onHomeOrientationChange([this](HomeOrientation orientation) {
         m_config.homeOrientation = orientation;
@@ -624,6 +637,15 @@ void WiiUMenuApp::createSettings() {
         }
         showFocusedSteamGridDbArtwork(true);
     });
+    m_settings->onSteamGridDbArtResolutionChange([this](int resolution) {
+        m_config.steamGridDbArtResolution = std::clamp(resolution, 0, 2);
+        m_config.save();
+        m_iconStreamer.setArtworkResolution(m_config.steamGridDbArtResolution);
+        if (m_grid) {
+            m_iconStreamer.forceReload(m_grid->currentPage(), m_grid->iconsPerPage(),
+                                       app().gpu(), app().renderer(), m_grid->allIcons());
+        }
+    });
     m_settings->onSteamGridDbHeroBlurChange([this](int amount) {
         m_config.steamGridDbHeroBlur = std::clamp(amount, 0, 10);
         m_config.save();
@@ -807,7 +829,8 @@ void WiiUMenuApp::editSteamGridDbApiKey() {
                                              m_config.steamGridDbScanHeroes,
                                              m_config.steamGridDbScanLogos,
                                              m_config.steamGridDbScanPosters,
-                                             m_config.steamGridDbScanGridWide);
+                                             m_config.steamGridDbScanGridWide,
+                                             m_config.steamGridDbArtResolution);
             m_settings->refreshCurrentTabWidgets();
             m_settings->requestToast(value.empty()
                 ? nxui::I18n::instance().tr("settings.steamgriddb.key_cleared", "API key cleared.")
@@ -4415,6 +4438,7 @@ void WiiUMenuApp::applyThemeResources(const ThemePreset& preset) {
             backgroundConfig.imageFocusY = 0.42f;
         else
             backgroundConfig.imageFocusY = preset.background.imageFocusY;
+        backgroundConfig.shapesEnabled = m_config.backgroundShapesEnabled;
         m_background->setConfig(backgroundConfig);
         m_background->setRect(m_homeLayout.isPortrait()
             ? m_homeLayout.contentCanvas()

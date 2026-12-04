@@ -77,6 +77,8 @@ struct AppConfig {
     // 0 = Off (no backdrop; skip new hero downloads), 1 = Low 320×180,
     // 2 = Medium 640×360, 3 = High 1280×720. Default Medium.
     int   steamGridDbHeroQuality = 2;
+    // Tile/poster GPU texture resolution: 0 low, 1 medium, 2 high.
+    int   steamGridDbArtResolution = 2;
     // Decode-time blur on the fullscreen hero, 0–10. 0 = off; 10 matches
     // the music-player / leave-splash frost. Default off.
     int   steamGridDbHeroBlur = 0;
@@ -98,6 +100,7 @@ struct AppConfig {
     // Battery Saver = user-forced lite HOME path (same reclaim as Frame Tap
     // coexistence). Quick Settings + Theme Shop → Interface, synced.
     bool batterySaver = false;
+    bool backgroundShapesEnabled = true;
     // Lock view (Theme Shop → Lock Screen). Gates Power→Lock entries too.
     bool lockScreenEnabled = false;
     // Hardware power short-press when Lock Screen is enabled:

@@ -16,12 +16,12 @@ namespace {
 constexpr int kPosterFitMaxW = 320;
 constexpr int kPosterFitMaxH = 480;
 
-IconStreamer::DecodedIcon decodePosterFromCache(std::uint64_t titleId) {
+IconStreamer::DecodedIcon decodePosterFromCache(std::uint64_t titleId, int maxWidth, int maxHeight) {
     IconStreamer::DecodedIcon out{};
     if (titleId == 0 || !SteamGridDbManager::hasPoster(titleId))
         return out;
     auto decoded = steamgriddb::artwork::decodeFit(
-        SteamGridDbManager::posterPath(titleId), kPosterFitMaxW, kPosterFitMaxH);
+        SteamGridDbManager::posterPath(titleId), maxWidth, maxHeight);
     if (decoded.rgba.empty())
         return out;
     out.rgba = std::move(decoded.rgba);
@@ -43,6 +43,14 @@ void IconStreamer::init(int appCount) {
 
 void IconStreamer::setIconDataLoader(IconDataLoader loader) {
     m_iconLoader = std::move(loader);
+}
+
+void IconStreamer::setArtworkResolution(int resolution) {
+    resolution = std::clamp(resolution, 0, 2);
+    if (m_artworkResolution == resolution)
+        return;
+    m_artworkResolution = resolution;
+    softInvalidateArt();
 }
 
 void IconStreamer::softInvalidateArt() {
@@ -284,6 +292,11 @@ bool IconStreamer::needsVisibleLoads(int currentPage, int iconsPerPage) const {
 // Decode a single compressed icon to RGBA, downscaling to kIconSize if needed.
 // ---------------------------------------------------------------------------
 IconStreamer::DecodedIcon IconStreamer::decodeIconData(const std::vector<uint8_t>& data) {
+    return decodeIconData(data, kIconSize * 2, kIconSize * 3);
+}
+
+IconStreamer::DecodedIcon IconStreamer::decodeIconData(const std::vector<uint8_t>& data,
+                                                        int maxWidth, int maxHeight) {
     DecodedIcon out{};
     if (data.empty()) return out;
 
@@ -294,8 +307,8 @@ IconStreamer::DecodedIcon IconStreamer::decodeIconData(const std::vector<uint8_t
     std::unique_ptr<uint8_t, decltype(&stbi_image_free)> full(raw, &stbi_image_free);
 
     // Preserve aspect. Room for ~2× single-row Posters (300×450 focused).
-    constexpr int kMaxW = kIconSize * 2;       // 320
-    constexpr int kMaxH = kIconSize * 3;       // 480
+    const int kMaxW = std::max(1, maxWidth);
+    const int kMaxH = std::max(1, maxHeight);
     if (w > kMaxW || h > kMaxH) {
         const float scale = std::min((float)kMaxW / (float)w, (float)kMaxH / (float)h);
         const int dstW = std::max(1, (int)((float)w * scale + 0.5f));
@@ -698,12 +711,15 @@ void IconStreamer::onPageChanged(int currentPage, int iconsPerPage,
         PreferPosterQuery preferQuery = m_preferPosterQuery;
         const bool preferPoster = m_preferPosterArt
             || (preferQuery && preferQuery(titleId));
-        auto work = [state, titleId, loader, preferPoster,
+        const int scalePercent = m_artworkResolution == 0 ? 50 : m_artworkResolution == 1 ? 75 : 100;
+        const int maxWidth = std::max(1, kPosterFitMaxW * scalePercent / 100);
+        const int maxHeight = std::max(1, kPosterFitMaxH * scalePercent / 100);
+        auto work = [state, titleId, loader, preferPoster, maxWidth, maxHeight,
                      compressed = std::move(compressed)]() mutable {
             if (state->cancelled.load())
                 return;
             if (preferPoster) {
-                state->decoded = decodePosterFromCache(titleId);
+                state->decoded = decodePosterFromCache(titleId, maxWidth, maxHeight);
                 if (!state->decoded.rgba.empty())
                     return;
                 // Wrong-kind square bytes must not win over a missing poster
@@ -718,7 +734,7 @@ void IconStreamer::onPageChanged(int currentPage, int iconsPerPage,
                 state->failed = true;
                 return;
             }
-            state->decoded = IconStreamer::decodeIconData(compressed);
+            state->decoded = IconStreamer::decodeIconData(compressed, maxWidth, maxHeight);
             state->failed = state->decoded.rgba.empty();
         };
 
@@ -810,13 +826,16 @@ void IconStreamer::startShadowPrefetch(bool preferPoster,
         auto state = entry.state;
         const bool titlePreferPoster = preferPoster
             || (preferQuery && preferQuery(titleId));
-        auto work = [state, titleId, loader, titlePreferPoster]() {
+        const int scalePercent = m_artworkResolution == 0 ? 50 : m_artworkResolution == 1 ? 75 : 100;
+        const int maxWidth = std::max(1, kPosterFitMaxW * scalePercent / 100);
+        const int maxHeight = std::max(1, kPosterFitMaxH * scalePercent / 100);
+        auto work = [state, titleId, loader, titlePreferPoster, maxWidth, maxHeight]() {
             const auto started = std::chrono::steady_clock::now();
             if (state->cancelled.load())
                 return;
             const char* source = "jpeg";
             if (titlePreferPoster) {
-                state->decoded = decodePosterFromCache(titleId);
+                state->decoded = decodePosterFromCache(titleId, maxWidth, maxHeight);
                 if (!state->decoded.rgba.empty()) {
                     source = "fit-cache";
                     DebugLog::log("[layout-prefetch] shadow decode title=%016lX "
@@ -839,7 +858,7 @@ void IconStreamer::startShadowPrefetch(bool preferPoster,
                               static_cast<unsigned long>(titleId));
                 return;
             }
-            state->decoded = IconStreamer::decodeIconData(compressed);
+            state->decoded = IconStreamer::decodeIconData(compressed, maxWidth, maxHeight);
             state->failed = state->decoded.rgba.empty();
             DebugLog::log("[layout-prefetch] shadow decode title=%016lX source=%s "
                           "%dx%d failed=%d in %ldms",

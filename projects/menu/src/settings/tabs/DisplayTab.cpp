@@ -14,6 +14,21 @@ SettingsScreen::Tab settings::tabs::DisplayTab::build(SettingsScreen& screen) {
     t.name = i18n.tr("settings.tabs.display", "Display");
 
     {
+        SettingItem it;
+        it.label = i18n.tr("settings.display.background_shapes", "Animated Background Shapes");
+        it.description = i18n.tr("settings.display.background_shapes_desc",
+                                 "Show or hide the moving shapes over your background image.");
+        it.type = ItemType::Toggle;
+        it.boolVal = screen.m_backgroundShapesEnabled;
+        it.anim01 = it.boolVal ? 1.f : 0.f;
+        it.onChange = [&screen](SettingItem& self) {
+            if (screen.m_backgroundShapesCb)
+                screen.m_backgroundShapesCb(self.boolVal);
+        };
+        t.items.push_back(std::move(it));
+    }
+
+    {
         SettingItem it; it.label = i18n.tr("settings.display.brightness", "Brightness"); it.type = ItemType::Slider;
         float val = 0.5f;
         lblLoadCurrentSetting();

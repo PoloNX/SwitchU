@@ -53,6 +53,7 @@ public:
         bool imageCover = true;
         float imageFocusX = 0.5f;
         float imageFocusY = 0.5f;
+        bool shapesEnabled = true;
     };
 
     WaraWaraBackground();
@@ -69,6 +70,7 @@ public:
     // Lite / Frame Tap: drop animated shapes only; theme wallpaper stays.
     void setLiteSuppressed(bool suppressed);
     bool liteSuppressed() const { return m_liteSuppressed; }
+    void setImageSuppressed(bool suppressed) { m_imageSuppressed = suppressed; }
 
     /// Shapes (+ optional theme image) without the opaque gradient fill —
     /// for compositing over blurred letterbox regions.
@@ -114,5 +116,6 @@ private:
     float m_time = 0.f;
     bool m_motionPaused = false;
     bool m_liteSuppressed = false;
+    bool m_imageSuppressed = false;
 };
 
