@@ -22,6 +22,14 @@ bool isRetriableClockSyncError(const std::string& error) {
         || error.find("nifmInitialize") != std::string::npos;
 }
 
+bool isOfflineUpdateCheckError(const std::string& error) {
+    return isRetriableClockSyncError(error)
+        || error.find("Couldn't connect") != std::string::npos
+        || error.find("Could not resolve") != std::string::npos
+        || error.find("Failed to connect") != std::string::npos
+        || error.find("Network is unreachable") != std::string::npos;
+}
+
 } // namespace
 
 void SettingsScreen::buildTabs() {
@@ -570,13 +578,16 @@ void SettingsScreen::pollUpdateCheck() {
     if (!fetched.ok) {
         DebugLog::log("[update-check] failed: %s", fetched.error.c_str());
         if (!quietBoot) {
-            const std::string prefix = i18n.tr(
-                "settings.about.update_failed",
-                "Could not check for updates.");
-            if (fetched.error.empty())
-                requestToast(prefix);
-            else
-                requestToast(prefix + " " + fetched.error);
+            // Keep nifm/curl details in the log only — toast stays short.
+            if (isOfflineUpdateCheckError(fetched.error)) {
+                requestToast(i18n.tr(
+                    "settings.about.update_failed_offline",
+                    "Could not check for updates. No connection."));
+            } else {
+                requestToast(i18n.tr(
+                    "settings.about.update_failed",
+                    "Could not check for updates."));
+            }
         }
         return;
     }
