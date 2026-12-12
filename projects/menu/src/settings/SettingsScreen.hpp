@@ -69,6 +69,10 @@ public:
     void startUpdateCheck(bool quietBoot = false);
     void pollUpdateCheck();
     void openSettingDropdown(int rawIdx) { openDropdown(rawIdx); }
+    // Full-screen Adjust Screen Size template (docked TV only). A saves the
+    // size to the TV, B restores what was there before.
+    void beginScreenSizeAdjust();
+    bool isScreenSizeAdjusting() const { return m_screenSizeAdjust; }
     void onAccessibilityEnabledChange(BoolCb cb) { m_accessibilityEnabledCb = std::move(cb); }
     void onAccessibilitySpeakHintsChange(BoolCb cb) { m_accessibilitySpeakHintsCb = std::move(cb); }
     void onAccessibilitySpeakContextEveryFocusChange(BoolCb cb) { m_accessibilitySpeakContextEveryFocusCb = std::move(cb); }
@@ -188,7 +192,19 @@ protected:
     bool canApplyStashedFocusRestore() const override;
     void syncDisplayBrightnessFromSystem();
 
+    bool modalActive() const override { return m_screenSizeAdjust; }
+    void handleModalButton(nxui::Button button) override;
+    void handleModalDirection(nxui::FocusDirection direction) override;
+    void onRender(nxui::Renderer& ren) override;
+
 private:
+    void endScreenSizeAdjust(bool save);
+    void drawScreenSizeAdjust(nxui::Renderer& ren);
+
+    bool m_screenSizeAdjust = false;
+    std::uint32_t m_screenSizeStartUnderscan = 0; // TV value before the template opened
+    std::uint32_t m_screenSizeUnderscan = 0;      // 0..20 (0 = 100%) being previewed
+
     friend class settings::tabs::SystemTab;
     friend class settings::tabs::AccessibilityTab;
     friend class settings::tabs::AudioTab;

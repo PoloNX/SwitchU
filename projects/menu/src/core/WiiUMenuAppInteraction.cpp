@@ -2464,6 +2464,8 @@ void WiiUMenuApp::tickHomeChordShortcutGuards(float dt) {
             return;
         if (m_controllerTest && m_controllerTest->isActive())
             return;
+        if (m_settings && m_settings->isScreenSizeAdjusting())
+            return;
         if (m_heroCustomize && m_heroCustomize->isActive()
             && m_heroCustomize->isAdjusting())
             return;

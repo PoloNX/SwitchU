@@ -5,6 +5,7 @@
 #include <nxui/Theme.hpp>
 #include <nxui/core/Animation.hpp>
 #include <nxui/widgets/GlassWidget.hpp>
+#include <nxui/widgets/Widget.hpp>
 #include "widgets/SelectionCursor.hpp"
 #include <cstdint>
 #include <string>
@@ -299,6 +300,11 @@ protected:
     virtual bool handleCustomNavDown() { return false; }
     virtual bool handleCustomNavLeft() { return false; }
     virtual bool handleCustomNavRight() { return false; }
+    // Full-screen modal owned by a subclass (Adjust Screen Size). While active,
+    // buttons, directions, and touch go to it instead of the tabs.
+    virtual bool modalActive() const { return false; }
+    virtual void handleModalButton(nxui::Button) {}
+    virtual void handleModalDirection(nxui::FocusDirection) {}
     virtual bool handleCustomTouch(nxui::Input&, const nxui::Rect&, const nxui::Rect&, const nxui::Rect&) { return false; }
     virtual float overlayHeaderHeight() const { return 0.f; }
     virtual float overlayTabWidth() const { return kTabWidth; }

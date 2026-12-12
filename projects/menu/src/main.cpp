@@ -60,6 +60,8 @@ bool initScreenFitLayer(std::uint64_t) { return false; }
 bool applyScreenUnderscan(int) { return true; }
 bool restoreTvDisplayMagnification() { return true; }
 bool reapplyTvOutput() { return true; }
+bool readTvUnderscan(std::uint32_t& outUnderscan) { outUnderscan = 0; return false; }
+bool setTvUnderscanAndApply(std::uint32_t) { return true; }
 bool applyHomeOrientation(HomeOrientation) { return true; }
 bool isConsoleDocked() { return appletGetOperationMode() == AppletOperationMode_Console; }
 #else
@@ -358,6 +360,23 @@ bool reapplyTvOutput() {
     }
     serviceClose(&omm);
     return false;
+}
+
+bool readTvUnderscan(std::uint32_t& outUnderscan) {
+    SetSysTvSettings tv{};
+    if (R_FAILED(setsysGetTvSettings(&tv)))
+        return false;
+    outUnderscan = std::clamp(tv.underscan, 0u, 20u);
+    return true;
+}
+
+bool setTvUnderscanAndApply(std::uint32_t underscan) {
+    SetSysTvSettings tv{};
+    if (R_FAILED(setsysGetTvSettings(&tv)))
+        return false;
+    tv.underscan = std::clamp(underscan, 0u, 20u);
+    setsysSetTvSettings(&tv);
+    return reapplyTvOutput();
 }
 #endif
 

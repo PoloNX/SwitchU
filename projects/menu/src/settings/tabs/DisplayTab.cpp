@@ -88,6 +88,8 @@ SettingsScreen::Tab settings::tabs::DisplayTab::build(SettingsScreen& screen) {
             // appletGetOperationMode() cache cannot no-op the resize (#214).
             switchu::menu::applyScreenUnderscan(
                 static_cast<int>(AppletOperationMode_Console));
+            // Discrete change: re-sync HDMI now (no-op when handheld).
+            switchu::menu::reapplyTvOutput();
         };
         t.items.push_back(std::move(it));
     }
@@ -109,67 +111,33 @@ SettingsScreen::Tab settings::tabs::DisplayTab::build(SettingsScreen& screen) {
                 tv.rgb_range = (s32)self.intVal;
                 setsysSetTvSettings(&tv);
             }
+            switchu::menu::reapplyTvOutput();
         };
         t.items.push_back(std::move(it));
     }
 
     {
-        SettingItem it; it.label = i18n.tr("settings.display.tv_screen_size", "TV Screen Size");
-        it.description = i18n.tr("settings.display.tv_screen_size_desc", "Adjust overscan so the full image is visible.");
+        SettingItem it;
         if (!switchu::menu::isConsoleDocked()) {
+            it.label = i18n.tr("settings.display.tv_screen_size", "TV Screen Size");
+            it.description = i18n.tr("settings.display.tv_screen_size_desc", "Adjust overscan so the full image is visible.");
             it.type = ItemType::Info;
             it.infoText = i18n.tr("settings.display.connect_to_tv", "Connect to a TV");
         } else {
-            it.type = ItemType::Slider;
-            // Horizon stores tv.underscan as 0..20 (0 = 100% full screen,
-            // 20 = 80% screen size). The slider spans 80%..100% in 1% steps.
-            constexpr u32 kMinScreenPct = 80;
-            constexpr u32 kMaxScreenPct = 100;
-            constexpr u32 kRange = kMaxScreenPct - kMinScreenPct;
-            u32 screenPct = kMaxScreenPct;
-            SetSysTvSettings tv{};
-            if (R_SUCCEEDED(setsysGetTvSettings(&tv))) {
-                const u32 underscan = std::clamp(tv.underscan, 0u, kRange);
-                screenPct = kMaxScreenPct - underscan;
-            }
-            it.floatVal = static_cast<float>(screenPct - kMinScreenPct) / static_cast<float>(kRange);
-            it.anim01 = std::clamp(it.floatVal, 0.f, 1.f);
-            it.sliderSteps = static_cast<int>(kRange);
-            it.infoText = std::to_string(screenPct) + "%";
-            it.onChange = [=](SettingItem& self) {
-                const u32 percent = kMinScreenPct
-                    + std::clamp(static_cast<u32>(self.floatVal * static_cast<float>(kRange) + 0.5f),
-                                 0u, kRange);
-                self.infoText = std::to_string(percent) + "%";
-                SetSysTvSettings tv{};
-                if (R_SUCCEEDED(setsysGetTvSettings(&tv))) {
-                    tv.underscan = kMaxScreenPct - percent;
-                    setsysSetTvSettings(&tv);
-                }
-                // Apply SetSysTvSettings live via omm UpdateDefaultDisplayResolution.
-                switchu::menu::applyScreenUnderscan(
-                    static_cast<int>(AppletOperationMode_Console));
-            };
+            // Template, not a slider: shows corner markers on the TV. The TV is
+            // only re-synced once when opening (to 100%) and once when saving.
+            u32 underscan = 0;
+            switchu::menu::readTvUnderscan(underscan);
+            const u32 screenPct = 100u - underscan;
+            it.label = i18n.tr("settings.display.adjust_screen_size", "Adjust Screen Size");
+            it.description = i18n.tr("settings.display.adjust_screen_size_desc",
+                "Current size: ") + std::to_string(screenPct) + "%. "
+                + i18n.tr("settings.display.adjust_screen_size_hint",
+                          "Up/Down to resize, A to save, B to cancel.");
+            it.type = ItemType::Action;
+            it.infoText = i18n.tr("common.open", "Open");
+            it.onChange = [&screen](SettingItem&) { screen.beginScreenSizeAdjust(); };
         }
-        t.items.push_back(std::move(it));
-    }
-
-    if (switchu::menu::isConsoleDocked()) {
-        SettingItem it;
-        it.label = i18n.tr("settings.display.apply_tv", "Apply TV Settings");
-        it.description = i18n.tr("settings.display.apply_tv_desc",
-                                 "Re-sync HDMI output so TV Resolution and TV Screen Size take effect now.");
-        it.type = ItemType::Action;
-        it.infoText = i18n.tr("common.apply", "Apply");
-        it.onChange = [&screen](SettingItem&) {
-            if (switchu::menu::reapplyTvOutput()) {
-                screen.requestToast(nxui::I18n::instance().tr(
-                    "settings.display.apply_tv_done", "TV settings applied."), 2.2f);
-            } else {
-                screen.requestToast(nxui::I18n::instance().tr(
-                    "settings.display.apply_tv_redock", "Redock or restart to apply TV settings."), 2.8f);
-            }
-        };
         t.items.push_back(std::move(it));
     }
 

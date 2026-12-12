@@ -32,6 +32,12 @@ bool restoreTvDisplayMagnification();
 // SetSysTvSettings (resolution, RGB range, underscan) live without undocking.
 bool reapplyTvOutput();
 
+// tv.underscan from setsys: 0 = 100% (full screen) … 20 = 80%. Read returns
+// false when setsys is unavailable.
+bool readTvUnderscan(std::uint32_t& outUnderscan);
+// Store tv.underscan (clamped to 0..20) and re-sync HDMI once via reapplyTvOutput.
+bool setTvUnderscanAndApply(std::uint32_t underscan);
+
 // Rotate the default NWindow for Flip-Grip / TATE. UI framebuffer stays
 // 1280×720; pair with Input::setDisplayOrientation so touch/sticks match.
 bool applyHomeOrientation(HomeOrientation orientation);

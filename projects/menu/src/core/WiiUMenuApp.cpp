@@ -12091,10 +12091,13 @@ std::vector<WiiUMenuApp::ActionHint> WiiUMenuApp::buildActionHints() {
     if (hints.empty())
         return hints;
     const bool controllerTest = m_controllerTest && m_controllerTest->isActive();
+    // Adjust Screen Size: the legend is the only place its controls are shown,
+    // so it is always expanded (like Controller Test) and R3 cannot hide it.
+    const bool screenSizeAdjust = m_settings && m_settings->isScreenSizeAdjusting();
     // Controller Test: always expand Hold close / Touch test. L3/R3 are part of
     // the button grid here, so the Info toggle is unreachable / misleading —
     // a hidden legend soft-locks players who don't know to hold B.
-    if (!m_config.actionHintsVisible && !controllerTest)
+    if (!m_config.actionHintsVisible && !controllerTest && !screenSizeAdjust)
         hints.clear();
     const bool textEntry = m_textEntry && m_textEntry->isActive();
     // Cap screen hints so Info (always last) is not dropped by kHintMaxItems.
@@ -12108,7 +12111,8 @@ std::vector<WiiUMenuApp::ActionHint> WiiUMenuApp::buildActionHints() {
     const bool skipInfo =
         (m_heroCustomize && m_heroCustomize->isActive()
             && m_heroCustomize->isAdjusting())
-        || controllerTest;
+        || controllerTest
+        || screenSizeAdjust;
     if (!skipInfo) {
         hints.push_back({buttonGlyph(nxui::Button::RStick),
                          nxui::I18n::instance().tr("hint.info", "Info")});
@@ -12140,6 +12144,14 @@ std::vector<WiiUMenuApp::ActionHint> WiiUMenuApp::buildScreenActionHints() {
 
     if (m_launchAnim && m_launchAnim->isPlaying())
         return hints;
+
+    // Adjust Screen Size template: the only controls on the TV while adjusting.
+    if (m_settings && m_settings->isScreenSizeAdjusting()) {
+        add(dpadGlyph(), i18n.tr("hint.resize", "Resize"));
+        add(buttonGlyph(nxui::Button::A), i18n.tr("hint.save", "Save"));
+        add(buttonGlyph(nxui::Button::B), i18n.tr("hint.cancel", "Cancel"));
+        return hints;
+    }
 
     if (m_quickSettings && m_quickSettings->isActive()) {
         if (m_quickSettings->isCoverFullscreen()) {

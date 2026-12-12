@@ -229,7 +229,7 @@ void TabbedOverlayScreen::setupActions() {
     addDirectionAction(nxui::FocusDirection::RIGHT, [this]() { onNavRight(); });
     // Settings / Theme Shop / Game / Folder: L/R jump tabs (portrait + landscape).
     addAction(static_cast<uint64_t>(nxui::Button::L), [this]() {
-        if (!shoulderCyclesTopTabs())
+        if (modalActive() || !shoulderCyclesTopTabs())
             return;
         const int focus = topRailFocusIndex();
         if (focus <= 0)
@@ -239,7 +239,7 @@ void TabbedOverlayScreen::setupActions() {
         announceCurrentFocus();
     });
     addAction(static_cast<uint64_t>(nxui::Button::R), [this]() {
-        if (!shoulderCyclesTopTabs())
+        if (modalActive() || !shoulderCyclesTopTabs())
             return;
         const int focus = topRailFocusIndex();
         if (focus + 1 >= topRailSlotCount())
@@ -252,6 +252,7 @@ void TabbedOverlayScreen::setupActions() {
 
 void TabbedOverlayScreen::onPressB() {
     if (!m_active || m_animating) return;
+    if (modalActive()) { handleModalButton(nxui::Button::B); return; }
     if (usesCustomContentLayout() && handleCustomPressB()) {
         announceCurrentFocus();
         return;
@@ -273,6 +274,7 @@ void TabbedOverlayScreen::onPressB() {
 
 void TabbedOverlayScreen::onPressA() {
     if (!m_active || m_animating) return;
+    if (modalActive()) { handleModalButton(nxui::Button::A); return; }
     if (usesCustomContentLayout() && handleCustomPressA()) {
         announceCurrentFocus();
         return;
@@ -353,6 +355,7 @@ void TabbedOverlayScreen::onPressA() {
 void TabbedOverlayScreen::onPressX() {
     if (!m_active || m_animating)
         return;
+    if (modalActive()) return;
     if (usesCustomContentLayout() && handleCustomPressX()) {
         announceCurrentFocus();
         return;
@@ -390,6 +393,7 @@ bool TabbedOverlayScreen::wantsFastNavRepeat() const {
 
 void TabbedOverlayScreen::onNavUp() {
     if (!m_active || m_animating) return;
+    if (modalActive()) { handleModalDirection(nxui::FocusDirection::UP); return; }
     // Always offer custom nav first (Theme Shop Icon Shop sits between Icons and
     // Sounds even when the Sounds page itself is not custom-laid-out).
     if (handleCustomNavUp()) {
@@ -494,6 +498,7 @@ void TabbedOverlayScreen::onNavUp() {
 
 void TabbedOverlayScreen::onNavDown() {
     if (!m_active || m_animating) return;
+    if (modalActive()) { handleModalDirection(nxui::FocusDirection::DOWN); return; }
     if (handleCustomNavDown()) {
         announceCurrentFocus();
         return;
@@ -606,6 +611,7 @@ void TabbedOverlayScreen::onNavDown() {
 
 void TabbedOverlayScreen::onNavLeft() {
     if (!m_active || m_animating) return;
+    if (modalActive()) { handleModalDirection(nxui::FocusDirection::LEFT); return; }
     // Always offer custom first (Theme Shop rail includes inset shops on
     // Sounds/Interface/Lock pages that are not custom-laid-out).
     if (handleCustomNavLeft()) {
@@ -691,6 +697,7 @@ void TabbedOverlayScreen::onNavLeft() {
 
 void TabbedOverlayScreen::onNavRight() {
     if (!m_active || m_animating) return;
+    if (modalActive()) { handleModalDirection(nxui::FocusDirection::RIGHT); return; }
     if (handleCustomNavRight()) {
         announceCurrentFocus();
         return;
@@ -796,6 +803,7 @@ void TabbedOverlayScreen::scrollToFocused() {
 
 void TabbedOverlayScreen::handleTouch(nxui::Input& input) {
     if (!m_active || m_animating) return;
+    if (modalActive()) return;
 
     nxui::Rect panel = panelRect();
     nxui::Rect tr = tabsRect(panel);
