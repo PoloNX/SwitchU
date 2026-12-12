@@ -250,6 +250,27 @@ void TabbedOverlayScreen::setupActions() {
     });
 }
 
+void TabbedOverlayScreen::ensureSelectedTabVisible() {
+    if (m_tabs.empty() || useTopTabRail())
+        return;
+    const nxui::Rect tr = tabsRect();
+    const float totalHeight = tabRailContentHeight();
+    const float maxTabScroll = std::max(0.f, totalHeight - tr.height);
+    float rowTop = 14.f;
+    for (int i = 0; i < m_tabIndex && i < (int)m_tabs.size(); ++i)
+        rowTop += kTabRowHeight + tabBranchExtraHeight(i);
+    float rowBottom = rowTop + (kTabRowHeight - 10.f);
+    if (tabBranchConsumesFocus())
+        rowBottom += tabBranchExtraHeight(m_tabIndex);
+    const float viewTop = m_tabScrollTarget + 10.f;
+    const float viewBottom = m_tabScrollTarget + tr.height - 10.f;
+    if (rowTop < viewTop)
+        m_tabScrollTarget = rowTop - 10.f;
+    else if (rowBottom > viewBottom)
+        m_tabScrollTarget = rowBottom - tr.height + 10.f;
+    m_tabScrollTarget = std::clamp(m_tabScrollTarget, 0.f, maxTabScroll);
+}
+
 void TabbedOverlayScreen::onPressB() {
     if (!m_active || m_animating) return;
     if (modalActive()) { handleModalButton(nxui::Button::B); return; }
@@ -419,6 +440,7 @@ void TabbedOverlayScreen::onNavUp() {
             m_tabAccentW.setImmediate(3.f);
             closeDropdown(false);
             rebuildContentItems();
+            ensureSelectedTabVisible();
             if (m_navSfxCb) m_navSfxCb();
             announceCurrentFocus();
         }
@@ -530,6 +552,7 @@ void TabbedOverlayScreen::onNavDown() {
             m_tabAccentW.setImmediate(3.f);
             closeDropdown(false);
             rebuildContentItems();
+            ensureSelectedTabVisible();
             if (m_navSfxCb) m_navSfxCb();
             announceCurrentFocus();
         }
@@ -1268,6 +1291,7 @@ void TabbedOverlayScreen::handleTouch(nxui::Input& input) {
                             m_contentStaggerT = 0.f;
                             closeDropdown(false);
                             rebuildContentItems();
+                            ensureSelectedTabVisible();
                         }
                         if (onTabRailBranchActivated(m_touchHitIndex)) {
                             if (m_activateSfxCb) m_activateSfxCb();
@@ -1296,6 +1320,7 @@ void TabbedOverlayScreen::handleTouch(nxui::Input& input) {
                             m_contentStaggerT = 0.f;
                             closeDropdown(false);
                             rebuildContentItems();
+                            ensureSelectedTabVisible();
                         }
                         onTabRailParentActivated(m_touchHitIndex);
                         if (m_navSfxCb) m_navSfxCb();
@@ -1427,18 +1452,8 @@ void TabbedOverlayScreen::onContentUpdate(float dt) {
         const nxui::Rect tr = tabsRect();
         const float totalHeight = tabRailContentHeight();
         const float maxTabScroll = std::max(0.f, totalHeight - tr.height);
-        float rowTop = 14.f;
-        for (int i = 0; i < m_tabIndex && i < (int)m_tabs.size(); ++i)
-            rowTop += kTabRowHeight + tabBranchExtraHeight(i);
-        float rowBottom = rowTop + (kTabRowHeight - 10.f);
-        if (tabBranchConsumesFocus())
-            rowBottom += tabBranchExtraHeight(m_tabIndex);
-        const float viewTop = m_tabScrollTarget + 10.f;
-        const float viewBottom = m_tabScrollTarget + tr.height - 10.f;
-        if (rowTop < viewTop)
-            m_tabScrollTarget = rowTop - 10.f;
-        else if (rowBottom > viewBottom)
-            m_tabScrollTarget = rowBottom - tr.height + 10.f;
+        // Clamp only — do not re-center on the selected tab every frame.
+        // That locked scroll when About was selected (could not swipe back up).
         m_tabScrollTarget = std::clamp(m_tabScrollTarget, 0.f, maxTabScroll);
         m_tabScrollY += (m_tabScrollTarget - m_tabScrollY) * std::min(1.f, dt * 16.f);
     } else {

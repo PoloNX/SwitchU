@@ -11963,40 +11963,38 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
         m_dialog->handleTouch(app().input());
 
     const bool lockAuthActive = m_lockAuthOverlay && m_lockAuthOverlay->isActive();
+    // Dialog is modal for touch: do not also feed Settings / Theme Shop / etc.
+    // or button taps pass through to whatever is behind the popup.
+    const bool overlayTouchOk = !debugTouchBlocked && !textEntryActive
+        && !lockAuthActive && !dialogActiveNow;
 
-    if (!debugTouchBlocked && !textEntryActive && !lockAuthActive &&
-        m_themeShop && m_themeShop->isActive())
+    if (overlayTouchOk && m_themeShop && m_themeShop->isActive())
         m_themeShop->handleTouch(app().input());
 
-    if (!debugTouchBlocked && !textEntryActive && !lockAuthActive && m_settings && m_settings->isActive()
+    if (overlayTouchOk && m_settings && m_settings->isActive()
         && !(m_controllerTest && m_controllerTest->isActive())) {
         m_settings->handleTouch(app().input());
     }
 
-    if (!debugTouchBlocked && !textEntryActive && m_gameOptions && m_gameOptions->isActive()
+    if (overlayTouchOk && m_gameOptions && m_gameOptions->isActive()
         && !(m_steamGridDbPicker && m_steamGridDbPicker->isActive())
         && !(m_heroCustomize && m_heroCustomize->isActive()))
         m_gameOptions->handleTouch(app().input());
 
-    if (!debugTouchBlocked && !textEntryActive &&
-        m_heroCustomize && m_heroCustomize->isActive())
+    if (overlayTouchOk && m_heroCustomize && m_heroCustomize->isActive())
         m_heroCustomize->handleFrame(app().input());
 
-    if (!debugTouchBlocked && !textEntryActive &&
-        m_steamGridDbPicker && m_steamGridDbPicker->isActive())
+    if (overlayTouchOk && m_steamGridDbPicker && m_steamGridDbPicker->isActive())
         m_steamGridDbPicker->handleTouch(app().input());
 
-    if (!debugTouchBlocked && !textEntryActive &&
-        m_folderOptions && m_folderOptions->isActive()
+    if (overlayTouchOk && m_folderOptions && m_folderOptions->isActive()
         && !(m_steamGridDbPicker && m_steamGridDbPicker->isActive()))
         m_folderOptions->handleTouch(app().input());
 
-    if (!debugTouchBlocked && !textEntryActive &&
-        m_controllerTest && m_controllerTest->isActive())
+    if (overlayTouchOk && m_controllerTest && m_controllerTest->isActive())
         m_controllerTest->handleTouch(app().input());
 
-    if (!debugTouchBlocked && !textEntryActive &&
-        m_profileCarousel && m_profileCarousel->isActive())
+    if (overlayTouchOk && m_profileCarousel && m_profileCarousel->isActive())
         m_profileCarousel->handleTouch(app().input());
 
     if (!debugTouchBlocked && m_textEntry && m_textEntry->isActive())

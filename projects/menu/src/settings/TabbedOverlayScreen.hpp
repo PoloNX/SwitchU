@@ -367,6 +367,9 @@ protected:
     void onNavLeft();
     void onNavRight();
     void scrollToFocused();
+    // Bring the selected side-rail tab into view after a tab change (D-pad /
+    // tap). Not called every frame — that fought touch-drag scrolling.
+    void ensureSelectedTabVisible();
     void announceCurrentFocus();
     void announceCurrentValue();
     virtual void currentAccessibilityParts(std::string& context,

@@ -1091,6 +1091,7 @@ void TabbedOverlayScreen::activateTopRailSlot(int slot) {
         m_contentStaggerT = 0.f;
         closeDropdown(false);
         rebuildContentItems();
+        ensureSelectedTabVisible();
     }
     onTabRailParentActivated(slot);
 }
