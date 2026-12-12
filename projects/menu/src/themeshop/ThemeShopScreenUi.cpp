@@ -1614,14 +1614,19 @@ void ThemeShopScreen::updateCustomContent(float dt) {
 
     if (!m_showing) {
         closeDetail();
-        // Soft-trim-only left ~10 MB Applet free — Frame Tap needs ~30 MB to
-        // remount while SwitchU stays up. Hard-drop preview GPU once on hide;
-        // catalog + SD disk cache stay warm for the next open.
+        // Pause workers once, then drip-retire preview textures over frames.
+        // Hard-dropping the whole cache here serializes Texture waitIdle on the
+        // UI thread and makes HOME feel stuck right after Theme Shop closes.
+        // Catalog + SD disk cache stay warm for the next open.
         if (!m_previewPausedWhileHidden) {
             pausePreviewWorkForSleep();
-            releasePreviewCachesOnHide();
             m_previewPausedWhileHidden = true;
+            DebugLog::log(
+                "[themeshop] hide: drip-releasing preview caches community=%zu installed=%zu",
+                m_communityPreviewCache.size(), m_installedPreviewCache.size());
         }
+        if (!m_communityPreviewCache.empty() || !m_installedPreviewCache.empty())
+            dripReleasePreviewCachesOnHide(2);
         return;
     }
     m_previewPausedWhileHidden = false;

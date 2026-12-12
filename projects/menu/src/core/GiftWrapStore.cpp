@@ -204,6 +204,18 @@ bool GiftWrapStore::unwrapAll() {
     return true;
 }
 
+bool GiftWrapStore::wrap(std::uint64_t titleId) {
+    if (titleId == 0)
+        return false;
+    m_seen.insert(titleId);
+    const bool inserted = m_gifted.insert(titleId).second;
+    if (inserted) {
+        save();
+        DebugLog::log("[gifts] wrap %016lX", static_cast<unsigned long>(titleId));
+    }
+    return inserted;
+}
+
 bool GiftWrapStore::clearGifts() {
     if (m_gifted.empty())
         return false;

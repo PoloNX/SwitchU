@@ -8,6 +8,7 @@
 ProfileLockButton::ProfileLockButton() {
     setTag("profileLock");
     setFocusable(true);
+    setActivateOnFirstTouch(true);
     setCornerRadius(26.f);
     setPadding(6.f);
     setLiquidGlassEnabled(true);

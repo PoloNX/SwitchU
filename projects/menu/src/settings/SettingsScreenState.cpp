@@ -1,6 +1,7 @@
 #include "SettingsScreen.hpp"
 #include "tabs/TabBuilders.hpp"
 #include "core/DebugLog.hpp"
+#include "core/UpdateCheck.hpp"
 #include "bluetooth/BluetoothManager.hpp"
 #include "smi_commands.hpp"
 #include "services/ClockService.hpp"
@@ -19,6 +20,14 @@ bool isRetriableClockSyncError(const std::string& error) {
     return error.find("nifmGetInternetConnectionStatus") != std::string::npos
         || error.find("Internet connection is not ready") != std::string::npos
         || error.find("nifmInitialize") != std::string::npos;
+}
+
+bool isOfflineUpdateCheckError(const std::string& error) {
+    return isRetriableClockSyncError(error)
+        || error.find("Couldn't connect") != std::string::npos
+        || error.find("Could not resolve") != std::string::npos
+        || error.find("Failed to connect") != std::string::npos
+        || error.find("Network is unreachable") != std::string::npos;
 }
 
 } // namespace
@@ -252,6 +261,7 @@ void SettingsScreen::syncDisplayBrightnessFromSystem() {
 }
 
 void SettingsScreen::onContentUpdate(float dt) {
+    pollUpdateCheck();
     pollTabLoaders();
     pollClockSync();
     pollClockVerify();
@@ -267,6 +277,7 @@ void SettingsScreen::onContentUpdate(float dt) {
     pollTabLoaders();
     pollClockSync();
     pollClockVerify();
+    pollUpdateCheck();
 }
 
 void SettingsScreen::emitClockSyncToast(const std::string& msg, float holdSeconds) {
@@ -472,4 +483,135 @@ void SettingsScreen::pollClockVerify() {
             "settings.system.web_time_waiting",
             "Waiting for time services to free, then applying."));
     }
+}
+
+void SettingsScreen::startUpdateCheck(bool quietBoot) {
+    auto& i18n = nxui::I18n::instance();
+    if (m_updateCheckFuture.valid()) {
+        if (!quietBoot) {
+            requestToast(i18n.tr(
+                "settings.about.update_busy",
+                "Update check is already running."));
+        }
+        return;
+    }
+
+    m_updateCheckQuietBoot = quietBoot;
+    if (!quietBoot) {
+        requestToast(i18n.tr(
+            "settings.about.update_checking",
+            "Checking for SwitchU updates..."), 1.8f);
+    }
+
+    m_updateCheckFuture = std::async(std::launch::async, []() -> UpdateCheckFetch {
+        UpdateCheckFetch out;
+        try {
+            const auto release = switchu::menu::checkLatestSwitchURelease();
+            out.ok = true;
+            out.updateAvailable = release.updateAvailable;
+            out.version = release.version;
+            out.name = release.name;
+        } catch (const std::exception& ex) {
+            out.ok = false;
+            out.error = ex.what();
+        } catch (...) {
+            out.ok = false;
+            out.error = "Unknown update check error";
+        }
+        // Release nifm/sockets so other sysmodules are not starved.
+        themeshop::http::shutdown();
+        return out;
+    });
+}
+
+void SettingsScreen::showUpdateAvailableDialog(const std::string& version,
+                                               const std::string& name) {
+    auto& i18n = nxui::I18n::instance();
+    const std::string title = i18n.tr(
+        "settings.about.update_available_title",
+        "SwitchU update available");
+    std::string message = i18n.tr(
+        "settings.about.update_available_body",
+        "Version {version} is available.\n\n"
+        "Open SwitchU Manager to download and install the update.");
+    const std::string token = "{version}";
+    if (const auto pos = message.find(token); pos != std::string::npos)
+        message.replace(pos, token.size(), version.empty() ? name : version);
+
+    requestDialog(
+        title,
+        message,
+        {
+            {
+                i18n.tr("settings.about.update_open_manager", "Open Manager"),
+                [this]() {
+                    if (m_openManagerCb)
+                        m_openManagerCb();
+                },
+            },
+            {
+                i18n.tr("settings.about.update_later", "Later"),
+                {},
+            },
+            {
+                i18n.tr("settings.about.update_dismiss", "Don't remind for this version"),
+                [this, version]() {
+                    m_dismissedUpdateVersion = version;
+                    if (m_dismissUpdateCb)
+                        m_dismissUpdateCb(version);
+                },
+            },
+        });
+}
+
+void SettingsScreen::pollUpdateCheck() {
+    if (!m_updateCheckFuture.valid())
+        return;
+    if (m_updateCheckFuture.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+        return;
+
+    const UpdateCheckFetch fetched = m_updateCheckFuture.get();
+    const bool quietBoot = m_updateCheckQuietBoot;
+    m_updateCheckQuietBoot = false;
+    auto& i18n = nxui::I18n::instance();
+
+    if (!fetched.ok) {
+        DebugLog::log("[update-check] failed: %s", fetched.error.c_str());
+        if (!quietBoot) {
+            // Keep nifm/curl details in the log only — toast stays short.
+            if (isOfflineUpdateCheckError(fetched.error)) {
+                requestToast(i18n.tr(
+                    "settings.about.update_failed_offline",
+                    "Could not check for updates. No connection."));
+            } else {
+                requestToast(i18n.tr(
+                    "settings.about.update_failed",
+                    "Could not check for updates."));
+            }
+        }
+        return;
+    }
+
+    if (!fetched.updateAvailable) {
+        if (!quietBoot) {
+            requestToast(i18n.tr(
+                "settings.about.update_up_to_date",
+                "SwitchU is up to date."));
+        }
+        return;
+    }
+
+    if (!fetched.version.empty()
+        && fetched.version == m_dismissedUpdateVersion) {
+        DebugLog::log("[update-check] suppressed dismissed version=%s",
+                      fetched.version.c_str());
+        if (!quietBoot) {
+            requestToast(i18n.tr(
+                "settings.about.update_dismissed_toast",
+                "An update is available (reminder dismissed)."));
+        }
+        return;
+    }
+
+    showUpdateAvailableDialog(fetched.version, fetched.name);
 }

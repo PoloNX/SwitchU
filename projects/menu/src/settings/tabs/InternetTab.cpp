@@ -20,6 +20,74 @@ static std::string settings_macToString(const u8* mac) {
     return buf;
 }
 
+namespace {
+
+class InternetNifmSystemSession {
+public:
+    ~InternetNifmSystemSession() {
+        serviceClose(&m_general);
+        serviceClose(&m_static);
+    }
+
+    Result open() {
+        Result rc = smGetService(&m_static, "nifm:s");
+        if (R_SUCCEEDED(rc))
+            rc = serviceConvertToDomain(&m_static);
+        if (R_SUCCEEDED(rc)) {
+            const u64 reserved = 0;
+            serviceAssumeDomain(&m_static);
+            rc = serviceDispatchIn(&m_static, 5, reserved,
+                .in_send_pid = true,
+                .out_num_objects = 1,
+                .out_objects = &m_general,
+            );
+        }
+        return rc;
+    }
+
+    Result getWirelessEnabled(bool* out) {
+        u8 val = 0;
+        serviceAssumeDomain(&m_general);
+        Result rc = serviceDispatchOut(&m_general, 17, val);
+        if (R_SUCCEEDED(rc) && out)
+            *out = (val & 1) != 0;
+        return rc;
+    }
+
+    Result setWirelessEnabled(bool enabled) {
+        const u8 val = enabled ? 1 : 0;
+        serviceAssumeDomain(&m_general);
+        return serviceDispatchIn(&m_general, 16, val);
+    }
+
+private:
+    Service m_static{};
+    Service m_general{};
+};
+
+bool queryLiveWifiEnabled() {
+    InternetNifmSystemSession session;
+    bool val = true;
+    if (R_SUCCEEDED(session.open()) && R_SUCCEEDED(session.getWirelessEnabled(&val)))
+        return val;
+    setsysGetWirelessLanEnableFlag(&val);
+    return val;
+}
+
+void setLiveWifiEnabled(bool enabled) {
+    InternetNifmSystemSession session;
+    Result nifmRc = session.open();
+    if (R_SUCCEEDED(nifmRc))
+        nifmRc = session.setWirelessEnabled(enabled);
+    const Result sysRc = setsysSetWirelessLanEnableFlag(enabled);
+    if (R_FAILED(nifmRc) || R_FAILED(sysRc)) {
+        DebugLog::log("[internet] setLiveWifiEnabled(%d) nifmRc=0x%08X sysRc=0x%08X",
+                      enabled ? 1 : 0, nifmRc, sysRc);
+    }
+}
+
+} // namespace
+
 SettingsScreen::Tab settings::tabs::InternetTab::build(SettingsScreen& screen) {
     using Tab = SettingsScreen::Tab;
     using SettingItem = SettingsScreen::SettingItem;
@@ -58,12 +126,11 @@ SettingsScreen::Tab settings::tabs::InternetTab::build(SettingsScreen& screen) {
     {
         SettingItem it; it.label = i18n.tr("settings.internet.wifi", "WiFi"); it.type = ItemType::Toggle;
         it.description = i18n.tr("settings.internet.wifi_desc", "Enable or disable the wireless LAN radio.");
-        bool val = true;
-        setsysGetWirelessLanEnableFlag(&val);
+        const bool val = queryLiveWifiEnabled();
         it.boolVal = val;
         it.anim01 = val ? 1.f : 0.f;
         it.onChange = [](SettingItem& self) {
-            setsysSetWirelessLanEnableFlag(self.boolVal);
+            setLiveWifiEnabled(self.boolVal);
         };
         t.items.push_back(std::move(it));
     }

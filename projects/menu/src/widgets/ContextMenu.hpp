@@ -63,6 +63,9 @@ private:
     bool m_active = false;
     int m_touchItem = -1;
     bool m_touchWasSelected = false;
+    // Ignore the contact that was already down when show() ran (e.g. tile hold)
+    // so lifting outside the panel does not immediately cancel.
+    bool m_suppressOpenTouch = false;
     VoidCallback m_onCancel;
     VoidCallback m_onNavigate;
     VoidCallback m_onActivate;
@@ -73,7 +76,7 @@ private:
 
     static constexpr float kPanelWidth = 312.f;
     static constexpr float kPanelPadding = 14.f;
-    static constexpr float kTitleHeight = 34.f;
+    static constexpr float kTitleHeight = 40.f;
     static constexpr float kItemHeight = 48.f;
     static constexpr float kItemGap = 6.f;
     static constexpr int kMaximumVisibleItems = 7;

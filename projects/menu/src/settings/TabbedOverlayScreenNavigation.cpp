@@ -20,6 +20,7 @@ std::string itemTypeName(TabbedOverlayScreen::ItemType type) {
         case TabbedOverlayScreen::ItemType::Toggle: return i18n.tr("accessibility.roles.toggle", "toggle");
         case TabbedOverlayScreen::ItemType::Slider: return i18n.tr("accessibility.roles.slider", "slider");
         case TabbedOverlayScreen::ItemType::Selector: return i18n.tr("accessibility.roles.selector", "selector");
+        case TabbedOverlayScreen::ItemType::Choice: return i18n.tr("accessibility.roles.choice", "option");
         case TabbedOverlayScreen::ItemType::Action: return i18n.tr("accessibility.roles.button", "button");
         case TabbedOverlayScreen::ItemType::Progress: return i18n.tr("accessibility.roles.progress", "progress");
         case TabbedOverlayScreen::ItemType::Info:
@@ -38,6 +39,10 @@ std::string itemValueText(const TabbedOverlayScreen::SettingItem& item) {
             return item.boolVal
                 ? i18n.tr("common.active", "Active")
                 : i18n.tr("common.disabled", "Disabled");
+        case TabbedOverlayScreen::ItemType::Choice:
+            return item.boolVal
+                ? i18n.tr("common.selected", "Selected")
+                : i18n.tr("common.not_selected", "Not selected");
         case TabbedOverlayScreen::ItemType::Slider: {
             if (!item.infoText.empty())
                 return item.infoText;
@@ -70,6 +75,8 @@ std::string itemActionText(const TabbedOverlayScreen::SettingItem& item) {
     switch (item.type) {
         case TabbedOverlayScreen::ItemType::Toggle:
             return i18n.tr("accessibility.settings.toggle_actions", "A to change. Left to return to tabs.");
+        case TabbedOverlayScreen::ItemType::Choice:
+            return i18n.tr("accessibility.settings.choice_actions", "A to select. Left to return to tabs.");
         case TabbedOverlayScreen::ItemType::Slider:
             return i18n.tr("accessibility.settings.slider_actions", "Left or right to adjust. B to return to tabs.");
         case TabbedOverlayScreen::ItemType::Selector:
@@ -222,7 +229,7 @@ void TabbedOverlayScreen::setupActions() {
     addDirectionAction(nxui::FocusDirection::RIGHT, [this]() { onNavRight(); });
     // Settings / Theme Shop / Game / Folder: L/R jump tabs (portrait + landscape).
     addAction(static_cast<uint64_t>(nxui::Button::L), [this]() {
-        if (!shoulderCyclesTopTabs())
+        if (modalActive() || !shoulderCyclesTopTabs())
             return;
         const int focus = topRailFocusIndex();
         if (focus <= 0)
@@ -232,7 +239,7 @@ void TabbedOverlayScreen::setupActions() {
         announceCurrentFocus();
     });
     addAction(static_cast<uint64_t>(nxui::Button::R), [this]() {
-        if (!shoulderCyclesTopTabs())
+        if (modalActive() || !shoulderCyclesTopTabs())
             return;
         const int focus = topRailFocusIndex();
         if (focus + 1 >= topRailSlotCount())
@@ -243,8 +250,30 @@ void TabbedOverlayScreen::setupActions() {
     });
 }
 
+void TabbedOverlayScreen::ensureSelectedTabVisible() {
+    if (m_tabs.empty() || useTopTabRail())
+        return;
+    const nxui::Rect tr = tabsRect();
+    const float totalHeight = tabRailContentHeight();
+    const float maxTabScroll = std::max(0.f, totalHeight - tr.height);
+    float rowTop = 14.f;
+    for (int i = 0; i < m_tabIndex && i < (int)m_tabs.size(); ++i)
+        rowTop += kTabRowHeight + tabBranchExtraHeight(i);
+    float rowBottom = rowTop + (kTabRowHeight - 10.f);
+    if (tabBranchConsumesFocus())
+        rowBottom += tabBranchExtraHeight(m_tabIndex);
+    const float viewTop = m_tabScrollTarget + 10.f;
+    const float viewBottom = m_tabScrollTarget + tr.height - 10.f;
+    if (rowTop < viewTop)
+        m_tabScrollTarget = rowTop - 10.f;
+    else if (rowBottom > viewBottom)
+        m_tabScrollTarget = rowBottom - tr.height + 10.f;
+    m_tabScrollTarget = std::clamp(m_tabScrollTarget, 0.f, maxTabScroll);
+}
+
 void TabbedOverlayScreen::onPressB() {
     if (!m_active || m_animating) return;
+    if (modalActive()) { handleModalButton(nxui::Button::B); return; }
     if (usesCustomContentLayout() && handleCustomPressB()) {
         announceCurrentFocus();
         return;
@@ -266,6 +295,7 @@ void TabbedOverlayScreen::onPressB() {
 
 void TabbedOverlayScreen::onPressA() {
     if (!m_active || m_animating) return;
+    if (modalActive()) { handleModalButton(nxui::Button::A); return; }
     if (usesCustomContentLayout() && handleCustomPressA()) {
         announceCurrentFocus();
         return;
@@ -310,6 +340,24 @@ void TabbedOverlayScreen::onPressA() {
         if (item.onChange) item.onChange(item);
         if (m_toggleSfxCb && !item.suppressToggleSfx) m_toggleSfxCb(item.boolVal);
         announceCurrentFocus();
+    } else if (item.type == ItemType::Choice) {
+        const bool already = item.boolVal;
+        item.boolVal = true;
+        if (!item.choiceGroup.empty()) {
+            for (auto& other : items) {
+                if (&other == &item)
+                    continue;
+                if (other.type == ItemType::Choice
+                    && other.choiceGroup == item.choiceGroup)
+                    other.boolVal = false;
+            }
+        }
+        if (item.onChange) item.onChange(item);
+        if (!already) {
+            if (m_toggleSfxCb && !item.suppressToggleSfx) m_toggleSfxCb(true);
+            else if (m_activateSfxCb) m_activateSfxCb();
+        }
+        announceCurrentFocus();
     } else if (item.type == ItemType::Selector) {
         openDropdown(rawIdx);
         if (m_activateSfxCb) m_activateSfxCb();
@@ -328,6 +376,7 @@ void TabbedOverlayScreen::onPressA() {
 void TabbedOverlayScreen::onPressX() {
     if (!m_active || m_animating)
         return;
+    if (modalActive()) return;
     if (usesCustomContentLayout() && handleCustomPressX()) {
         announceCurrentFocus();
         return;
@@ -365,6 +414,7 @@ bool TabbedOverlayScreen::wantsFastNavRepeat() const {
 
 void TabbedOverlayScreen::onNavUp() {
     if (!m_active || m_animating) return;
+    if (modalActive()) { handleModalDirection(nxui::FocusDirection::UP); return; }
     // Always offer custom nav first (Theme Shop Icon Shop sits between Icons and
     // Sounds even when the Sounds page itself is not custom-laid-out).
     if (handleCustomNavUp()) {
@@ -390,6 +440,7 @@ void TabbedOverlayScreen::onNavUp() {
             m_tabAccentW.setImmediate(3.f);
             closeDropdown(false);
             rebuildContentItems();
+            ensureSelectedTabVisible();
             if (m_navSfxCb) m_navSfxCb();
             announceCurrentFocus();
         }
@@ -410,14 +461,40 @@ void TabbedOverlayScreen::onNavUp() {
 
     if (m_contentIdx > 0) {
         int prevFocus = 0;
+        int targetFocusIdx = m_contentIdx - 1;
         {
+            const auto& items = m_tabs[m_tabIndex].items;
             int raw = rawIndexFromFocusable(m_contentIdx);
-            if (raw >= 0 && raw < (int)m_tabs[m_tabIndex].items.size()) {
-                prevFocus = m_tabs[m_tabIndex].items[raw].actionButtonFocus;
+            if (raw >= 0 && raw < (int)items.size()) {
+                prevFocus = items[raw].actionButtonFocus;
                 m_tabs[m_tabIndex].items[raw].actionButtonFocus = 0;
+                std::vector<ContentItemLayout> layout;
+                computeContentLayout(contentRect(), layout);
+                if (raw < (int)layout.size() && layout[raw].cols > 1) {
+                    const int curRow = layout[raw].rowIdx;
+                    const int wantCol = layout[raw].col;
+                    int bestFocus = -1;
+                    int bestRow = -1;
+                    int fIdx = 0;
+                    for (int i = 0; i < (int)items.size() && i < (int)layout.size(); ++i) {
+                        if (!itemFocusable(items[i]))
+                            continue;
+                        if (layout[i].rowIdx < curRow) {
+                            if (layout[i].rowIdx > bestRow) {
+                                bestRow = layout[i].rowIdx;
+                                bestFocus = fIdx;
+                            } else if (layout[i].rowIdx == bestRow && layout[i].col == wantCol) {
+                                bestFocus = fIdx;
+                            }
+                        }
+                        ++fIdx;
+                    }
+                    if (bestFocus >= 0)
+                        targetFocusIdx = bestFocus;
+                }
             }
         }
-        --m_contentIdx;
+        m_contentIdx = targetFocusIdx;
         {
             int raw = rawIndexFromFocusable(m_contentIdx);
             if (raw >= 0 && raw < (int)m_tabs[m_tabIndex].items.size()) {
@@ -443,6 +520,7 @@ void TabbedOverlayScreen::onNavUp() {
 
 void TabbedOverlayScreen::onNavDown() {
     if (!m_active || m_animating) return;
+    if (modalActive()) { handleModalDirection(nxui::FocusDirection::DOWN); return; }
     if (handleCustomNavDown()) {
         announceCurrentFocus();
         return;
@@ -474,6 +552,7 @@ void TabbedOverlayScreen::onNavDown() {
             m_tabAccentW.setImmediate(3.f);
             closeDropdown(false);
             rebuildContentItems();
+            ensureSelectedTabVisible();
             if (m_navSfxCb) m_navSfxCb();
             announceCurrentFocus();
         }
@@ -494,25 +573,55 @@ void TabbedOverlayScreen::onNavDown() {
 
     if (m_contentIdx < focusableCount() - 1) {
         int prevFocus = 0;
+        int targetFocusIdx = m_contentIdx + 1;
         {
+            const auto& items = m_tabs[m_tabIndex].items;
             int raw = rawIndexFromFocusable(m_contentIdx);
-            if (raw >= 0 && raw < (int)m_tabs[m_tabIndex].items.size()) {
-                prevFocus = m_tabs[m_tabIndex].items[raw].actionButtonFocus;
+            if (raw >= 0 && raw < (int)items.size()) {
+                prevFocus = items[raw].actionButtonFocus;
                 m_tabs[m_tabIndex].items[raw].actionButtonFocus = 0;
+                std::vector<ContentItemLayout> layout;
+                computeContentLayout(contentRect(), layout);
+                if (raw < (int)layout.size() && layout[raw].cols > 1) {
+                    const int curRow = layout[raw].rowIdx;
+                    const int wantCol = layout[raw].col;
+                    int bestFocus = -1;
+                    int bestRow = -1;
+                    int fIdx = 0;
+                    for (int i = 0; i < (int)items.size() && i < (int)layout.size(); ++i) {
+                        if (!itemFocusable(items[i]))
+                            continue;
+                        if (layout[i].rowIdx > curRow) {
+                            if (bestRow < 0 || layout[i].rowIdx < bestRow) {
+                                bestRow = layout[i].rowIdx;
+                                bestFocus = fIdx;
+                            } else if (layout[i].rowIdx == bestRow && layout[i].col == wantCol) {
+                                bestFocus = fIdx;
+                            }
+                        }
+                        ++fIdx;
+                    }
+                    if (bestFocus >= 0)
+                        targetFocusIdx = bestFocus;
+                    else
+                        targetFocusIdx = m_contentIdx; // already on last visual row
+                }
             }
         }
-        ++m_contentIdx;
-        {
-            int raw = rawIndexFromFocusable(m_contentIdx);
-            if (raw >= 0 && raw < (int)m_tabs[m_tabIndex].items.size()) {
-                auto& next = m_tabs[m_tabIndex].items[raw];
-                next.actionButtonFocus =
-                    (prevFocus == 1 && next.hasSecondaryAction()) ? 1 : 0;
+        if (targetFocusIdx != m_contentIdx) {
+            m_contentIdx = targetFocusIdx;
+            {
+                int raw = rawIndexFromFocusable(m_contentIdx);
+                if (raw >= 0 && raw < (int)m_tabs[m_tabIndex].items.size()) {
+                    auto& next = m_tabs[m_tabIndex].items[raw];
+                    next.actionButtonFocus =
+                        (prevFocus == 1 && next.hasSecondaryAction()) ? 1 : 0;
+                }
             }
+            if (m_navSfxCb) m_navSfxCb();
+            scrollToFocused();
+            announceCurrentFocus();
         }
-        if (m_navSfxCb) m_navSfxCb();
-        scrollToFocused();
-        announceCurrentFocus();
     } else {
         constexpr float kContentTopPad = 16.f;
         const nxui::Rect cr = contentRect();
@@ -525,6 +634,7 @@ void TabbedOverlayScreen::onNavDown() {
 
 void TabbedOverlayScreen::onNavLeft() {
     if (!m_active || m_animating) return;
+    if (modalActive()) { handleModalDirection(nxui::FocusDirection::LEFT); return; }
     // Always offer custom first (Theme Shop rail includes inset shops on
     // Sounds/Interface/Lock pages that are not custom-laid-out).
     if (handleCustomNavLeft()) {
@@ -574,6 +684,33 @@ void TabbedOverlayScreen::onNavLeft() {
         item.actionButtonFocus = 0;
         if (m_navSfxCb) m_navSfxCb();
         announceCurrentFocus();
+    } else if (item.halfWidth) {
+        std::vector<ContentItemLayout> layout;
+        computeContentLayout(contentRect(), layout);
+        bool movedToLeftCol = false;
+        if (rawIdx < (int)layout.size() && layout[rawIdx].col > 0) {
+            const int curRow = layout[rawIdx].rowIdx;
+            int fIdx = 0;
+            for (int i = 0; i < (int)items.size() && i < (int)layout.size(); ++i) {
+                if (!itemFocusable(items[i]))
+                    continue;
+                if (layout[i].rowIdx == curRow && layout[i].col < layout[rawIdx].col) {
+                    m_contentIdx = fIdx;
+                    movedToLeftCol = true;
+                    break;
+                }
+                ++fIdx;
+            }
+        }
+        if (movedToLeftCol) {
+            if (m_navSfxCb) m_navSfxCb();
+            scrollToFocused();
+            announceCurrentFocus();
+        } else if (!useTopTabRail()) {
+            m_focusArea = FocusArea::Tabs;
+            if (m_navSfxCb) m_navSfxCb();
+            announceCurrentFocus();
+        }
     } else if (!useTopTabRail()) {
         m_focusArea = FocusArea::Tabs;
         if (m_navSfxCb) m_navSfxCb();
@@ -583,6 +720,7 @@ void TabbedOverlayScreen::onNavLeft() {
 
 void TabbedOverlayScreen::onNavRight() {
     if (!m_active || m_animating) return;
+    if (modalActive()) { handleModalDirection(nxui::FocusDirection::RIGHT); return; }
     if (handleCustomNavRight()) {
         announceCurrentFocus();
         return;
@@ -644,38 +782,51 @@ void TabbedOverlayScreen::onNavRight() {
             if (m_navSfxCb) m_navSfxCb();
             announceCurrentFocus();
         }
+    } else if (item.halfWidth) {
+        std::vector<ContentItemLayout> layout;
+        computeContentLayout(contentRect(), layout);
+        if (rawIdx < (int)layout.size() && layout[rawIdx].col == 0) {
+            const int curRow = layout[rawIdx].rowIdx;
+            int fIdx = 0;
+            for (int i = 0; i < (int)items.size() && i < (int)layout.size(); ++i) {
+                if (!itemFocusable(items[i]))
+                    continue;
+                if (layout[i].rowIdx == curRow && layout[i].col > 0) {
+                    m_contentIdx = fIdx;
+                    if (m_navSfxCb) m_navSfxCb();
+                    scrollToFocused();
+                    announceCurrentFocus();
+                    break;
+                }
+                ++fIdx;
+            }
+        }
     }
 }
 
 void TabbedOverlayScreen::scrollToFocused() {
     if (m_tabIndex < 0 || m_tabIndex >= (int)m_tabs.size()) return;
-    auto& items = m_tabs[m_tabIndex].items;
     nxui::Rect cr = contentRect();
     constexpr float kContentTopPad = 16.f;
-    float itemY = kContentTopPad;
-    float focusedHeight = kRowHeight;
-    int focusIndex = 0;
-    for (auto& item : items) {
-        float height = itemHeight(item, cr.width);
-        if (itemFocusable(item)) {
-            if (focusIndex == m_contentIdx) {
-                focusedHeight = height;
-                break;
-            }
-            ++focusIndex;
-        }
-        itemY += height;
-    }
+    std::vector<ContentItemLayout> layout;
+    float totalH = 0.f;
+    computeContentLayout(cr, layout, &totalH);
+    const int rawIdx = rawIndexFromFocusable(m_contentIdx);
+    if (rawIdx < 0 || rawIdx >= (int)layout.size())
+        return;
+    const float itemY = kContentTopPad + layout[rawIdx].rowTop;
+    const float focusedHeight = layout[rawIdx].rowHeight;
     if (itemY - m_scrollTarget < 0)
         m_scrollTarget = itemY;
     if (itemY + focusedHeight - m_scrollTarget > cr.height)
         m_scrollTarget = itemY + focusedHeight - cr.height;
-    float maxScroll = std::max(0.f, contentTotalHeight() + kContentTopPad - cr.height + 20.f);
+    float maxScroll = std::max(0.f, totalH + kContentTopPad - cr.height + 20.f);
     m_scrollTarget = std::clamp(m_scrollTarget, 0.f, maxScroll);
 }
 
 void TabbedOverlayScreen::handleTouch(nxui::Input& input) {
     if (!m_active || m_animating) return;
+    if (modalActive()) return;
 
     nxui::Rect panel = panelRect();
     nxui::Rect tr = tabsRect(panel);
@@ -702,61 +853,40 @@ void TabbedOverlayScreen::handleTouch(nxui::Input& input) {
         return std::clamp(value, 0.f, maxScroll);
     };
 
-    auto findContentHit = [this, &cr, &rowInsetY, &rowShrink](float tx, float ty) {
+    auto findContentHit = [this, &cr](float tx, float ty) {
         if (m_tabIndex < 0 || m_tabIndex >= (int)m_tabs.size())
             return -1;
 
         auto& items = m_tabs[m_tabIndex].items;
-        float y = cr.y + kContentTopPad - m_scrollY;
+        std::vector<ContentItemLayout> layout;
+        computeContentLayout(cr, layout);
+        const float baseY = cr.y + kContentTopPad - m_scrollY;
         int focusIdx = 0;
-        for (int i = 0; i < (int)items.size(); ++i) {
-            float height = itemHeight(items[i], cr.width);
-            float insetY = rowInsetY(items[i].type);
-            float cardH = std::max(0.f, height - rowShrink(items[i].type));
-            nxui::Rect itemRect = {
-                cr.x + kCardInsetX,
-                y + insetY,
-                std::max(0.f, cr.width - kCardInsetX * 2.f),
-                cardH
-            };
-            bool visible = y < cr.bottom() && y + height > cr.y;
+        for (int i = 0; i < (int)items.size() && i < (int)layout.size(); ++i) {
             if (itemFocusable(items[i])) {
+                nxui::Rect itemRect = layout[i].rect;
+                itemRect.y += baseY;
+                bool visible = itemRect.y < cr.bottom() && itemRect.bottom() > cr.y;
                 if (visible && itemRect.contains(tx, ty))
                     return focusIdx;
                 ++focusIdx;
             }
-            y += height;
         }
         return -1;
     };
 
-    auto contentRowRect = [this, &cr, &rowInsetY, &rowShrink](int focusIdx) {
+    auto contentRowRect = [this, &cr](int focusIdx) {
         if (focusIdx < 0 || m_tabIndex < 0 || m_tabIndex >= (int)m_tabs.size())
             return nxui::Rect{0.f, 0.f, 0.f, 0.f};
 
-        auto& items = m_tabs[m_tabIndex].items;
-        float y = cr.y + kContentTopPad - m_scrollY;
-        int currentFocus = 0;
-        for (int i = 0; i < (int)items.size(); ++i) {
-            float height = itemHeight(items[i], cr.width);
-            if (itemFocusable(items[i])) {
-                if (currentFocus == focusIdx) {
-                    float insetY = rowInsetY(items[i].type);
-                    float cardH = std::max(0.f, height - rowShrink(items[i].type));
-                    nxui::Rect cardRect = {
-                        cr.x + kCardInsetX,
-                        y + insetY,
-                        std::max(0.f, cr.width - kCardInsetX * 2.f),
-                        cardH
-                    };
-                    return cardRect;
-                }
-                ++currentFocus;
-            }
-            y += height;
-        }
-
-        return nxui::Rect{0.f, 0.f, 0.f, 0.f};
+        std::vector<ContentItemLayout> layout;
+        computeContentLayout(cr, layout);
+        const int rawIdx = rawIndexFromFocusable(focusIdx);
+        if (rawIdx < 0 || rawIdx >= (int)layout.size())
+            return nxui::Rect{0.f, 0.f, 0.f, 0.f};
+        nxui::Rect cardRect = layout[rawIdx].rect;
+        cardRect.y += cr.y + kContentTopPad - m_scrollY;
+        return cardRect;
     };
 
     auto sliderTrackRect = [this, &contentRowRect](int focusIdx) {
@@ -1161,6 +1291,7 @@ void TabbedOverlayScreen::handleTouch(nxui::Input& input) {
                             m_contentStaggerT = 0.f;
                             closeDropdown(false);
                             rebuildContentItems();
+                            ensureSelectedTabVisible();
                         }
                         if (onTabRailBranchActivated(m_touchHitIndex)) {
                             if (m_activateSfxCb) m_activateSfxCb();
@@ -1189,6 +1320,7 @@ void TabbedOverlayScreen::handleTouch(nxui::Input& input) {
                             m_contentStaggerT = 0.f;
                             closeDropdown(false);
                             rebuildContentItems();
+                            ensureSelectedTabVisible();
                         }
                         onTabRailParentActivated(m_touchHitIndex);
                         if (m_navSfxCb) m_navSfxCb();
@@ -1212,7 +1344,8 @@ void TabbedOverlayScreen::handleTouch(nxui::Input& input) {
                             item.anim01 = item.boolVal ? 1.f : 0.f;
                             if (item.onChange) item.onChange(item);
                             if (m_toggleSfxCb && !item.suppressToggleSfx) m_toggleSfxCb(item.boolVal);
-                        } else if (item.type == ItemType::Selector) {
+                        } else if (item.type == ItemType::Choice
+                                   || item.type == ItemType::Selector) {
                             onPressA();
                         } else if (item.type == ItemType::Action) {
                             if (item.hasSecondaryAction()
@@ -1319,18 +1452,8 @@ void TabbedOverlayScreen::onContentUpdate(float dt) {
         const nxui::Rect tr = tabsRect();
         const float totalHeight = tabRailContentHeight();
         const float maxTabScroll = std::max(0.f, totalHeight - tr.height);
-        float rowTop = 14.f;
-        for (int i = 0; i < m_tabIndex && i < (int)m_tabs.size(); ++i)
-            rowTop += kTabRowHeight + tabBranchExtraHeight(i);
-        float rowBottom = rowTop + (kTabRowHeight - 10.f);
-        if (tabBranchConsumesFocus())
-            rowBottom += tabBranchExtraHeight(m_tabIndex);
-        const float viewTop = m_tabScrollTarget + 10.f;
-        const float viewBottom = m_tabScrollTarget + tr.height - 10.f;
-        if (rowTop < viewTop)
-            m_tabScrollTarget = rowTop - 10.f;
-        else if (rowBottom > viewBottom)
-            m_tabScrollTarget = rowBottom - tr.height + 10.f;
+        // Clamp only — do not re-center on the selected tab every frame.
+        // That locked scroll when About was selected (could not swipe back up).
         m_tabScrollTarget = std::clamp(m_tabScrollTarget, 0.f, maxTabScroll);
         m_tabScrollY += (m_tabScrollTarget - m_tabScrollY) * std::min(1.f, dt * 16.f);
     } else {
@@ -1407,7 +1530,7 @@ void TabbedOverlayScreen::onContentUpdate(float dt) {
     if (m_tabIndex >= 0 && m_tabIndex < (int)m_tabs.size()) {
         auto& items = m_tabs[m_tabIndex].items;
         for (auto& item : items) {
-            if (item.type == ItemType::Toggle) {
+            if (item.type == ItemType::Toggle || item.type == ItemType::Choice) {
                 float target = item.boolVal ? 1.f : 0.f;
                 item.anim01 += (target - item.anim01) * std::min(1.f, dt * 14.f);
                 if (std::abs(target - item.anim01) < 0.0015f)

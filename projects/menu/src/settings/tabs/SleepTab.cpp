@@ -7,6 +7,7 @@ SettingsScreen::Tab settings::tabs::SleepTab::build(SettingsScreen& screen) {
     using Tab = SettingsScreen::Tab;
     using SettingItem = SettingsScreen::SettingItem;
     using ItemType = SettingsScreen::ItemType;
+    (void)screen; // Power actions live on Quick Settings / sidebar.
     auto& i18n = nxui::I18n::instance();
     Tab t;
     t.name = i18n.tr("settings.tabs.sleep", "Sleep");
@@ -31,68 +32,8 @@ SettingsScreen::Tab settings::tabs::SleepTab::build(SettingsScreen& screen) {
     SetSysSleepSettings sleep{};
     setsysGetSleepSettings(&sleep);
 
-    {
-        SettingItem it; it.label = i18n.tr("settings.sleep.power_actions", "Power");
-        it.type = ItemType::Section;
-        t.items.push_back(std::move(it));
-    }
-
-    {
-        SettingItem it; it.label = i18n.tr("settings.sleep.sleep_now_title", "Sleep Mode");
-        it.buttonLabel = i18n.tr("power.sleep", "Sleep");
-        it.type = ItemType::Action;
-        it.description = i18n.tr("settings.sleep.sleep_now_desc", "Put the console into sleep mode.");
-        it.onChange = [&screen, &i18n](SettingItem&) {
-            screen.requestDialog(
-                i18n.tr("settings.sleep.sleep_now", "Sleep"),
-                i18n.tr("settings.sleep.sleep_confirm", "Put the console into sleep mode?"),
-                {
-                    { i18n.tr("settings.sleep.sleep_now", "Sleep"), [&screen]() {
-                        if (screen.m_sleepCb) screen.m_sleepCb();
-                    } },
-                    { i18n.tr("button.cancel", "Cancel"), []() {} }
-                });
-        };
-        t.items.push_back(std::move(it));
-    }
-
-    {
-        SettingItem it; it.label = i18n.tr("settings.sleep.shutdown_title", "Power Off");
-        it.buttonLabel = i18n.tr("power.shutdown", "Shutdown");
-        it.type = ItemType::Action;
-        it.description = i18n.tr("settings.sleep.shutdown_desc", "Completely power off the console.");
-        it.onChange = [&screen, &i18n](SettingItem&) {
-            screen.requestDialog(
-                i18n.tr("settings.sleep.shutdown", "Shutdown"),
-                i18n.tr("settings.sleep.shutdown_confirm", "Power off the console?"),
-                {
-                    { i18n.tr("settings.sleep.shutdown", "Shutdown"), [&screen]() {
-                        if (screen.m_shutdownCb) screen.m_shutdownCb();
-                    } },
-                    { i18n.tr("button.cancel", "Cancel"), []() {} }
-                });
-        };
-        t.items.push_back(std::move(it));
-    }
-
-    {
-        SettingItem it; it.label = i18n.tr("settings.sleep.reboot_title", "Restart Console");
-        it.buttonLabel = i18n.tr("power.reboot", "Reboot");
-        it.type = ItemType::Action;
-        it.description = i18n.tr("settings.sleep.reboot_desc", "Restart the console.");
-        it.onChange = [&screen, &i18n](SettingItem&) {
-            screen.requestDialog(
-                i18n.tr("settings.sleep.reboot", "Reboot"),
-                i18n.tr("settings.sleep.reboot_confirm", "Restart the console?"),
-                {
-                    { i18n.tr("settings.sleep.reboot", "Reboot"), [&screen]() {
-                        if (screen.m_rebootCb) screen.m_rebootCb();
-                    } },
-                    { i18n.tr("button.cancel", "Cancel"), []() {} }
-                });
-        };
-        t.items.push_back(std::move(it));
-    }
+    // Sleep / Shutdown / Restart live on Quick Settings and the sidebar — keep
+    // this tab for auto-sleep and wake behaviour only.
 
     {
         SettingItem it; it.label = i18n.tr("settings.sleep.auto_sleep", "Auto-Sleep");

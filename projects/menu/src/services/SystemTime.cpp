@@ -41,6 +41,10 @@ namespace {
 constexpr std::uint64_t kNsPerSecond = 1'000'000'000ULL;
 // A failing time service is retried at most this often (one IPC round each).
 constexpr std::uint64_t kRecoveryIntervalNs = 2 * kNsPerSecond;
+// When a valid daemon clock seed is already ticking and time:s is out of
+// sessions (e.g. sysmodule-heavy setup with an app suspended), back off so we
+// don't hammer sm every 2 seconds.
+constexpr std::uint64_t kSeededRecoveryIntervalNs = 30 * kNsPerSecond;
 // An open session whose clocks keep failing this long is re-opened.
 constexpr std::uint64_t kReopenAfterNs = 10 * kNsPerSecond;
 
@@ -138,8 +142,12 @@ Result currentPosixTime(std::uint64_t* out) {
         const std::uint64_t now = uptimeNs();
         if (g_failingSinceNs == 0)
             g_failingSinceNs = now;
+        const std::uint64_t intervalNs =
+            (!serviceActive() && g_daemonSeedPosix >= 1'600'000'000ULL)
+                ? kSeededRecoveryIntervalNs
+                : kRecoveryIntervalNs;
         const bool allowAttempt = g_lastRecoveryNs == 0
-            || now - g_lastRecoveryNs >= kRecoveryIntervalNs;
+            || now - g_lastRecoveryNs >= intervalNs;
         if (allowAttempt) {
             g_lastRecoveryNs = now;
             ++g_recoveryAttempts;

@@ -10,6 +10,8 @@ AppletButton::AppletButton() {
     setForceLiquidGlass(true);
     setBlurEnabled(false);
     setBorderWidth(2.2f);
+    // Sidebar chrome: one tap opens (Album / Settings / Theme Shop / …).
+    setActivateOnFirstTouch(true);
     m_i18nListenerId = nxui::I18n::instance().addLanguageChangedListener([this]() {
         refreshLocalizedLabel();
     });

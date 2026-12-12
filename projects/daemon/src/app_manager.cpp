@@ -3,11 +3,20 @@
 #include <switchu/control_cache.hpp>
 #include <switchu/file_log.hpp>
 
+#include <atomic>
+#include <thread>
+
 namespace switchu::daemon::app {
 namespace {
 
-constexpr std::uint64_t kGracefulExitTimeoutNs = 15'000'000'000ULL;
+// After RequestExit returns, wait this long for a graceful StateChanged before
+// forcing terminate. Keep this short — Close Software used to freeze HOME for
+// tens of seconds waiting on wedged titles (USB/HDD, homebrew hard-exit).
+constexpr std::uint64_t kGracefulExitTimeoutNs = 5'000'000'000ULL;
 constexpr std::uint64_t kShutdownExitTimeoutNs = 5'000'000'000ULL;
+// appletApplicationRequestExit can block for a very long time on stuck titles
+// (serving's Nexus USB logs showed ~80s). Cap the stall, then force-terminate.
+constexpr std::uint64_t kRequestExitStallNs = 2'000'000'000ULL;
 
 bool startupUserRequiresInteractiveSelection(std::uint8_t account, std::uint8_t option) {
     return account == 2 || (account == 1 && option == 0);
@@ -185,28 +194,69 @@ Result ApplicationSession::stopCurrent(std::uint64_t gracefulTimeoutNs,
         "[app] session=%lu stop reason=%s title=0x%016lX",
         static_cast<unsigned long>(m_sessionId), reason, m_titleId);
 
-    const Result requestRc = appletApplicationRequestExit(&m_application);
-    switchu::FileLog::log("[app] RequestExit rc=0x%X", requestRc);
+    // RequestExit on a helper thread so a wedged title cannot pin this call
+    // (and the daemon main loop, when terminate runs there) for a minute+.
+    std::atomic<bool> requestDone{false};
+    Result requestRc = 0;
+    std::thread requestThread([&]() {
+        requestRc = appletApplicationRequestExit(&m_application);
+        requestDone.store(true, std::memory_order_release);
+    });
 
-    Result waitRc = eventWait(&m_application.StateChangedEvent, gracefulTimeoutNs);
-    if (waitRc == KERNELRESULT(TimedOut) || R_FAILED(waitRc)) {
-        switchu::FileLog::log("[app] graceful exit unavailable rc=0x%X; forcing terminate",
-                              waitRc);
+    const std::uint64_t stallStart = armGetSystemTick();
+    while (!requestDone.load(std::memory_order_acquire)) {
+        if (armTicksToNs(armGetSystemTick() - stallStart) >= kRequestExitStallNs)
+            break;
+        svcSleepThread(10'000'000ULL);
+    }
+
+    bool forcedTerminate = false;
+    if (!requestDone.load(std::memory_order_acquire)) {
+        switchu::FileLog::log(
+            "[app] RequestExit stall >%lums; forcing terminate",
+            static_cast<unsigned long>(kRequestExitStallNs / 1'000'000ULL));
+        forcedTerminate = true;
+    } else {
+        switchu::FileLog::log("[app] RequestExit rc=0x%X", requestRc);
+        Result waitRc = eventWait(&m_application.StateChangedEvent, gracefulTimeoutNs);
+        if (waitRc == KERNELRESULT(TimedOut) || R_FAILED(waitRc)) {
+            switchu::FileLog::log(
+                "[app] graceful exit unavailable rc=0x%X; forcing terminate", waitRc);
+            forcedTerminate = true;
+        }
+    }
+
+    if (forcedTerminate) {
         const Result terminateRc = appletApplicationTerminate(&m_application);
         if (R_FAILED(terminateRc)) {
             switchu::FileLog::log("[app] force terminate FAIL rc=0x%X", terminateRc);
+            if (requestDone.load(std::memory_order_acquire))
+                requestThread.join();
+            else
+                requestThread.detach();
             closeAccessor();
             m_state = SessionState::Error;
             m_lastResult = terminateRc;
             m_titleId = 0;
             return terminateRc;
         }
+        // Brief wait so Join sees the exit after a forced terminate.
+        eventWait(&m_application.StateChangedEvent, 1'000'000'000ULL);
+    }
+
+    if (requestDone.load(std::memory_order_acquire))
+        requestThread.join();
+    else {
+        // Terminate should unblock the stuck IPC; don't join forever here.
+        switchu::FileLog::log("[app] detaching stalled RequestExit thread");
+        requestThread.detach();
     }
 
     appletApplicationJoin(&m_application);
     m_lastExitReason = appletApplicationGetExitReason(&m_application);
-    switchu::FileLog::log("[app] joined exitReason=%d",
-                          static_cast<int>(m_lastExitReason));
+    switchu::FileLog::log("[app] joined exitReason=%d forced=%d",
+                          static_cast<int>(m_lastExitReason),
+                          forcedTerminate ? 1 : 0);
     resetToIdle();
 
     // RequestExit can fail when the application has already started exiting;
@@ -342,6 +392,9 @@ Result ApplicationSession::requestExitLibraryAppletOrTerminate(std::uint64_t tim
 }
 
 bool ApplicationSession::checkFinished() {
+    // stopCurrent owns Join while Terminating (including the async worker path).
+    if (m_state == SessionState::Terminating)
+        return false;
     if (!isRunning() || !appletApplicationActive(&m_application))
         return false;
     if (!appletApplicationCheckFinished(&m_application))

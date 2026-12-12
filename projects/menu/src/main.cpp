@@ -58,7 +58,12 @@ namespace switchu::menu {
 #ifdef SWITCHU_HOMEBREW
 bool initScreenFitLayer(std::uint64_t) { return false; }
 bool applyScreenUnderscan(int) { return true; }
+bool restoreTvDisplayMagnification() { return true; }
+bool reapplyTvOutput() { return true; }
+bool readTvUnderscan(std::uint32_t& outUnderscan) { outUnderscan = 0; return false; }
+bool setTvUnderscanAndApply(std::uint32_t) { return true; }
 bool applyHomeOrientation(HomeOrientation) { return true; }
+bool isConsoleDocked() { return appletGetOperationMode() == AppletOperationMode_Console; }
 #else
 namespace {
 u64 g_managedLayerId = 0;
@@ -82,18 +87,141 @@ u32 nativeTransformFor(HomeOrientation orientation) {
     }
 }
 
+// Opens a dedicated vi:m -> IApplicationDisplayService session so we can call
+// OpenDisplay("Default") without colliding with __nx_win_init()'s already-open
+// display handle (which causes viOpenDefaultDisplay to return 0x1272).
+struct ScopedViDisplay {
+    Service root{};
+    Service appDisp{};
+    Service sysDisp{};
+    u64     displayId = 0;
+    bool    hasDisplay = false;
+
+    bool open() {
+        Result rc = smGetService(&root, "vi:m");
+        if (R_FAILED(rc))
+            rc = smGetService(&root, "vi:s");
+        if (R_FAILED(rc)) {
+            DebugLog::log("[menu] ScopedViDisplay smGetService rc=0x%X", rc);
+            return false;
+        }
+        // IManagerRootService / ISystemRootService cmd 2: GetDisplayService(u32 = 1)
+        const u32 type = 1;
+        rc = serviceDispatchIn(&root, 2, type,
+                               .out_num_objects = 1,
+                               .out_objects = &appDisp);
+        if (R_FAILED(rc)) {
+            DebugLog::log("[menu] ScopedViDisplay GetDisplayService rc=0x%X", rc);
+            return false;
+        }
+        // IApplicationDisplayService cmd 101: GetSystemDisplayService()
+        // (cmd 100 is GetRelayService / IHOSBinderDriver!)
+        rc = serviceDispatch(&appDisp, 101,
+                             .out_num_objects = 1,
+                             .out_objects = &sysDisp);
+        if (R_FAILED(rc)) {
+            DebugLog::log("[menu] ScopedViDisplay GetSystemDisplayService rc=0x%X", rc);
+            return false;
+        }
+        // IApplicationDisplayService cmd 1010: OpenDisplay(ViDisplayName) -> u64
+        ViDisplayName name{};
+        std::strncpy(name.data, "Default", sizeof(name.data) - 1);
+        rc = serviceDispatchInOut(&appDisp, 1010, name, displayId);
+        if (R_FAILED(rc)) {
+            DebugLog::log("[menu] ScopedViDisplay OpenDisplay rc=0x%X", rc);
+            return false;
+        }
+        hasDisplay = true;
+        return true;
+    }
+
+    Result getLogicalResolution(s32& outW, s32& outH) {
+        // ISystemDisplayService cmd 1202: GetDisplayLogicalResolution(u64) -> (s32 w, s32 h)
+        struct { s32 w; s32 h; } out{};
+        Result rc = serviceDispatchInOut(&sysDisp, 1202, displayId, out);
+        if (R_SUCCEEDED(rc)) {
+            outW = out.w;
+            outH = out.h;
+        }
+        return rc;
+    }
+
+    Result setMagnification(s32 x, s32 y, s32 w, s32 h) {
+        // ISystemDisplayService cmd 1204: SetDisplayMagnification(x, y, w, h, display_id)
+        const struct {
+            s32 x;
+            s32 y;
+            s32 w;
+            s32 h;
+            u64 display_id;
+        } in = { x, y, w, h, displayId };
+        return serviceDispatchIn(&sysDisp, 1204, in);
+    }
+
+    ~ScopedViDisplay() {
+        if (hasDisplay)
+            serviceDispatchIn(&appDisp, 1020, displayId);
+        if (serviceIsActive(&sysDisp))
+            serviceClose(&sysDisp);
+        if (serviceIsActive(&appDisp))
+            serviceClose(&appDisp);
+        if (serviceIsActive(&root))
+            serviceClose(&root);
+    }
+};
+
+bool readDisplayLogicalResolution(s32& outW, s32& outH) {
+    ScopedViDisplay vd;
+    if (!vd.open())
+        return false;
+    s32 lw = 0, lh = 0;
+    if (R_SUCCEEDED(vd.getLogicalResolution(lw, lh)) && lw > 0 && lh > 0) {
+        outW = lw;
+        outH = lh;
+        return true;
+    }
+    return false;
+}
+
 // Stock "Adjust Screen Size" also updates display magnification so games and
 // other layers shrink/grow — setsys alone is not enough (#214).
-void applyTvDisplayMagnification(s32 fullW, s32 fullH, s32 w, s32 h) {
-    ViDisplay display{};
-    if (R_FAILED(viOpenDefaultDisplay(&display)))
-        return;
-    const s32 x = (fullW - w) / 2;
-    const s32 y = (fullH - h) / 2;
-    const Result rc = viSetDisplayMagnification(&display, x, y, w, h);
+// Only apply when the logical display looks like docked TV output. Forcing the
+// Console underscan path while still on the handheld LCD (1280×720) used to
+// leave a 720p island after docking / disabling SwitchU.
+Result callDisplayMagnification(s32 x, s32 y, s32 w, s32 h) {
+    ScopedViDisplay vd;
+    if (!vd.open())
+        return MAKERESULT(Module_Libnx, LibnxError_NotInitialized);
+    const Result rc = vd.setMagnification(x, y, w, h);
     DebugLog::log("[menu] display magnification %dx%d @ (%d,%d) rc=0x%X",
                   w, h, x, y, rc);
-    viCloseDisplay(&display);
+    return rc;
+}
+
+// Tell Horizon's Operation Mode Manager (omm) to re-read SetSysTvSettings
+// (tv_resolution, rgb_range, underscan) and apply them live to HDMI output.
+// setsysSetTvSettings alone only persists the value until the next dock/reboot.
+bool notifyOmmTvSettingsChanged() {
+    Service omm{};
+    Result rc = smGetService(&omm, "omm");
+    if (R_FAILED(rc)) {
+        DebugLog::log("[menu] omm smGetService rc=0x%X", rc);
+        return false;
+    }
+    // IOperationModeManager cmd 13: UpdateDefaultDisplayResolution()
+    rc = serviceDispatch(&omm, 13);
+    serviceClose(&omm);
+    DebugLog::log("[menu] omm UpdateDefaultDisplayResolution rc=0x%X", rc);
+    return R_SUCCEEDED(rc);
+}
+
+void applyTvDisplayMagnification(s32 fullW, s32 fullH) {
+    if (fullW < 1920 || fullH < 1080)
+        return;
+    // Always keep magnification uncropped (0,0,fullW,fullH). SetDisplayMagnification
+    // is a source-rect crop (zoom-in), NOT TV underscan — TV underscan is driven by
+    // setsysSetTvSettings + omm UpdateDefaultDisplayResolution.
+    callDisplayMagnification(0, 0, fullW, fullH);
 }
 }
 
@@ -141,13 +269,16 @@ bool applyScreenUnderscan(int operationMode) {
 
     // Docked: size the managed layer toward 1920x1080 (underscan %). Handheld:
     // always reset to 1280x720 — otherwise a prior dock pass leaves the LCD
-    // stuck on a TV-sized layer (soft/pixelated / wrong crop).
+    // stuck on a TV-sized layer (soft/pixelated / wrong crop). Also clear any
+    // system-wide display magnification so a prior dock/settings pass cannot
+    // stick after undock or after disabling SwitchU.
     if (mode != AppletOperationMode_Console) {
         constexpr s32 kHandW = 1280;
         constexpr s32 kHandH = 720;
         const Result rc = viSetLayerSize(&layer, kHandW, kHandH);
         if (R_SUCCEEDED(rc))
             viSetLayerPosition(&layer, 0.f, 0.f);
+        restoreTvDisplayMagnification();
         DebugLog::log("[menu] display mode=handheld layer %dx%d rc=0x%X",
                       kHandW, kHandH, rc);
         return R_SUCCEEDED(rc);
@@ -156,39 +287,96 @@ bool applyScreenUnderscan(int operationMode) {
     s32 fullW = 1920;
     s32 fullH = 1080;
     {
-        ViDisplay display{};
-        if (R_SUCCEEDED(viOpenDefaultDisplay(&display))) {
-            s32 lw = 0, lh = 0;
-            if (R_SUCCEEDED(viGetDisplayLogicalResolution(&display, &lw, &lh))
-                && lw > 0 && lh > 0) {
-                fullW = lw;
-                fullH = lh;
-            }
-            viCloseDisplay(&display);
+        s32 lw = 0, lh = 0;
+        if (readDisplayLogicalResolution(lw, lh)) {
+            fullW = lw;
+            fullH = lh;
         }
     }
 
-    u32 underscan = 100;
+    u32 underscan = 0;
     SetSysTvSettings tv{};
-    if (R_SUCCEEDED(setsysGetTvSettings(&tv)) && tv.underscan >= 1 && tv.underscan <= 100)
-        underscan = tv.underscan;
+    if (R_SUCCEEDED(setsysGetTvSettings(&tv)))
+        underscan = std::clamp(tv.underscan, 0u, 20u);
 
-    const s32 w = fullW * static_cast<s32>(underscan) / 100;
-    const s32 h = fullH * static_cast<s32>(underscan) / 100;
+    // Keep the managed layer at full logical size (non-1080p sizes return 0x872
+    // on HOS) and ensure display magnification is uncropped. Actual TV underscan
+    // (0 = 100% full screen, 20 = 80%) and resolution are applied by omm.
+    const Result rc = viSetLayerSize(&layer, fullW, fullH);
+    if (R_SUCCEEDED(rc))
+        viSetLayerPosition(&layer, 0.f, 0.f);
 
-    const Result rc = viSetLayerSize(&layer, w, h);
-    if (R_SUCCEEDED(rc)) {
-        viSetLayerPosition(&layer, static_cast<float>(fullW - w) / 2.f,
-                           static_cast<float>(fullH - h) / 2.f);
+    applyTvDisplayMagnification(fullW, fullH);
+    notifyOmmTvSettingsChanged();
+
+    DebugLog::log("[menu] display mode=docked screen_size=%u%% (underscan=%u) logical=%dx%d layer_rc=0x%X",
+                  100u - underscan, underscan, fullW, fullH, rc);
+    return R_SUCCEEDED(rc);
+}
+
+bool restoreTvDisplayMagnification() {
+    s32 fullW = 1920;
+    s32 fullH = 1080;
+    s32 lw = 0, lh = 0;
+    if (readDisplayLogicalResolution(lw, lh)) {
+        fullW = lw;
+        fullH = lh;
     }
 
-    // Match stock System Settings: underscan must also resize the display
-    // magnification, or games keep a black frame until you leave SwitchU (#214).
-    applyTvDisplayMagnification(fullW, fullH, w, h);
-
-    DebugLog::log("[menu] display mode=docked underscan=%u%% logical=%dx%d -> layer %dx%d rc=0x%X",
-                  underscan, fullW, fullH, w, h, rc);
+    const Result rc = callDisplayMagnification(0, 0, fullW, fullH);
+    DebugLog::log("[menu] restore display magnification %dx%d rc=0x%X",
+                  fullW, fullH, rc);
     return R_SUCCEEDED(rc);
+}
+
+bool isConsoleDocked() {
+    const int mode = (g_lastKnownOperationMode >= 0)
+        ? g_lastKnownOperationMode
+        : static_cast<int>(appletGetOperationMode());
+    return mode == static_cast<int>(AppletOperationMode_Console);
+}
+
+bool reapplyTvOutput() {
+    if (!isConsoleDocked())
+        return false;
+    Service omm{};
+    Result rc = smGetService(&omm, "omm");
+    if (R_FAILED(rc)) {
+        DebugLog::log("[menu] reapplyTvOutput omm smGetService rc=0x%X", rc);
+        return false;
+    }
+    // IOperationModeManager cmd 3: DisableAudioVisual(), cmd 2: EnableAudioVisual()
+    // Re-initializes HDMI output with current SetSysTvSettings (underscan/res/RGB).
+    const Result disRc = serviceDispatch(&omm, 3);
+    DebugLog::log("[menu] omm DisableAudioVisual rc=0x%X", disRc);
+    if (R_SUCCEEDED(disRc)) {
+        svcSleepThread(150'000'000ULL);
+        const Result enRc = serviceDispatch(&omm, 2);
+        DebugLog::log("[menu] omm EnableAudioVisual rc=0x%X", enRc);
+        const Result updRc = serviceDispatch(&omm, 13);
+        DebugLog::log("[menu] omm UpdateDefaultDisplayResolution rc=0x%X", updRc);
+        serviceClose(&omm);
+        return R_SUCCEEDED(enRc);
+    }
+    serviceClose(&omm);
+    return false;
+}
+
+bool readTvUnderscan(std::uint32_t& outUnderscan) {
+    SetSysTvSettings tv{};
+    if (R_FAILED(setsysGetTvSettings(&tv)))
+        return false;
+    outUnderscan = std::clamp(tv.underscan, 0u, 20u);
+    return true;
+}
+
+bool setTvUnderscanAndApply(std::uint32_t underscan) {
+    SetSysTvSettings tv{};
+    if (R_FAILED(setsysGetTvSettings(&tv)))
+        return false;
+    tv.underscan = std::clamp(underscan, 0u, 20u);
+    setsysSetTvSettings(&tv);
+    return reapplyTvOutput();
 }
 #endif
 

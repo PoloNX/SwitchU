@@ -483,11 +483,13 @@ private:
     void primeVisibleInstalledPreviews();
     void syncFinishedCommunityPreviewLoads();
     void clearCommunityPreviewCache();
-    // Hard-drop community + installed preview GPU on hide so Frame Tap can
-    // remount (~30–40 MB Applet free). Catalog/disk cache stay warm.
+    // Hard-drop community + installed preview GPU (blocking). Prefer drip on hide.
     void releasePreviewCachesOnHide();
+    // Retire a few preview textures per frame after hide so HOME nav is not
+    // stalled by serial Texture::~Texture waitIdle calls.
+    bool dripReleasePreviewCachesOnHide(int maxEntries = 2);
     /* pressure=true: reclaim screenshots / excess covers while browsing under
-     * GPU pressure. Hide path uses releasePreviewCachesOnHide() instead. */
+     * GPU pressure. Hide path drips via dripReleasePreviewCachesOnHide(). */
     void trimCommunityPreviewCache(bool pressure = false);
     int previewUploadsBudgetThisFrame() const;
 

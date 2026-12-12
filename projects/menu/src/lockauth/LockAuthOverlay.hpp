@@ -108,8 +108,11 @@ private:
     float m_lockoutLeft = 0.f;
     int m_failCount = 0;
     std::string m_error;
-    /// Ignore the A/press that opened this overlay until controls are released.
+    /// Ignore the A/press that opened this overlay until face/shoulders release.
     bool m_waitRelease = false;
+    /// Ignore the touch contact already down at open (Unlock tap / wake) until
+    /// lift — without blocking the next tap or holding waitRelease on touch.
+    bool m_suppressOpenTouch = false;
 
     // PIN
     std::string m_pin;

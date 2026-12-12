@@ -259,6 +259,7 @@ private:
     float m_sfxVolume = 0.5f;
     bool  m_airplaneMode = false;
     bool  m_wifiEnabled = true;
+    bool  m_docked = false;
     bool  m_batterySaver = false;
     bool  m_frameTapLiteEngaged = false;
     bool  m_lockScreenEnabled = false;

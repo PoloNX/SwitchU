@@ -145,6 +145,10 @@ private:
     void refreshDerivedPortraitLayout();
     void ensurePortraitLayoutEditable();
     void setSeparatePortraitLayout(bool enabled);
+    bool isTitleOnLandscapeHome(std::uint64_t titleId) const;
+    bool isTitleOnPortraitHome(std::uint64_t titleId) const;
+    bool isTitleOnActiveHome(std::uint64_t titleId) const;
+    bool ensureAllTitlesHaveMembership();
     std::vector<std::uint64_t> packDenseLayout(
         const std::vector<std::uint64_t>& source,
         int sourceCols, int sourceRows,
@@ -195,12 +199,18 @@ private:
     void finishCloseFolder(std::uint32_t oldId, bool preserveEditMode);
     // 3DS-style gift wrap for newly installed titles (Theme Shop → Interface).
     void syncGiftWrapFromCatalog(const std::vector<std::uint64_t>& titleIds);
+    // Shared by Theme Shop Interface + Game Options Data Management toggles.
+    void setGiftWrapNewInstalls(bool enabled);
     void applyGiftPresentation(GlossyIcon& icon, std::uint64_t titleId,
                                const std::string& realTitle);
     void unwrapGift(std::uint64_t titleId, GlossyIcon* icon);
     void finishUnwrapGift(std::uint64_t titleId, GlossyIcon* icon);
     void unwrapAllGifts();
+    // Persist wrap + rebuild HOME so the title becomes a 1×1 gift again.
+    bool rewrapGift(std::uint64_t titleId);
     void showGiftOptionsDialog(GlossyIcon* icon);
+    void renderRewrapHoldProgress(nxui::Renderer& ren);
+    std::uint64_t focusedRewappableTitleId();
     // Soft-land streamer + paced hero preload after focus dumps back onto the
     // poster shelf (folder / keyboard / SGDB / settings leave).
     void paceShelfAfterOverlayClose();
@@ -212,6 +222,15 @@ private:
     void syncFolderHeader();
     void createFolder(int targetSlot = -1);
     void showAddContextMenu(int targetSlot, const nxui::Rect& anchor);
+    // Touch hold on a HOME tile: compact popup (Move / Rewrap / Options).
+    void showTileHoldContextMenu();
+    // Album button: default action (Applet / Full RAM / Menu), popup, and settings.
+    void handleAlbumAction();
+    void launchAlbumAppletMode();
+    void launchAlbumFullRamMode();
+    void showAlbumActionMenu();
+    void showAlbumSettingsDialog();
+    std::uint64_t resolveAlbumFullRamDonorTitleId() const;
     void showWidgetTypeMenu(int targetSlot, const nxui::Rect& anchor);
     void showWidgetSizeMenu(int targetSlot, const nxui::Rect& anchor,
                             switchu::widgets::WidgetType type);
@@ -263,7 +282,8 @@ private:
 #ifdef SWITCHU_MENU
     void activateApplication(GlossyIcon* source, AppEntry* entry,
                              std::uint64_t titleId,
-                             const std::string& launchTitle);
+                             const std::string& launchTitle,
+                             bool skipCloseConfirm = false);
     void resumeSuspendedApplication(std::uint64_t titleId,
                                     const std::string& launchTitle);
 #endif
@@ -376,6 +396,9 @@ private:
     bool m_touchBattery = false;
     bool m_touchLayoutFlip = false;
     bool m_touchOrientationBtn = false;
+    bool m_touchHintInfo = false;
+    // Last-drawn R3 Info chip (empty if legend omitted this frame).
+    nxui::Rect m_hintInfoHitRect{};
 
     nxui::Rect pageArrowRect(bool left);
     nxui::Rect deletePageButtonRect() const;
@@ -393,6 +416,9 @@ private:
     float m_addPageHold = 0.f;
     bool  m_addPageMode = false;
     bool  m_addPageTouchHold = false;
+    // Hold Plus (Start) on an unwrapped title → rewrap with Add Page-style ring.
+    float m_rewrapHold = 0.f;
+    std::uint64_t m_rewrapHoldTitleId = 0;
     float m_deletePageShow = 0.f;
     float m_deletePageHold = 0.f;
     bool  m_touchDeletePage = false;
@@ -469,6 +495,7 @@ private:
         Properties,        // Plus
         ChangeView,        // Minus
         Orientation,       // L3 — Flip-Grip cycle (chord-grace like shoulders)
+        ActionHints,       // R3 — legend show/hide (solo tap only)
         NavLeft,           // D-pad Left
         NavRight,          // D-pad Right
         NavUp,             // D-pad Up
@@ -513,6 +540,10 @@ private:
     // Persist + sync QS/Theme Shop; enter/leave lite when FT viewer is not holding it.
     void applyBatterySaver(bool enabled);
     void applyConsoleBatteryStatus(int percent, bool charging);
+    // Slow local PSM sample for HOME/Lock chrome (daemon SMI can stall; QS
+    // already polls and was the only path that refreshed %).
+    void sampleConsoleBatteryNow();
+    void tickConsoleBattery(float dt);
     void tickControllerBatteries(float dt);
     void tickDisplayMode();
     void logFrameTapLightSoak(const char* tag);
@@ -684,6 +715,8 @@ private:
     float                    m_backdropSyncSec = 0.f;
     // need_capture_remount poll (first tick checks at once).
     float                    m_ftRemountFilePollSec = 1e9f;
+    float                    m_ftBootElapsedSec = 0.f;
+    bool                     m_ftConfigDirPresent = false;
     bool                     m_ftAsksRemountFile = false;
     static constexpr float   kFrameTapViewerGoneLeaveSec = 4.f;
     // After NeedHeadroom reclaim+ACK, hold focus-only and skip re-reclaim so
@@ -1022,6 +1055,7 @@ private:
     std::vector<std::uint8_t> m_widgetAssetKeepScratch;
     int m_consoleBatteryPercent = 0;
     bool m_consoleBatteryCharging = false;
+    float m_consoleBatteryAge = 15.f; // first sample soon after boot
     std::vector<GlossyIcon::ControllerBattery> m_controllerBatteries;
     float m_controllerBatteryAge = 8.f;
     int m_lastOperationMode = -1;
@@ -1104,7 +1138,8 @@ private:
     bool m_touchOnFocused    = false;
     bool m_touchEditDragActive = false;
     bool m_touchProfileLock = false;
-    bool m_touchProfileLockWasFocused = false;
+    // Hold-on-tile opened Plus-style options; ignore the matching touchUp.
+    bool m_touchLongPressOpenedMenu = false;
     int  m_deferredRefreshFrames = 0;
     bool m_refreshQueued         = false;
     int  m_refreshCooldownFrames = 0;
@@ -1136,6 +1171,7 @@ private:
     int m_backgroundImageRetryAttempts = 0;
     bool m_forceThemeResourceReload   = false;
     std::uint64_t m_gameOptionsTitleId = 0;
+    bool m_gameOptionsMembershipChanged = false;
     std::uint32_t m_folderOptionsId = 0;
     nxui::Widget* m_contextMenuReturnFocus = nullptr;
     nxui::Widget* m_dialogReturnFocus = nullptr;
@@ -1153,6 +1189,10 @@ private:
     bool m_webClockBootSyncStarted = false;
     int  m_webClockBootSyncDelayFrames = 0;
     int  m_webClockBootSyncFailures = 0;
+    int  m_webClockBootInternetChecks = 0;
+    bool m_updateBootCheckStarted = false;
+    int  m_updateBootCheckDelayFrames = 0;
+    int  m_updateBootInternetChecks = 0;
     bool m_deferredStaticTextures = false;
     int  m_deferredProfileFrames = 0;
     struct DeferredProfileList {
@@ -1181,15 +1221,34 @@ private:
     LeaveSplashPhase m_leaveSplashPhase = LeaveSplashPhase::None;
     float m_leaveSplashHoldRemaining = 0.f;
     float m_leaveSplashFade = 0.f;
+    float m_leaveSplashIconWaitSec = 0.f;
     bool m_leaveSplashDrawn = false;
     bool m_leaveMotionFrozen = false;
     bool m_leaveMotionFreezePending = false;
-    static constexpr float kLeaveSplashHoldDur = 0.06f;
-    static constexpr float kLeaveSplashFadeDur = 0.25f;
+    bool m_leaveSplashPendingSidebarReload = false;
+    // HOME suspend return: enough opaque cover for the 1.02× punch to settle,
+    // then a longer dissolve so hitchy frames don't read as stepped alpha.
+    static constexpr float kLeaveSplashHoldDur = 0.14f;
+    static constexpr float kLeaveSplashFadeDur = 0.42f;
+    // Close Software AppletReturn: first frames hitch while FS settles. Hold
+    // opaque through that spike, then a longer fade so alpha isn't 3 giant steps.
+    static constexpr float kCloseReturnSplashHoldDur = 0.28f;
+    static constexpr float kCloseReturnSplashFadeDur = 0.45f;
+    // After min hold, keep cover up until visible tiles + sidebar have art.
+    static constexpr float kLeaveSplashIconWaitMaxSec = 0.90f;
+    float leaveSplashHoldDur() const {
+        return m_heavyAppExitReturn ? kCloseReturnSplashHoldDur : kLeaveSplashHoldDur;
+    }
+    float leaveSplashFadeDur() const {
+        return m_heavyAppExitReturn ? kCloseReturnSplashFadeDur : kLeaveSplashFadeDur;
+    }
+    bool leaveSplashVisibleIconsReady() const;
 
     bool  m_audioInitPending = false;
     bool  m_audioHeldLogged  = false;
     bool m_fastReturnRequested = false;
+    // True for AppletReturn after the title fully exited (not HOME suspend).
+    bool m_heavyAppExitReturn = false;
     bool m_startLocked = false; // MenuStartMode::LockScreen with suspended game
     bool m_parentalLockActive = false; // PlayGuard / stock pctl play-timer lockout
     void requestParentalUnlock(switchu::smi::ParentalAuthMode mode,
@@ -1224,7 +1283,7 @@ private:
     // >=0 while an armed HOME shortcut is pending; <0 idle.
     float m_pendingHomeChordSec[static_cast<std::size_t>(HomeChordShortcut::Count)] = {
         -1.f, -1.f, -1.f, -1.f, -1.f, -1.f, -1.f, -1.f,
-        -1.f, -1.f, -1.f, -1.f, -1.f
+        -1.f, -1.f, -1.f, -1.f, -1.f, -1.f
     };
     // D-pad: fire once after this grace while held, then Application repeats.
     static constexpr float kHomeChordGraceSec = 0.08f;

@@ -44,6 +44,39 @@ void FolderOptionsScreen::buildTabs() {
     auto& i18n = nxui::I18n::instance();
     m_tabs.clear();
 
+    Tab management;
+    management.name = i18n.tr("folder.management", "Management");
+    management.glyph = TabGlyph::System;
+
+    SettingItem open;
+    open.label = i18n.tr("folder.open_title", "Open folder");
+    open.buttonLabel = i18n.tr("button.open", "Open");
+    open.type = ItemType::Action;
+    open.onChange = [this](SettingItem&) { if (m_openCb) m_openCb(); };
+    management.items.push_back(std::move(open));
+
+    SettingItem rename;
+    rename.label = i18n.tr("folder.rename_title", "Folder name");
+    rename.buttonLabel = i18n.tr("button.rename", "Rename");
+    rename.type = ItemType::Action;
+    rename.onChange = [this](SettingItem&) { if (m_renameCb) m_renameCb(); };
+    management.items.push_back(std::move(rename));
+
+    SettingItem danger;
+    danger.type = ItemType::Section;
+    danger.label = i18n.tr("folder.danger_zone", "Remove");
+    management.items.push_back(std::move(danger));
+
+    SettingItem erase;
+    erase.label = i18n.tr("folder.delete", "Delete folder");
+    erase.buttonLabel = i18n.tr("button.delete", "Delete");
+    erase.description = i18n.tr("folder.delete_desc", "Games inside will return to HOME.");
+    erase.type = ItemType::Action;
+    erase.destructive = true;
+    erase.onChange = [this](SettingItem&) { if (m_deleteCb) m_deleteCb(); };
+    management.items.push_back(std::move(erase));
+    m_tabs.push_back(std::move(management));
+
     Tab appearance;
     appearance.name = i18n.tr("folder.appearance", "Appearance");
     appearance.glyph = TabGlyph::Themes;
@@ -127,20 +160,6 @@ void FolderOptionsScreen::buildTabs() {
     };
     appearance.items.push_back(std::move(style));
 
-    SettingItem tileSize;
-    tileSize.label = i18n.tr("folder.tile_size", "Tile size");
-    tileSize.description = i18n.tr(
-        "folder.tile_size_desc",
-        "Change folder tile size on HOME.");
-    tileSize.type = ItemType::Selector;
-    tileSize.options = {"1x1", "2x1", "4x2", "2x2", "2x3"};
-    tileSize.intVal = m_folder.tileSizeIndex;
-    tileSize.onChange = [this](SettingItem& self) {
-        m_folder.tileSizeIndex = std::clamp(self.intVal, 0, 4);
-        if (m_tileSizeCb) m_tileSizeCb(m_folder.tileSizeIndex);
-    };
-    appearance.items.push_back(std::move(tileSize));
-
     SettingItem cover;
     cover.label = i18n.tr("folder.show_cover", "Show cover");
     cover.description = i18n.tr(
@@ -155,6 +174,50 @@ void FolderOptionsScreen::buildTabs() {
     };
     appearance.items.push_back(std::move(cover));
     m_tabs.push_back(std::move(appearance));
+
+    Tab tile;
+    tile.name = i18n.tr("folder.tile_size", "Tile Size");
+    tile.glyph = TabGlyph::TileSize;
+
+    // ASCII "x" avoids mojibake if the source encoding is wrong.
+    // 1x2 dropped — cell aspect (~1:2) can't match poster (2:3); use 2x3.
+    // 3x2 dropped — SGDB "Poster wide" (460x215) crops badly in a 3x2 cell.
+    // 4x2 kept — same 2:1 aspect as 2x1 (larger twin; Hero / Poster wide).
+    struct TileChoice {
+        const char* label;
+        const char* descKey;
+        const char* desc;
+        int cols;
+        int rows;
+    };
+    const TileChoice choices[] = {
+        {"1x1", "folder.tile_size_1x1_desc", "Square · icon or cover", 1, 1},
+        {"2x1", "folder.tile_size_2x1_desc", "Wide · Poster wide", 2, 1},
+        {"4x2", "folder.tile_size_4x2_desc", "Large wide · Poster wide", 4, 2},
+        {"2x2", "folder.tile_size_2x2_desc", "Large square · icon or cover", 2, 2},
+        {"2x3", "folder.tile_size_2x3_desc", "Tall · Poster", 2, 3},
+    };
+    const int selected = std::clamp(m_folder.tileSizeIndex, 0, 4);
+    for (int i = 0; i < 5; ++i) {
+        SettingItem choice;
+        choice.type = ItemType::Choice;
+        choice.choiceGroup = "tile_size";
+        choice.label = choices[i].label;
+        choice.description = i18n.tr(choices[i].descKey, choices[i].desc);
+        choice.intVal = i;
+        choice.boolVal = (i == selected);
+        choice.anim01 = choice.boolVal ? 1.f : 0.f;
+        choice.previewSpanCols = choices[i].cols;
+        choice.previewSpanRows = choices[i].rows;
+        choice.previewGridCols = 4;
+        choice.previewGridRows = 3;
+        choice.onChange = [this](SettingItem& self) {
+            m_folder.tileSizeIndex = std::clamp(self.intVal, 0, 4);
+            if (m_tileSizeCb) m_tileSizeCb(m_folder.tileSizeIndex);
+        };
+        tile.items.push_back(std::move(choice));
+    }
+    m_tabs.push_back(std::move(tile));
 
     Tab artwork;
     artwork.name = i18n.tr("folder.steamgriddb", "SteamGridDB");
@@ -286,39 +349,6 @@ void FolderOptionsScreen::buildTabs() {
               "Applies to 1x1 and 2x2.",
               m_folder.hasCustomSquareCover, ArtAction::SquareCover);
     m_tabs.push_back(std::move(artwork));
-
-    Tab management;
-    management.name = i18n.tr("folder.management", "Management");
-    management.glyph = TabGlyph::System;
-
-    SettingItem open;
-    open.label = i18n.tr("folder.open_title", "Open folder");
-    open.buttonLabel = i18n.tr("button.open", "Open");
-    open.type = ItemType::Action;
-    open.onChange = [this](SettingItem&) { if (m_openCb) m_openCb(); };
-    management.items.push_back(std::move(open));
-
-    SettingItem rename;
-    rename.label = i18n.tr("folder.rename_title", "Folder name");
-    rename.buttonLabel = i18n.tr("button.rename", "Rename");
-    rename.type = ItemType::Action;
-    rename.onChange = [this](SettingItem&) { if (m_renameCb) m_renameCb(); };
-    management.items.push_back(std::move(rename));
-
-    SettingItem danger;
-    danger.type = ItemType::Section;
-    danger.label = i18n.tr("folder.danger_zone", "Remove");
-    management.items.push_back(std::move(danger));
-
-    SettingItem erase;
-    erase.label = i18n.tr("folder.delete", "Delete folder");
-    erase.buttonLabel = i18n.tr("button.delete", "Delete");
-    erase.description = i18n.tr("folder.delete_desc", "Games inside will return to HOME.");
-    erase.type = ItemType::Action;
-    erase.destructive = true;
-    erase.onChange = [this](SettingItem&) { if (m_deleteCb) m_deleteCb(); };
-    management.items.push_back(std::move(erase));
-    m_tabs.push_back(std::move(management));
 
     m_cachedTabContentWidgets.clear();
     m_cachedTabContentWidgets.resize(m_tabs.size());

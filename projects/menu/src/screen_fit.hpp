@@ -23,8 +23,27 @@ bool initScreenFitLayer(std::uint64_t managedLayerId);
 // cache is often stale).
 bool applyScreenUnderscan(int operationMode = -1);
 
+// Reset display magnification to the full logical resolution. Call on undock
+// and when leaving SwitchU so a docked underscan/720p-island pass cannot stick
+// after disable (vi magnification is system-wide).
+bool restoreTvDisplayMagnification();
+
+// Cycle omm AudioVisual (DisableAudioVisual -> EnableAudioVisual) to apply
+// SetSysTvSettings (resolution, RGB range, underscan) live without undocking.
+bool reapplyTvOutput();
+
+// tv.underscan from setsys: 0 = 100% (full screen) … 20 = 80%. Read returns
+// false when setsys is unavailable.
+bool readTvUnderscan(std::uint32_t& outUnderscan);
+// Store tv.underscan (clamped to 0..20) and re-sync HDMI once via reapplyTvOutput.
+bool setTvUnderscanAndApply(std::uint32_t underscan);
+
 // Rotate the default NWindow for Flip-Grip / TATE. UI framebuffer stays
 // 1280×720; pair with Input::setDisplayOrientation so touch/sticks match.
 bool applyHomeOrientation(HomeOrientation orientation);
+
+// True when the console is currently docked (TV / Console mode), using the
+// daemon-forwarded operation mode when known so stale libnx caches don't lie.
+bool isConsoleDocked();
 
 } // namespace switchu::menu

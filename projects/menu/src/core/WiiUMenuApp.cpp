@@ -541,6 +541,13 @@ void WiiUMenuApp::setStartupStatus(const switchu::smi::SystemStatus& status, boo
     // Keep fast-return splash for normal AppletReturn / title resume only.
     m_fastReturnRequested = !m_startLocked
         && (fastReturn || status.suspended_app_id != 0);
+    // AppletReturn after Close Software / homebrew Exit has no suspended title.
+    // HOME return keeps the game resident; app-exit return contends with FS
+    // teardown — use a heavier soft-land so nav stays smooth.
+    m_heavyAppExitReturn = m_fastReturnRequested
+        && status.suspended_app_id == 0
+        && !startupBoot
+        && !m_startLocked;
     // Public HTTPS Date once per console boot. HOME restarts after homebrew;
     // the daemon keeps the session flag and the RTC keeps ticking.
     // LockScreen wake often has a dead time:s session — always allow sync even
@@ -577,21 +584,26 @@ bool WiiUMenuApp::presentInitialFrame(nxui::Renderer& ren) {
     if (LeaveFrameCache::load(m_leaveSession, image) && image.valid()
         && m_leaveSplashTex.loadFromPixels(app().gpu(), ren,
                                            image.rgba.data(), image.width, image.height)) {
-        // Micro scale punch starts at 1.02× (eases to 1.0 over hold+fade).
-        constexpr float kPunch = 1.02f;
-        const float w = 1280.f * kPunch;
-        const float h = 720.f * kPunch;
+        // Close Software / app-exit AppletReturn: frosted cover only — no 1.02×
+        // punch so it feels like the menu never left. Launch / HOME suspend keep zoom.
+        const float punch = m_heavyAppExitReturn ? 1.f : 1.02f;
+        const float w = 1280.f * punch;
+        const float h = 720.f * punch;
         ren.drawTexture(&m_leaveSplashTex,
                         {(1280.f - w) * 0.5f, (720.f - h) * 0.5f, w, h});
         m_leaveSplashDrawn = true;
         m_leaveSplashPhase = LeaveSplashPhase::Hold;
-        m_leaveSplashHoldRemaining = kLeaveSplashHoldDur;
+        m_leaveSplashHoldRemaining = leaveSplashHoldDur();
         m_leaveSplashFade = 1.f;
+        m_leaveSplashIconWaitSec = 0.f;
+        m_leaveSplashPendingSidebarReload = false;
         m_leaveMotionFreezePending = true;
-        DebugLog::log("[leave] splash %dx%d page=%d folder=%u focus=%016lX",
+        DebugLog::log("[leave] splash %dx%d page=%d folder=%u focus=%016lX punch=%.2f closeReturn=%d hold=%.2f",
                       image.width, image.height, m_leaveSession.page,
                       m_leaveSession.openFolderId,
-                      static_cast<unsigned long>(m_leaveSession.focusTitleId));
+                      static_cast<unsigned long>(m_leaveSession.focusTitleId),
+                      punch, m_heavyAppExitReturn ? 1 : 0,
+                      leaveSplashHoldDur());
         return true;
     }
 
@@ -910,6 +922,64 @@ void WiiUMenuApp::setLeaveMotionFrozen(bool frozen) {
     }
 }
 
+bool WiiUMenuApp::leaveSplashVisibleIconsReady() const {
+    // Fast return skips sidebar/grid uploads until deferred drain under Hold.
+    // Don't dissolve until that work finished — empty pages would otherwise
+    // look "ready" and reveal blank side-panel glyphs.
+    if (m_deferredInitialAssetFrames > 0 || m_leaveSplashPendingSidebarReload)
+        return false;
+
+    auto sidebarIconsReady = [](const auto& buttons) {
+        for (const auto& btn : buttons) {
+            if (!btn)
+                continue;
+            const auto* icon = btn->icon();
+            if (!icon || !icon->valid())
+                return false;
+        }
+        return true;
+    };
+    if (!sidebarIconsReady(m_sidebar.leftButtons())
+        || !sidebarIconsReady(m_sidebar.rightButtons()))
+        return false;
+
+    if (!m_grid)
+        return true;
+    int page = 0;
+    int pageSize = 1;
+    if (m_appLayoutMode == AppLayoutMode::DynamicLine) {
+        page = std::max(0, m_grid->focusedGlobalIndex());
+        pageSize = 1;
+    } else {
+        page = m_grid->currentPage();
+        pageSize = std::max(1, m_grid->iconsPerPage());
+    }
+    if (m_iconStreamer.needsVisibleLoads(page, pageSize))
+        return false;
+
+    const auto& icons = m_grid->allIcons();
+    const int total = static_cast<int>(icons.size());
+    int begin = page * pageSize;
+    int end = std::min(total, begin + pageSize);
+    if (pageSize == 1) {
+        begin = std::max(0, page - 2);
+        end = std::min(total, page + 3);
+    }
+    for (int i = begin; i < end; ++i) {
+        const auto& icon = icons[static_cast<size_t>(i)];
+        if (!icon || icon->titleId() == 0)
+            continue;
+        const bool hasArt =
+            (icon->texture() && icon->texture()->valid())
+            || (icon->tallGamePoster() && icon->tallGamePoster()->valid())
+            || (icon->giftTexture() && icon->giftTexture()->valid())
+            || (icon->wideGameHero() && icon->wideGameHero()->valid());
+        if (!hasArt)
+            return false;
+    }
+    return true;
+}
+
 void WiiUMenuApp::updateLeaveSplashHandoff(float dt) {
     if (m_leaveMotionFreezePending && m_background) {
         setLeaveMotionFrozen(true);
@@ -922,23 +992,48 @@ void WiiUMenuApp::updateLeaveSplashHandoff(float dt) {
         }
     }
 
+    // First post-init frames often hitch (100–400ms). Don't let one dt eat the
+    // whole hold/fade — that reads as a stepped/choppy splash. Fade uses a
+    // tighter cap so HOME punch-dissolve keeps finer alpha steps under hitch.
+    const float splashDt = std::min(dt,
+        m_leaveSplashPhase == LeaveSplashPhase::Fade ? (1.f / 45.f) : (1.f / 30.f));
+
     if (m_leaveSplashPhase == LeaveSplashPhase::Hold) {
-        m_leaveSplashHoldRemaining -= dt;
-        if (m_leaveSplashHoldRemaining <= 0.f) {
-            m_leaveSplashHoldRemaining = 0.f;
-            m_leaveSplashPhase = LeaveSplashPhase::Fade;
-            DebugLog::log("[leave] splash crossfade begin");
+        m_leaveSplashHoldRemaining -= splashDt;
+        if (m_leaveSplashHoldRemaining > 0.f)
+            return;
+        m_leaveSplashHoldRemaining = 0.f;
+
+        // Fast return (HOME + Close): keep cover up until grid art is ready.
+        // Loads run under opaque Hold; Fade stays upload-free + dt-clamped so
+        // the dissolve/punch stays smooth.
+        if (m_fastReturnRequested && !leaveSplashVisibleIconsReady()) {
+            m_leaveSplashIconWaitSec += splashDt;
+            if (m_leaveSplashIconWaitSec < kLeaveSplashIconWaitMaxSec)
+                return;
+            DebugLog::log("[leave] splash icon wait timeout (%.2fs) — fading anyway",
+                          m_leaveSplashIconWaitSec);
         }
+
+        m_leaveSplashPhase = LeaveSplashPhase::Fade;
+        DebugLog::log("[leave] splash crossfade begin iconWait=%.2fs ready=%d closeReturn=%d",
+                      m_leaveSplashIconWaitSec,
+                      leaveSplashVisibleIconsReady() ? 1 : 0,
+                      m_heavyAppExitReturn ? 1 : 0);
         return;
     }
 
     if (m_leaveSplashPhase == LeaveSplashPhase::Fade) {
-        m_leaveSplashFade = std::max(0.f, m_leaveSplashFade - dt / kLeaveSplashFadeDur);
+        m_leaveSplashFade = std::max(0.f, m_leaveSplashFade - splashDt / leaveSplashFadeDur());
         if (m_leaveSplashFade <= 0.f) {
             m_leaveSplashFade = 0.f;
             m_leaveSplashPhase = LeaveSplashPhase::None;
             releaseLeaveSplashGpu("fade-done");
             setLeaveMotionFrozen(false);
+            if (m_leaveSplashPendingSidebarReload) {
+                m_leaveSplashPendingSidebarReload = false;
+                reloadSidebarIcons();
+            }
             if (m_lockViewActive || m_startLocked) {
                 DebugLog::log("[leave] splash handoff skipped (lock view)");
                 return;
@@ -1035,10 +1130,12 @@ bool WiiUMenuApp::onCreate() {
                   m_ftViewerReclaimForced ? "forced" : "only when memory is short",
                   kFtViewerReclaimFlag);
     m_ftCaptureRemountProbed = true;
+    m_ftConfigDirPresent = directoryExists("sdmc:/config/switch-frame-tap");
     m_ftCaptureRemountNeeded = !m_frameTapStatus.available();
-    DebugLog::log("[ft-light] capture remount %s (FT up at onCreate=%d)",
+    DebugLog::log("[ft-light] capture remount %s (FT up at onCreate=%d cfgDir=%d)",
                   m_ftCaptureRemountNeeded ? "armed (boot-before-mitm)" : "not needed",
-                  m_frameTapStatus.available() ? 1 : 0);
+                  m_frameTapStatus.available() ? 1 : 0,
+                  m_ftConfigDirPresent ? 1 : 0);
     {
         if (FILE* f = std::fopen("sdmc:/config/SwitchU/ft_capture_remount.txt", "w")) {
             std::fputs(m_ftCaptureRemountNeeded ? "armed\n" : "skip\n", f);
@@ -1366,6 +1463,9 @@ void WiiUMenuApp::onDestroy() {
     bluetooth::Finalize();
 
 #ifdef SWITCHU_MENU
+    // Clear system-wide TV magnification before yielding qlaunch so a docked
+    // underscan / mistaken 720p-island pass cannot survive Disable SwitchU.
+    switchu::menu::restoreTvDisplayMagnification();
     switchu::menu::smi_cmd::menuClosing();
 #endif
     if (m_layoutDirty)
@@ -1732,6 +1832,37 @@ void WiiUMenuApp::ensurePortraitLayoutEditable() {
     (void)wasSeparate;
 }
 
+bool WiiUMenuApp::isTitleOnLandscapeHome(std::uint64_t titleId) const {
+    return m_folderStore.isOnHome(
+        titleId, switchu::folders::FolderStore::HomeSurface::Landscape);
+}
+
+bool WiiUMenuApp::isTitleOnPortraitHome(std::uint64_t titleId) const {
+    if (!m_config.separatePortraitLayout)
+        return isTitleOnLandscapeHome(titleId);
+    return m_folderStore.isOnHome(
+        titleId, switchu::folders::FolderStore::HomeSurface::Portrait);
+}
+
+bool WiiUMenuApp::isTitleOnActiveHome(std::uint64_t titleId) const {
+    return m_homeLayout.isPortrait()
+        ? isTitleOnPortraitHome(titleId)
+        : isTitleOnLandscapeHome(titleId);
+}
+
+bool WiiUMenuApp::ensureAllTitlesHaveMembership() {
+    std::vector<std::uint64_t> ids;
+    ids.reserve(m_allApps.size());
+    for (const auto& app : m_allApps) {
+        if (app.titleId != 0 && app.isApplication())
+            ids.push_back(app.titleId);
+    }
+    if (!m_folderStore.ensureAllMinimumMemberships(ids, m_config.separatePortraitLayout))
+        return false;
+    m_folderStore.save();
+    return true;
+}
+
 void WiiUMenuApp::setSeparatePortraitLayout(bool enabled) {
     if (m_config.separatePortraitLayout == enabled)
         return;
@@ -1739,15 +1870,28 @@ void WiiUMenuApp::setSeparatePortraitLayout(bool enabled) {
     m_config.save();
     if (enabled) {
         if (m_portraitLayoutSlots.empty()) {
+            m_folderStore.seedPortraitOverridesFromLandscape();
+            m_folderStore.save();
             refreshDerivedPortraitLayout();
             m_portraitLayoutSlots = m_derivedPortraitSlots;
             m_layoutDirty = true;
             saveMenuLayout();
         }
-    } else if (m_homeLayout.isPortrait()) {
-        // Fall back to landscape-derived projection; keep portraitSlots stored
-        // so re-enabling restores the user's portrait arrangement.
-        refreshDerivedPortraitLayout();
+    } else {
+        // Any title whose only membership was Portrait Home must not vanish
+        // when Portrait falls back to Landscape.
+        ensureAllTitlesHaveMembership();
+        if (m_homeLayout.isPortrait()) {
+            // Fall back to landscape-derived projection; keep portraitSlots stored
+            // so re-enabling restores the user's portrait arrangement.
+            refreshDerivedPortraitLayout();
+        }
+    }
+    if (m_settings) {
+        m_settings->setHomeOrientationState(m_config.homeOrientation,
+                                            m_config.homeOrientationButton,
+                                            m_config.homeOrientationCycle,
+                                            m_config.separatePortraitLayout);
     }
     if (m_openFolderId == 0 && m_grid && !m_allApps.empty())
         reflowHomeGrid();
@@ -2804,13 +2948,24 @@ void WiiUMenuApp::composeRootPending(std::vector<PendingApp>& apps) {
         m_allApps.push_back(std::move(entry));
     }
     normalizeWidgetPlacements();
+    ensureAllTitlesHaveMembership();
 
     std::unordered_map<uint64_t, PendingApp> byId;
     byId.reserve(apps.size() + m_folderStore.all().size() + m_widgetStore.all().size());
     std::vector<uint64_t> itemOrder;
     itemOrder.reserve(apps.size() + m_folderStore.all().size() + m_widgetStore.all().size());
+    std::unordered_set<uint64_t> landAllowed;
+    landAllowed.reserve(apps.size() + m_folderStore.all().size() + m_widgetStore.all().size());
+    std::vector<uint64_t> landItemOrder;
+    landItemOrder.reserve(apps.size() + m_folderStore.all().size() + m_widgetStore.all().size());
     for (auto& app : apps) {
-        if (app.titleId != 0 && m_folderStore.folderForTitle(app.titleId) == 0) {
+        if (app.titleId == 0)
+            continue;
+        if (isTitleOnLandscapeHome(app.titleId)) {
+            landAllowed.insert(app.titleId);
+            landItemOrder.push_back(app.titleId);
+        }
+        if (isTitleOnActiveHome(app.titleId)) {
             const auto gameSize = switchu::widgets::demoteGameTileToFit(
                 gameGridSize(app.titleId, m_appLayoutMode), cols, rows);
             app.widgetColumns = gameSize.columns;
@@ -2836,6 +2991,8 @@ void WiiUMenuApp::composeRootPending(std::vector<PendingApp>& apps) {
             item.widgetColumns = folderSize.columns;
             item.widgetRows = folderSize.rows;
         }
+        landAllowed.insert(item.titleId);
+        landItemOrder.push_back(item.titleId);
         itemOrder.push_back(item.titleId);
         byId.emplace(item.titleId, std::move(item));
     }
@@ -2856,6 +3013,8 @@ void WiiUMenuApp::composeRootPending(std::vector<PendingApp>& apps) {
         item.widgetColumns = effectiveSize.columns;
         item.widgetRows = effectiveSize.rows;
         item.widgetAssetRef = widget.assetRef;
+        landAllowed.insert(item.titleId);
+        landItemOrder.push_back(item.titleId);
         itemOrder.push_back(item.titleId);
         byId.emplace(item.titleId, std::move(item));
     }
@@ -2865,18 +3024,18 @@ void WiiUMenuApp::composeRootPending(std::vector<PendingApp>& apps) {
     {
         std::vector<uint64_t>& land = m_layoutSlots;
         if (land.empty())
-            land = itemOrder;
+            land = landItemOrder;
         std::unordered_set<uint64_t> landPlaced;
-        landPlaced.reserve(byId.size());
+        landPlaced.reserve(landAllowed.size());
         for (auto& slotTid : land) {
             if (slotTid == 0) continue;
-            if (!byId.count(slotTid) || landPlaced.count(slotTid)) {
+            if (!landAllowed.count(slotTid) || landPlaced.count(slotTid)) {
                 slotTid = 0;
                 continue;
             }
             landPlaced.insert(slotTid);
         }
-        for (uint64_t itemId : itemOrder) {
+        for (uint64_t itemId : landItemOrder) {
             if (itemId == 0 || landPlaced.count(itemId)) continue;
             const std::size_t free = firstFreeSlot(
                 land, landCols, landPerPage, m_appLayoutMode == AppLayoutMode::Grid,
@@ -3085,8 +3244,16 @@ GridModel WiiUMenuApp::buildRootFolderModel() {
     const int landPerPage = std::max(1, landCols * landRows);
     const bool derivedPortrait = portraitLayoutDerived();
     std::unordered_map<std::uint64_t, AppEntry> entries;
+    std::unordered_set<std::uint64_t> landAllowed;
+    std::vector<std::uint64_t> landOrder;
     for (const auto& app : m_allApps) {
-        if (m_folderStore.folderForTitle(app.titleId) == 0) {
+        if (app.titleId == 0)
+            continue;
+        if (isTitleOnLandscapeHome(app.titleId)) {
+            landAllowed.insert(app.titleId);
+            landOrder.push_back(app.titleId);
+        }
+        if (isTitleOnActiveHome(app.titleId)) {
             AppEntry effective = app;
             const auto size = switchu::widgets::demoteGameTileToFit(
                 gameGridSize(app.titleId, m_appLayoutMode), columns, rows);
@@ -3112,6 +3279,8 @@ GridModel WiiUMenuApp::buildRootFolderModel() {
             entry.widgetColumns = size.columns;
             entry.widgetRows = size.rows;
         }
+        landAllowed.insert(entry.titleId);
+        landOrder.push_back(entry.titleId);
         entries.emplace(entry.titleId, std::move(entry));
     }
     for (const auto& widget : m_widgetStore.all()) {
@@ -3129,21 +3298,30 @@ GridModel WiiUMenuApp::buildRootFolderModel() {
         entry.widgetColumns = size.columns;
         entry.widgetRows = size.rows;
         entry.widgetAssetRef = widget.assetRef;
+        landAllowed.insert(entry.titleId);
+        landOrder.push_back(entry.titleId);
         entries.emplace(entry.titleId, std::move(entry));
     }
 
     const int perPage = std::max(1, columns * rows);
     // Maintain canonical landscape slots against Interface dims only.
     if (m_layoutSlots.empty()) {
-        for (const auto& app : m_allApps)
-            if (entries.count(app.titleId)) m_layoutSlots.push_back(app.titleId);
-        for (const auto& folder : m_folderStore.all())
-            m_layoutSlots.push_back(folderTitleId(folder.id));
-        for (const auto& widget : m_widgetStore.all())
-            m_layoutSlots.push_back(switchu::widgets::widgetTitleId(widget.id));
+        m_layoutSlots = landOrder;
     }
-    for (const auto& pair : entries) {
-        if (std::find(m_layoutSlots.begin(), m_layoutSlots.end(), pair.first) == m_layoutSlots.end()) {
+    {
+        std::unordered_set<std::uint64_t> landSeen;
+        for (auto& slotTid : m_layoutSlots) {
+            if (slotTid == 0) continue;
+            if (!landAllowed.count(slotTid) || landSeen.count(slotTid)) {
+                slotTid = 0;
+                m_layoutDirty = true;
+                continue;
+            }
+            landSeen.insert(slotTid);
+        }
+    }
+    for (const std::uint64_t itemId : landOrder) {
+        if (std::find(m_layoutSlots.begin(), m_layoutSlots.end(), itemId) == m_layoutSlots.end()) {
             const std::size_t free = firstFreeSlot(
                 m_layoutSlots, landCols, landPerPage,
                 m_appLayoutMode == AppLayoutMode::Grid,
@@ -3160,8 +3338,8 @@ GridModel WiiUMenuApp::buildRootFolderModel() {
                     return std::pair<int, int>{std::max(1, size.columns),
                                                std::max(1, size.rows)};
                 });
-            if (free >= m_layoutSlots.size()) m_layoutSlots.push_back(pair.first);
-            else m_layoutSlots[free] = pair.first;
+            if (free >= m_layoutSlots.size()) m_layoutSlots.push_back(itemId);
+            else m_layoutSlots[free] = itemId;
             m_layoutDirty = true;
         }
     }
@@ -3184,7 +3362,20 @@ GridModel WiiUMenuApp::buildRootFolderModel() {
             m_portraitLayoutSlots = m_derivedPortraitSlots;
             m_layoutDirty = true;
         }
-        // Keep separate portrait slots aware of newly installed titles.
+        // Remove titles unchecked from Portrait Home & dedupe.
+        {
+            std::unordered_set<std::uint64_t> portSeen;
+            for (auto& slotTid : m_portraitLayoutSlots) {
+                if (slotTid == 0) continue;
+                if (!entries.count(slotTid) || portSeen.count(slotTid)) {
+                    slotTid = 0;
+                    m_layoutDirty = true;
+                    continue;
+                }
+                portSeen.insert(slotTid);
+            }
+        }
+        // Keep separate portrait slots aware of newly installed / checked titles.
         for (const auto& pair : entries) {
             if (std::find(m_portraitLayoutSlots.begin(), m_portraitLayoutSlots.end(),
                           pair.first) != m_portraitLayoutSlots.end())
@@ -6498,20 +6689,27 @@ void WiiUMenuApp::closeFolder(bool preserveEditMode, bool animated) {
 }
 
 void WiiUMenuApp::paceShelfAfterOverlayClose() {
-    if (!preferSingleRowPosters())
+    if (!preferSingleRowPosters() && !m_heavyAppExitReturn)
         return;
     // Same hitch class as HOME return: folder / keyboard / SGDB leave dump
     // focus onto the poster shelf and used to schedule streamer + hero
     // neighbour I/O together. Tight radius + deferred/paced preload first.
-    m_deferBackdropPreloadSec = std::max(m_deferBackdropPreloadSec, 2.0f);
-    m_returnPreloadPaceSec = std::max(m_returnPreloadPaceSec, 4.0f);
+    // Heavy app-exit return: longer hold — title teardown still thrashing SD.
+    const float deferSec = m_heavyAppExitReturn ? 3.5f : 2.0f;
+    const float paceSec = m_heavyAppExitReturn ? 6.0f : 4.0f;
+    m_deferBackdropPreloadSec = std::max(m_deferBackdropPreloadSec, deferSec);
+    m_returnPreloadPaceSec = std::max(m_returnPreloadPaceSec, paceSec);
     m_frameTapStatus.probe(0.f, 0.f);
-    if (m_frameTapStatus.viewerConnected())
+    if (m_frameTapStatus.viewerConnected()) {
         m_iconStreamer.startSoftLanding(2.0f, 2, 0.f, kFrameTapLightBrowseRadius);
-    else
+    } else if (m_heavyAppExitReturn) {
+        m_iconStreamer.startSoftLanding(4.0f, 1, 3.0f, 2);
+        DebugLog::log("[leave] heavy app-exit soft-land 4.0+3.0");
+    } else {
         m_iconStreamer.startSoftLanding(2.0f, 2, 1.75f, 3);
+    }
     if (m_steamGridDbBackdrop)
-        m_steamGridDbBackdrop->setPreloadMinInterval(0.45f);
+        m_steamGridDbBackdrop->setPreloadMinInterval(m_heavyAppExitReturn ? 0.70f : 0.45f);
 }
 
 void WiiUMenuApp::finishCloseFolder(std::uint32_t oldId, bool preserveEditMode) {
@@ -6642,7 +6840,8 @@ void WiiUMenuApp::resumeSuspendedApplication(std::uint64_t titleId,
 
 void WiiUMenuApp::activateApplication(GlossyIcon* source, AppEntry* entry,
                                       std::uint64_t titleId,
-                                      const std::string& launchTitle) {
+                                      const std::string& launchTitle,
+                                      bool skipCloseConfirm) {
     if (!source || titleId == 0) return;
 
     // Gift wrap: A unwraps in place — never launch / resume while wrapped.
@@ -6714,6 +6913,42 @@ void WiiUMenuApp::activateApplication(GlossyIcon* source, AppEntry* entry,
         focusManager().setFocus(m_dialog.get());
         return;
     }
+
+#ifdef SWITCHU_MENU
+    const std::uint64_t suspended = m_launcher.suspendedTitleId();
+    if (!skipCloseConfirm && suspended != 0 && suspended != titleId && m_dialog) {
+        std::string suspendedName = "Software";
+        for (const auto& app : m_allApps) {
+            if (app.titleId == suspended && !app.title.empty()) {
+                suspendedName = app.title;
+                break;
+            }
+        }
+        auto& i18n = nxui::I18n::instance();
+        const std::string targetName = launchTitle.empty()
+            ? i18n.tr("game.software", "this software")
+            : launchTitle;
+        m_dialogReturnFocus = source;
+        m_audio.playSfx(Sfx::ModalShow);
+        m_dialog->show(
+            i18n.tr("game.switch_title", "Close running software?"),
+            i18n.tr("game.close_prefix", "Close") + std::string(" ") + suspendedName
+                + i18n.tr("game.switch_to_mid", " to open ") + targetName
+                + i18n.tr("game.close_suffix", "?\nUnsaved progress will be lost."),
+            {
+                {i18n.tr("button.cancel", "Cancel"), [this]() {}, true},
+                {i18n.tr("album.fullram.close_open", "Close & Open"),
+                 [this, source, entry, titleId, launchTitle]() {
+                     activateApplication(source, entry, titleId, launchTitle, true);
+                 }, true},
+            },
+            1,
+            {}
+        );
+        focusManager().setFocus(m_dialog.get());
+        return;
+    }
+#endif
 
     // Launch zoom must match the on-grid tile: 1x1 → icon, 2x3 → tall poster,
     // 2x1/4x2 → landscape wide art. Never force a single-row poster onto other
@@ -7822,9 +8057,19 @@ std::shared_ptr<GlossyIcon> WiiUMenuApp::makeIcon(const AppEntry& entry) {
     icon->setAccessibilityRole(entry.isGameCard()
         ? i18n.tr("accessibility.roles.game_card", "game card")
         : i18n.tr("accessibility.roles.game", "game"));
-    icon->setAccessibilityHint(entry.isLaunchable()
-        ? i18n.tr("accessibility.hints.game_launchable", "A to launch. Plus for options. Y to move. ZL or ZR to change page.")
-        : i18n.tr("accessibility.hints.game_blocked", "A to show why this item is blocked."));
+    if (!entry.isLaunchable()) {
+        icon->setAccessibilityHint(i18n.tr(
+            "accessibility.hints.game_blocked",
+            "A to show why this item is blocked."));
+    } else if (m_config.giftWrapNewInstalls) {
+        icon->setAccessibilityHint(i18n.tr(
+            "accessibility.hints.game_launchable_rewrap",
+            "A to launch. Plus for options. Hold Plus to rewrap as a gift. Y to move. ZL or ZR to change page."));
+    } else {
+        icon->setAccessibilityHint(i18n.tr(
+            "accessibility.hints.game_launchable",
+            "A to launch. Plus for options. Y to move. ZL or ZR to change page."));
+    }
     // Texture is set by IconStreamer::onPageChanged() — not here.
     icon->setCornerRadius(m_theme.iconCornerRadius);
     icon->setLoadingColor(m_theme.cursorNormal);
@@ -8317,8 +8562,13 @@ void WiiUMenuApp::buildGrid() {
     if (fastReturn) {
         // Application updates once before presenting its first frame. Two ticks
         // keep sidebar uploads off the pre-first-frame critical path.
-        m_deferredInitialAssetFrames = 2;
-        DebugLog::log("[init] return path: deferring initial icon/sidebar uploads");
+        // App-exit return: a few more frames — SD is often still busy.
+        m_deferredInitialAssetFrames = m_heavyAppExitReturn ? 5 : 2;
+        DebugLog::log("[init] return path: deferring initial icon/sidebar uploads "
+                      "frames=%d heavyExit=%d",
+                      m_deferredInitialAssetFrames, m_heavyAppExitReturn ? 1 : 0);
+        if (m_heavyAppExitReturn && m_grid && !leaveSplashActive())
+            paceShelfAfterOverlayClose();
     } else if (m_grid) {
         // Load textures for the initial visible page.
         int page = 0, pageSize = 1;
@@ -8362,7 +8612,7 @@ void WiiUMenuApp::buildGrid() {
     SidebarManager::Actions sidebarActions;
 #ifdef SWITCHU_MENU
     sidebarActions.onAlbum = [this]() {
-        scheduleLeaveCapture([this]() { m_launcher.launchAlbum(); });
+        handleAlbumAction();
     };
     sidebarActions.onMiiEditor = [this]() {
         scheduleLeaveCapture([this]() { m_launcher.launchMiiEditor(); });
@@ -8459,6 +8709,15 @@ void WiiUMenuApp::buildGrid() {
     };
 
     m_sidebar.build(app().gpu(), app().renderer(), SD_ASSETS, sidebarActions);
+#ifdef SWITCHU_MENU
+    if (auto* albumBtn = m_sidebar.albumButton()) {
+        albumBtn->addAction(static_cast<uint64_t>(nxui::Button::Plus), [this]() {
+            if (handleAccessibilityToggleCombo())
+                return;
+            armHomeChordShortcut(HomeChordShortcut::Properties);
+        });
+    }
+#endif
     configureDynamicLineNavigation();
     if (!fastReturn)
         reloadSidebarIcons();
@@ -9042,6 +9301,25 @@ void WiiUMenuApp::finalizeRefresh() {
         return;
     }
 
+    // Detect a newly inserted gamecard (e.g. cart hot-swapped while on HOME)
+    // so we can auto-focus its tile without altering the user's layout (#252).
+    std::uint64_t newlyInsertedGameCard = 0;
+    for (const auto& entry : refreshedModel.entries()) {
+        if (!entry.isGameCardInserted())
+            continue;
+        bool wasInserted = false;
+        for (const auto& prev : m_model.entries()) {
+            if (prev.titleId == entry.titleId) {
+                wasInserted = prev.isGameCardInserted();
+                break;
+            }
+        }
+        if (!wasInserted) {
+            newlyInsertedGameCard = entry.titleId;
+            break;
+        }
+    }
+
     // Keep already-uploaded textures mapped by title. Destroying and
     // rebuilding the complete streamer here forced a GPU idle and made every
     // icon reappear progressively after even a one-title catalogue change.
@@ -9057,8 +9335,13 @@ void WiiUMenuApp::finalizeRefresh() {
     m_editBoundIcon = nullptr;
     m_editSourceIcon = nullptr;
 
-    const std::uint64_t focusId = m_refreshPrevFocusTitleId;
+    std::uint64_t focusId = m_refreshPrevFocusTitleId;
     m_refreshPrevFocusTitleId = 0;
+    if (newlyInsertedGameCard != 0 && m_openFolderId == 0) {
+        focusId = newlyInsertedGameCard;
+        DebugLog::log("[refresh] auto-focusing newly inserted gamecard 0x%016lX",
+                      static_cast<unsigned long>(newlyInsertedGameCard));
+    }
     if (m_openFolderId != 0) {
         applyDisplayModel(buildOpenFolderModel(m_openFolderId), focusId, false,
                           {}, true);
@@ -9070,7 +9353,7 @@ void WiiUMenuApp::finalizeRefresh() {
 
     // Layout-aware rebuild (compacts empty pads in single-row).
     applyDisplayModel(buildRootFolderModel(), focusId, false, {}, true);
-    if (m_appLayoutMode == AppLayoutMode::Grid && m_refreshPrevPage > 0)
+    if (newlyInsertedGameCard == 0 && m_appLayoutMode == AppLayoutMode::Grid && m_refreshPrevPage > 0)
         m_grid->setPage(m_refreshPrevPage);
 
     int page = 0, pageSize = 1;
@@ -9177,6 +9460,8 @@ void WiiUMenuApp::leaveSystemSleep() {
 
     if (m_config.lockScreenEnabled)
         enterLockView(true);
+    else
+        sampleConsoleBatteryNow();
     DebugLog::log("[power] wake: lockView=%d", m_lockViewActive ? 1 : 0);
 
     // The vi layer/swapchain goes stale across sleep: PresentQueue::acquireImage
@@ -9211,6 +9496,7 @@ void WiiUMenuApp::enterLockView(bool instant) {
     if (m_lockViewActive && m_lockScreen->isActive()) {
         m_lockScreen->rearmInput();
         m_lockScreen->refreshNow();
+        sampleConsoleBatteryNow();
         if (m_contentLayer)
             m_contentLayer->setVisible(false);
         if (m_bgLayer)
@@ -9250,8 +9536,8 @@ void WiiUMenuApp::enterLockView(bool instant) {
     m_lockScreen->setGameIcon(std::move(gameIcon), iconW, iconH);
     m_lockScreen->setSuspendedTitle(suspendedGame, canResume);
 
-    if (m_consoleBatteryPercent > 0)
-        m_lockScreen->setBatteryStatus(m_consoleBatteryPercent, m_consoleBatteryCharging);
+    // Fresh PSM sample — do not paint Lock from a stale HOME cache.
+    sampleConsoleBatteryNow();
     m_lockScreen->setUse12HourClock(m_config.clockUse12Hour);
     m_lockScreen->setTransition(static_cast<LockScreen::Transition>(
         std::clamp(m_config.lockScreenTransition, 0, 3)));
@@ -9964,7 +10250,9 @@ void WiiUMenuApp::applyConsoleBatteryStatus(int percent, bool charging) {
         m_battery->setBatteryStatus(static_cast<uint32_t>(percent), charging);
     if (m_quickSettings)
         m_quickSettings->setBatteryStatus(percent, charging);
-    if (m_lockScreen && m_lockViewActive)
+    // Prefer isActive() so a Lock surface that is painting still tracks charge
+    // even if m_lockViewActive races a handoff.
+    if (m_lockScreen && (m_lockViewActive || m_lockScreen->isActive()))
         m_lockScreen->setBatteryStatus(percent, charging);
     if (!changed || !m_grid)
         return;
@@ -9972,6 +10260,41 @@ void WiiUMenuApp::applyConsoleBatteryStatus(int percent, bool charging) {
         if (icon && icon->widgetType() == switchu::widgets::WidgetType::Batteries)
             icon->setConsoleBattery(percent, charging);
     }
+}
+
+void WiiUMenuApp::sampleConsoleBatteryNow() {
+#ifdef SWITCHU_MENU
+    u32 pct = 0;
+    if (R_FAILED(psmGetBatteryChargePercentage(&pct)))
+        return;
+    if (pct > 100)
+        pct = 100;
+    PsmChargerType ct = PsmChargerType_Unconnected;
+    if (R_FAILED(psmGetChargerType(&ct)))
+        ct = PsmChargerType_Unconnected;
+    applyConsoleBatteryStatus(static_cast<int>(pct),
+                              ct != PsmChargerType_Unconnected);
+    m_consoleBatteryAge = 0.f;
+#endif
+}
+
+void WiiUMenuApp::tickConsoleBattery(float dt) {
+#ifdef SWITCHU_MENU
+    // Quick Settings already samples ~2 Hz and pushes into applyConsoleBatteryStatus.
+    if (m_quickSettings && m_quickSettings->isActive())
+        return;
+    if (leaveSplashActive())
+        return;
+
+    // Lock is the only battery chrome while up — poll a bit faster than HOME.
+    const float interval = m_lockViewActive ? 5.f : 15.f;
+    m_consoleBatteryAge += dt;
+    if (m_consoleBatteryAge < interval)
+        return;
+    sampleConsoleBatteryNow();
+#else
+    (void)dt;
+#endif
 }
 
 void WiiUMenuApp::tickControllerBatteries(float dt) {
@@ -10234,25 +10557,36 @@ void WiiUMenuApp::restoreFrameTapLightBrowse(const char* reason) {
 
 void WiiUMenuApp::tickFrameTapLightPath(float dt) {
     // FT asks via file while waiting for binders (cold-boot seed fallback).
-    // Opening it on the SD every frame cost the UI thread an SD round trip at
-    // 60 Hz: poll it, fast while a cold-boot remount is armed, else once a second.
-    m_ftRemountFilePollSec += dt;
-    const float remountFilePollSec =
-        (m_ftCaptureRemountNeeded && !m_ftCaptureRemountDone) ? 0.1f : 1.0f;
-    if (m_ftRemountFilePollSec >= remountFilePollSec) {
-        m_ftRemountFilePollSec = 0.f;
-        m_ftAsksRemountFile = false;
-        if (FILE* f = std::fopen("sdmc:/config/switch-frame-tap/need_capture_remount", "rb")) {
-            std::fclose(f);
-            m_ftAsksRemountFile = true;
+    // Only touch sdmc: if Frame Tap's config directory exists or the service
+    // is active; polling fopen() at 10 Hz on the UI thread when FT is not
+    // installed causes severe SD-latency hitches on large libraries.
+    m_ftBootElapsedSec += dt;
+    const bool ftPresent = m_ftConfigDirPresent || m_frameTapStatus.available();
+    if (ftPresent) {
+        m_ftRemountFilePollSec += dt;
+        const bool fastBootWindow =
+            m_ftCaptureRemountNeeded && !m_ftCaptureRemountDone && m_ftBootElapsedSec < 10.f;
+        const float remountFilePollSec = fastBootWindow ? 0.1f : 2.0f;
+        if (m_ftRemountFilePollSec >= remountFilePollSec) {
+            m_ftRemountFilePollSec = 0.f;
+            m_ftAsksRemountFile = false;
+            if (FILE* f = std::fopen("sdmc:/config/switch-frame-tap/need_capture_remount", "rb")) {
+                std::fclose(f);
+                m_ftAsksRemountFile = true;
+            }
         }
+    } else {
+        m_ftAsksRemountFile = false;
     }
     const bool ftAsksRemount = m_ftAsksRemountFile;
     // Poll faster while FT is asking for headroom, or while a cold-boot
-    // capture remount is armed (must beat the viewer→seed race).
-    const float pollMs = m_frameTapStatus.needsHeadroom() || m_ftHeadroomHoldActive
-        || ftAsksRemount || (m_ftCaptureRemountNeeded && !m_ftCaptureRemountDone)
-        ? 100.f : 500.f;
+    // capture remount is armed on a console that actually has FT.
+    const float pollMs = !ftPresent
+        ? 2000.f
+        : (m_frameTapStatus.needsHeadroom() || m_ftHeadroomHoldActive
+           || ftAsksRemount
+           || (m_ftCaptureRemountNeeded && !m_ftCaptureRemountDone && m_ftBootElapsedSec < 10.f)
+               ? 100.f : 500.f);
     m_frameTapStatus.probe(dt, pollMs);
     const bool viewer = m_frameTapStatus.viewerConnected();
     // Remount only when FT asks (need_capture_remount) or a viewer connects
@@ -10455,6 +10789,7 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
     }
 
     tickFrameTapLightPath(dt);
+    tickConsoleBattery(dt);
     tickControllerBatteries(dt);
     tickDisplayMode();
     // Plus / Minus arm here (before the grace tick) so solo taps share the same
@@ -10502,6 +10837,17 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
         !(m_profileCarousel && m_profileCarousel->isActive()) &&
         !(m_userSelect && m_userSelect->isActive())) {
         armHomeChordShortcut(HomeChordShortcut::ChangeView);
+    }
+    // R3 legend: arm here (solo-tap settle in tick) so Ultrahand-style chords
+    // that include R3 never toggle show/hide — same grace as L3 orientation.
+    if (app().input().isDown(nxui::Button::RStick)
+        && !leaveSplashActive() && !m_lockViewActive
+        && !(m_controllerTest && m_controllerTest->isActive())
+        && !(m_heroCustomize && m_heroCustomize->isActive()
+            && m_heroCustomize->isAdjusting())
+        && !(m_launchAnim && m_launchAnim->isPlaying())
+        && !m_hintCapsules.empty()) {
+        armHomeChordShortcut(HomeChordShortcut::ActionHints);
     }
     tickHomeChordShortcutGuards(dt);
     tickMemInventory(dt);
@@ -10991,9 +11337,11 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
         streamPage = m_grid->currentPage();
         streamPageSize = m_grid->iconsPerPage();
     }
+    // Don't upload during splash Fade — HOME punch / close dissolve need steady dt.
     if (m_deferredInitialAssetFrames == 0 && m_grid && m_iconStreamer.needsVisibleLoads(
             streamPage, streamPageSize)
-        && m_layoutTransition.kind == LayoutTransitionKind::Idle) {
+        && m_layoutTransition.kind == LayoutTransitionKind::Idle
+        && m_leaveSplashPhase != LeaveSplashPhase::Fade) {
         m_iconStreamer.onPageChanged(streamPage, streamPageSize,
                                      app().gpu(), app().renderer(),
                                      m_grid->allIcons());
@@ -11075,7 +11423,13 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
     syncThemePackageTransfer();
     retryPendingBackgroundImage();
 
-    if (m_deferredInitialAssetFrames > 0) {
+    // Pause GPU work during leave-splash Fade (smooth punch / dissolve).
+    // During Hold, drain immediately and load grid + sidebar under the opaque
+    // cover so HOME/Close don't reveal empty tiles or blank side panel icons.
+    if (m_deferredInitialAssetFrames > 0
+        && m_leaveSplashPhase != LeaveSplashPhase::Fade) {
+        if (m_leaveSplashPhase == LeaveSplashPhase::Hold)
+            m_deferredInitialAssetFrames = 1;
         --m_deferredInitialAssetFrames;
         if (m_deferredInitialAssetFrames == 0) {
             DebugLog::log("[init] deferred initial icon/sidebar uploads start");
@@ -11096,7 +11450,9 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
                                              app().gpu(), app().renderer(),
                                              m_grid->allIcons());
             }
+            // Hitch is fine under opaque Hold; empty sidebars after fade are not.
             reloadSidebarIcons();
+            m_leaveSplashPendingSidebarReload = false;
             DebugLog::log("[init] deferred initial icon/sidebar uploads done");
         }
     }
@@ -11129,21 +11485,7 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
             warmThemeShopScan();
     }
 
-    // R3 "Info": show / hide the legend (the Info chip itself always stays).
-    // Keyboard keeps Info so a dense shortcut row can be tucked away; Controller
-    // Test still blocks it (R3 is under test there).
-    if (app().input().isDown(nxui::Button::RStick) && !leaveSplashActive() && !m_lockViewActive
-        && !(m_controllerTest && m_controllerTest->isActive())
-        && !(m_heroCustomize && m_heroCustomize->isActive()
-            && m_heroCustomize->isAdjusting())
-        && !(m_launchAnim && m_launchAnim->isPlaying())
-        && !m_hintCapsules.empty()) {
-        m_config.actionHintsVisible = !m_config.actionHintsVisible;
-        m_config.save();
-        m_audio.playSfx(Sfx::Navigate);
-    }
-
-    // Public HTTPS clock sync once per console boot (quiet; retry until online).
+    // Public HTTPS clock sync once per console boot (quiet; bounded offline retries).
     if (m_config.webClockSyncEnabled && !m_webClockBootSyncStarted) {
         if (leaveSplashActive() || m_deferredInitialAssetFrames > 0) {
             m_webClockBootSyncDelayFrames =
@@ -11151,7 +11493,13 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
         } else if (m_webClockBootSyncDelayFrames > 0) {
             --m_webClockBootSyncDelayFrames;
         } else if (!themeshop::http::isInternetReadyForHttp()) {
-            m_webClockBootSyncDelayFrames = 45;
+            constexpr int kMaxOfflineChecks = 5;
+            if (++m_webClockBootInternetChecks >= kMaxOfflineChecks) {
+                m_webClockBootSyncStarted = true;
+                DebugLog::log("[boot] public web clock sync skipped (offline)");
+            } else {
+                m_webClockBootSyncDelayFrames = 300;
+            }
         } else {
             m_webClockBootSyncStarted = true;
             createSettings();
@@ -11162,9 +11510,37 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
             }
         }
     }
+    // Quiet SwitchU release check once per boot (About toggle; default on).
+    if (m_config.checkForUpdatesEnabled && !m_updateBootCheckStarted) {
+        if (leaveSplashActive() || m_deferredInitialAssetFrames > 0) {
+            m_updateBootCheckDelayFrames =
+                std::max(m_updateBootCheckDelayFrames, 120);
+        } else if (m_updateBootCheckDelayFrames > 0) {
+            --m_updateBootCheckDelayFrames;
+        } else if (!themeshop::http::isInternetReadyForHttp()) {
+            constexpr int kMaxOfflineChecks = 5;
+            if (++m_updateBootInternetChecks >= kMaxOfflineChecks) {
+                m_updateBootCheckStarted = true;
+                DebugLog::log("[boot] SwitchU update check skipped (offline)");
+            } else {
+                m_updateBootCheckDelayFrames = 300;
+            }
+        } else {
+            m_updateBootCheckStarted = true;
+            createSettings();
+            if (m_settings) {
+                m_settings->setCheckForUpdatesState(
+                    m_config.checkForUpdatesEnabled,
+                    m_config.dismissedUpdateVersion);
+                DebugLog::log("[boot] starting SwitchU update check");
+                m_settings->startUpdateCheck(true);
+            }
+        }
+    }
     if (m_settings) {
         m_settings->pollClockSync();
         m_settings->pollClockVerify();
+        m_settings->pollUpdateCheck();
     }
 
     // Finish music start only after leave-splash + deferred assets. Doing
@@ -11375,6 +11751,16 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
                 m_launcher.setAppRunning(false);
                 m_launcher.setAppHasForeground(false);
                 m_launcher.setSuspendedTitleId(0);
+                m_launcher.clearTerminatePending();
+                // Soft-land after Close Software — menu stayed resident, but the
+                // closed title's teardown still fights icon/backdrop I/O.
+                m_heavyAppExitReturn = true;
+                m_deferBackdropPreloadSec = std::max(m_deferBackdropPreloadSec, 3.5f);
+                m_returnPreloadPaceSec = std::max(m_returnPreloadPaceSec, 6.0f);
+                if (m_grid)
+                    m_iconStreamer.startSoftLanding(4.0f, 1, 3.0f, 2);
+                if (m_steamGridDbBackdrop)
+                    m_steamGridDbBackdrop->setPreloadMinInterval(0.70f);
                 m_sysMsg.pushAction(SysAction::HomeButton);
                 break;
             case switchu::smi::MenuMessage::ApplicationSuspended:
@@ -11383,14 +11769,47 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
                 m_launcher.setSuspendedTitleId(notif.app_id);
                 m_sysMsg.pushAction(SysAction::HomeButton);
                 break;
-            case switchu::smi::MenuMessage::AppRecordsChanged:
             case switchu::smi::MenuMessage::GameCardMountFailure:
+                // payload = Horizon Result. Module 2 = FS; shown as Nintendo
+                // formats it (2000+module)-(description), e.g. 2002-2674.
+                if (m_dialog && !m_dialog->isActive()) {
+                    const unsigned mod = static_cast<unsigned>(notif.payload & 0x1FFu);
+                    const unsigned desc = static_cast<unsigned>((notif.payload >> 9) & 0x1FFFu);
+                    char code[48]{};
+                    std::snprintf(code, sizeof(code), "Error %04u-%04u", 2000u + mod, desc);
+                    auto& i18n = nxui::I18n::instance();
+                    const std::string message =
+                        i18n.tr("gamecard.read_failed",
+                                "The game card could not be read. Make sure it is fully "
+                                "seated, then remove and reinsert it.") +
+                        "\n" + code;
+                    m_dialogReturnFocus = focusManager().current();
+                    m_dialog->show(i18n.tr("gamecard.read_failed_title", "Game card"),
+                                   message,
+                                   {{i18n.tr("button.ok", "OK"), []() {}, true}},
+                                   0, {});
+                    focusManager().setFocus(m_dialog.get());
+                }
+                m_refreshQueued = true;
+                m_deferredRefreshFrames = std::max(m_deferredRefreshFrames, 3);
+                break;
+            case switchu::smi::MenuMessage::AppRecordsChanged:
                 m_refreshQueued = true;
                 m_deferredRefreshFrames = std::max(m_deferredRefreshFrames, 3);
                 break;
             case switchu::smi::MenuMessage::AppViewFlagsUpdate: {
                 uint64_t tid = notif.app_id;
                 uint32_t flags = notif.payload;
+                bool wasInserted = false;
+                for (const auto& entry : m_model.entries()) {
+                    if (entry.titleId == tid) {
+                        wasInserted = entry.isGameCardInserted();
+                        break;
+                    }
+                }
+                const bool nowInserted =
+                    switchu::ns::viewHasFlag(flags, switchu::ns::AppViewFlag_IsGameCard) &&
+                    switchu::ns::viewHasFlag(flags, switchu::ns::AppViewFlag_IsGameCardInserted);
                 m_model.updateViewFlags(tid, flags);
                 for (auto& icon : m_grid->allIcons()) {
                     if (icon->titleId() == tid) {
@@ -11400,6 +11819,17 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
                         icon->setIsGameCard(
                             flags & switchu::ns::AppViewFlag_IsGameCard);
                         break;
+                    }
+                }
+                if (!wasInserted && nowInserted && m_openFolderId == 0 && !m_editMode &&
+                    (!m_lockScreen || !m_lockScreen->isActive()) &&
+                    (!m_settings || !m_settings->isActive()) &&
+                    (!m_quickSettings || !m_quickSettings->isActive()) &&
+                    (!m_themeShop || !m_themeShop->isActive()) &&
+                    (!m_dialog || !m_dialog->isActive())) {
+                    if (focusTitle(tid)) {
+                        DebugLog::log("[gamecard] auto-focusing inserted gamecard 0x%016lX",
+                                      static_cast<unsigned long>(tid));
                     }
                 }
                 break;
@@ -11448,6 +11878,7 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
                 evaluateAutoTheme(true);
                 break;
             case switchu::smi::MenuMessage::OperationFailed:
+                m_launcher.clearTerminatePending();
                 if (m_dialog) {
                     char message[96]{};
                     std::snprintf(message, sizeof(message),
@@ -11532,40 +11963,38 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
         m_dialog->handleTouch(app().input());
 
     const bool lockAuthActive = m_lockAuthOverlay && m_lockAuthOverlay->isActive();
+    // Dialog is modal for touch: do not also feed Settings / Theme Shop / etc.
+    // or button taps pass through to whatever is behind the popup.
+    const bool overlayTouchOk = !debugTouchBlocked && !textEntryActive
+        && !lockAuthActive && !dialogActiveNow;
 
-    if (!debugTouchBlocked && !textEntryActive && !lockAuthActive &&
-        m_themeShop && m_themeShop->isActive())
+    if (overlayTouchOk && m_themeShop && m_themeShop->isActive())
         m_themeShop->handleTouch(app().input());
 
-    if (!debugTouchBlocked && !textEntryActive && !lockAuthActive && m_settings && m_settings->isActive()
+    if (overlayTouchOk && m_settings && m_settings->isActive()
         && !(m_controllerTest && m_controllerTest->isActive())) {
         m_settings->handleTouch(app().input());
     }
 
-    if (!debugTouchBlocked && !textEntryActive && m_gameOptions && m_gameOptions->isActive()
+    if (overlayTouchOk && m_gameOptions && m_gameOptions->isActive()
         && !(m_steamGridDbPicker && m_steamGridDbPicker->isActive())
         && !(m_heroCustomize && m_heroCustomize->isActive()))
         m_gameOptions->handleTouch(app().input());
 
-    if (!debugTouchBlocked && !textEntryActive &&
-        m_heroCustomize && m_heroCustomize->isActive())
+    if (overlayTouchOk && m_heroCustomize && m_heroCustomize->isActive())
         m_heroCustomize->handleFrame(app().input());
 
-    if (!debugTouchBlocked && !textEntryActive &&
-        m_steamGridDbPicker && m_steamGridDbPicker->isActive())
+    if (overlayTouchOk && m_steamGridDbPicker && m_steamGridDbPicker->isActive())
         m_steamGridDbPicker->handleTouch(app().input());
 
-    if (!debugTouchBlocked && !textEntryActive &&
-        m_folderOptions && m_folderOptions->isActive()
+    if (overlayTouchOk && m_folderOptions && m_folderOptions->isActive()
         && !(m_steamGridDbPicker && m_steamGridDbPicker->isActive()))
         m_folderOptions->handleTouch(app().input());
 
-    if (!debugTouchBlocked && !textEntryActive &&
-        m_controllerTest && m_controllerTest->isActive())
+    if (overlayTouchOk && m_controllerTest && m_controllerTest->isActive())
         m_controllerTest->handleTouch(app().input());
 
-    if (!debugTouchBlocked && !textEntryActive &&
-        m_profileCarousel && m_profileCarousel->isActive())
+    if (overlayTouchOk && m_profileCarousel && m_profileCarousel->isActive())
         m_profileCarousel->handleTouch(app().input());
 
     if (!debugTouchBlocked && m_textEntry && m_textEntry->isActive())
@@ -11660,10 +12089,13 @@ std::vector<WiiUMenuApp::ActionHint> WiiUMenuApp::buildActionHints() {
     if (hints.empty())
         return hints;
     const bool controllerTest = m_controllerTest && m_controllerTest->isActive();
+    // Adjust Screen Size: the legend is the only place its controls are shown,
+    // so it is always expanded (like Controller Test) and R3 cannot hide it.
+    const bool screenSizeAdjust = m_settings && m_settings->isScreenSizeAdjusting();
     // Controller Test: always expand Hold close / Touch test. L3/R3 are part of
     // the button grid here, so the Info toggle is unreachable / misleading —
     // a hidden legend soft-locks players who don't know to hold B.
-    if (!m_config.actionHintsVisible && !controllerTest)
+    if (!m_config.actionHintsVisible && !controllerTest && !screenSizeAdjust)
         hints.clear();
     const bool textEntry = m_textEntry && m_textEntry->isActive();
     // Cap screen hints so Info (always last) is not dropped by kHintMaxItems.
@@ -11677,7 +12109,8 @@ std::vector<WiiUMenuApp::ActionHint> WiiUMenuApp::buildActionHints() {
     const bool skipInfo =
         (m_heroCustomize && m_heroCustomize->isActive()
             && m_heroCustomize->isAdjusting())
-        || controllerTest;
+        || controllerTest
+        || screenSizeAdjust;
     if (!skipInfo) {
         hints.push_back({buttonGlyph(nxui::Button::RStick),
                          nxui::I18n::instance().tr("hint.info", "Info")});
@@ -11709,6 +12142,14 @@ std::vector<WiiUMenuApp::ActionHint> WiiUMenuApp::buildScreenActionHints() {
 
     if (m_launchAnim && m_launchAnim->isPlaying())
         return hints;
+
+    // Adjust Screen Size template: the only controls on the TV while adjusting.
+    if (m_settings && m_settings->isScreenSizeAdjusting()) {
+        add(dpadGlyph(), i18n.tr("hint.resize", "Resize"));
+        add(buttonGlyph(nxui::Button::A), i18n.tr("hint.save", "Save"));
+        add(buttonGlyph(nxui::Button::B), i18n.tr("hint.cancel", "Cancel"));
+        return hints;
+    }
 
     if (m_quickSettings && m_quickSettings->isActive()) {
         if (m_quickSettings->isCoverFullscreen()) {
@@ -11973,6 +12414,8 @@ std::vector<WiiUMenuApp::ActionHint> WiiUMenuApp::buildScreenActionHints() {
         for (const auto& btn : m_sidebar.leftButtons()) {
             if (btn.get() == cur) {
                 add(buttonGlyph(nxui::Button::A), btn->label());
+                if (btn.get() == m_sidebar.albumButton())
+                    add(buttonGlyph(nxui::Button::Plus), i18n.tr("hint.options", "Options"));
                 break;
             }
         }
@@ -12077,6 +12520,7 @@ void WiiUMenuApp::syncHintCapsules(float dt) {
 
 void WiiUMenuApp::renderActionHintBar(nxui::Renderer& ren) {
     const int count = (int)m_hintCapsules.size();
+    m_hintInfoHitRect = {};
     if (count <= 0)
         return;
 
@@ -12104,6 +12548,7 @@ void WiiUMenuApp::renderActionHintBar(nxui::Renderer& ren) {
                                        nxui::Button::X, nxui::Button::Y, nxui::Button::A,
                                        nxui::Button::B, nxui::Button::RStick};
     const std::string dpad = dpadGlyph();
+    const std::string infoGlyph = buttonGlyph(nxui::Button::RStick);
     auto startsWith = [](const std::string& s, const std::string& g) {
         return !g.empty() && s.compare(0, g.size(), g) == 0;
     };
@@ -12176,6 +12621,10 @@ void WiiUMenuApp::renderActionHintBar(nxui::Renderer& ren) {
                      m_homeChrome.textPrimary.withAlpha(0.92f * reveal * swap),
                      kHintTextScale);
         ren.popClipRect();
+
+        // Touch target for legend show/hide (R3 Info stays when the rest hides).
+        if (startsWith(c.icon, infoGlyph))
+            m_hintInfoHitRect = cap.expanded(10.f);
     };
 
     float fullRowW = 0.f;
@@ -12769,6 +13218,22 @@ void WiiUMenuApp::syncGiftWrapFromCatalog(const std::vector<std::uint64_t>& titl
     m_giftStore.noteCatalogTitles(titleIds, m_config.giftWrapNewInstalls);
 }
 
+void WiiUMenuApp::setGiftWrapNewInstalls(bool enabled) {
+    if (m_config.giftWrapNewInstalls == enabled)
+        return;
+    m_config.giftWrapNewInstalls = enabled;
+    m_config.save();
+    if (m_themeShop)
+        m_themeShop->setGiftWrapNewInstallsState(enabled);
+    // Opting out clears wraps so HOME never shows gifts with the feature off.
+    if (!enabled && m_giftStore.clearGifts() && m_openFolderId == 0 && m_grid) {
+        const int idx = m_grid->focusedGlobalIndex();
+        const std::uint64_t focus =
+            (idx >= 0 && idx < m_model.count()) ? m_model.at(idx).titleId : 0;
+        applyDisplayModel(buildRootFolderModel(), focus, false, {}, true);
+    }
+}
+
 void WiiUMenuApp::applyGiftPresentation(GlossyIcon& icon, std::uint64_t titleId,
                                         const std::string& realTitle) {
     auto& i18n = nxui::I18n::instance();
@@ -12850,9 +13315,11 @@ void WiiUMenuApp::finishUnwrapGift(std::uint64_t titleId, GlossyIcon* icon) {
         }
         auto& i18n = nxui::I18n::instance();
         icon->setAccessibilityRole(i18n.tr("accessibility.roles.game", "game"));
-        icon->setAccessibilityHint(i18n.tr(
-            "accessibility.hints.game_launchable",
-            "A to launch. Plus for options. Y to move. ZL or ZR to change page."));
+        icon->setAccessibilityHint(m_config.giftWrapNewInstalls
+            ? i18n.tr("accessibility.hints.game_launchable_rewrap",
+                      "A to launch. Plus for options. Hold Plus to rewrap as a gift. Y to move. ZL or ZR to change page.")
+            : i18n.tr("accessibility.hints.game_launchable",
+                      "A to launch. Plus for options. Y to move. ZL or ZR to change page."));
         const bool tallPosterTile = switchu::widgets::isTallPosterGameTile(
             icon->gridSpanColumns(), icon->gridSpanRows());
         icon->setPosterFrame(
@@ -12883,6 +13350,122 @@ void WiiUMenuApp::unwrapAllGifts() {
     if (m_openFolderId == 0)
         applyDisplayModel(buildRootFolderModel(), focus, false, {}, true);
     paceShelfAfterOverlayClose();
+}
+
+std::uint64_t WiiUMenuApp::focusedRewappableTitleId() {
+    if (!m_config.giftWrapNewInstalls || !m_grid || m_editMode)
+        return 0;
+    if (m_navigator.route() != switchu::navigation::Route::Home
+        || focusRoot() != &rootBox())
+        return 0;
+    auto* current = focusManager().current();
+    if (!current || current->tag() != "glossy_icon")
+        return 0;
+    auto* icon = static_cast<GlossyIcon*>(current);
+    const std::uint64_t titleId = icon->titleId();
+    if (titleId == 0 || m_giftStore.isGifted(titleId) || icon->isGifted())
+        return 0;
+    const int index = findTitleIndex(titleId);
+    if (index < 0 || index >= m_model.count())
+        return 0;
+    if (!m_model.at(index).isApplication())
+        return 0;
+    return titleId;
+}
+
+bool WiiUMenuApp::rewrapGift(std::uint64_t titleId) {
+    if (!m_config.giftWrapNewInstalls)
+        return false;
+    if (titleId == 0 || m_giftStore.isGifted(titleId))
+        return false;
+    const int index = findTitleIndex(titleId);
+    if (index < 0 || index >= m_model.count()
+        || !m_model.at(index).isApplication())
+        return false;
+    if (!m_giftStore.wrap(titleId))
+        return false;
+
+    m_audio.playSfx(Sfx::ConfirmPositive);
+    m_rewrapHold = 0.f;
+    m_rewrapHoldTitleId = 0;
+
+    if (!m_applyingDisplayModel) {
+        if (m_openFolderId != 0)
+            applyDisplayModel(buildOpenFolderModel(m_openFolderId), titleId,
+                              false, {}, true);
+        else
+            applyDisplayModel(buildRootFolderModel(), titleId, false, {}, true);
+        paceShelfAfterOverlayClose();
+    }
+    return true;
+}
+
+void WiiUMenuApp::renderRewrapHoldProgress(nxui::Renderer& ren) {
+    if (m_rewrapHold <= 0.002f || m_rewrapHoldTitleId == 0 || !m_grid)
+        return;
+    if (m_lockViewActive || leaveSplashActive())
+        return;
+    if ((m_dialog && m_dialog->isActive())
+        || (m_contextMenu && m_contextMenu->isActive())
+        || (m_gameOptions && m_gameOptions->isActive())
+        || (m_folderOptions && m_folderOptions->isActive())
+        || (m_settings && m_settings->isActive())
+        || (m_themeShop && m_themeShop->isActive())
+        || (m_quickSettings && m_quickSettings->isActive()))
+        return;
+
+    auto* current = focusManager().current();
+    if (!current || current->tag() != "glossy_icon")
+        return;
+    auto* icon = static_cast<GlossyIcon*>(current);
+    if (icon->titleId() != m_rewrapHoldTitleId)
+        return;
+
+    const nxui::Rect fr = icon->focusRect();
+    const float cx = fr.x + fr.width * 0.5f;
+    const float cy = fr.y + fr.height * 0.5f;
+    const float ring = std::min(fr.width, fr.height) * 0.22f;
+    const float e = std::clamp(m_rewrapHold * 4.f, 0.f, 1.f);
+
+    ren.drawCircle({cx, cy + 2.f}, ring,
+                   nxui::Color(0.02f, 0.04f, 0.06f, 0.32f * e), 28);
+    ren.drawCircle({cx, cy}, ring,
+                   m_theme.panelBase.withAlpha(0.88f * e), 28);
+    ren.drawCircle({cx, cy}, ring - 1.6f,
+                   m_theme.panelHighlight.withAlpha(0.10f * e), 28);
+
+    // Material card_giftcard fills the empty disc (same family as Settings icons).
+    if (m_fontMaterial.valid()) {
+        constexpr char32_t kGiftCp = 0xE8F6;
+        char utf8[8]{};
+        if (kGiftCp <= 0xFFFFu) {
+            utf8[0] = static_cast<char>(0xE0u | (kGiftCp >> 12));
+            utf8[1] = static_cast<char>(0x80u | ((kGiftCp >> 6) & 0x3Fu));
+            utf8[2] = static_cast<char>(0x80u | (kGiftCp & 0x3Fu));
+        }
+        const std::string glyph = utf8;
+        const nxui::Vec2 gs = m_fontMaterial.measure(glyph);
+        if (gs.y > 1.f) {
+            const float target = ring * 0.95f;
+            const float s = std::clamp(target / gs.y, 0.45f, 1.6f);
+            ren.drawText(glyph,
+                         {cx - gs.x * s * 0.5f, cy - gs.y * s * 0.5f},
+                         &m_fontMaterial,
+                         m_theme.textPrimary.withAlpha(0.92f * e), s);
+        }
+    }
+
+    constexpr int kSegments = 44;
+    const float rr = ring + 3.5f;
+    const int lit = std::max(1, (int)std::ceil(kSegments * m_rewrapHold));
+    const nxui::Color arc = m_theme.cursorNormal.withAlpha(0.95f * e);
+    for (int i = 0; i < lit; ++i) {
+        const float a0 = -1.5707963f + 6.2831853f * (float)i / kSegments;
+        const float a1 = -1.5707963f + 6.2831853f * (float)(i + 1) / kSegments;
+        ren.drawLine({cx + std::cos(a0) * rr, cy + std::sin(a0) * rr},
+                     {cx + std::cos(a1) * rr, cy + std::sin(a1) * rr},
+                     arc, 3.f);
+    }
 }
 
 void WiiUMenuApp::showGiftOptionsDialog(GlossyIcon* icon) {
@@ -13568,6 +14151,7 @@ void WiiUMenuApp::onRender(nxui::Renderer& ren) {
     if (!m_lockViewActive) {
         renderPageArrows(ren);
         renderDeletePageButton(ren);
+        renderRewrapHoldProgress(ren);
         if (m_config.actionHintStyle == "panel")
             renderActionHintPanel(ren);
         else
@@ -13577,19 +14161,29 @@ void WiiUMenuApp::onRender(nxui::Renderer& ren) {
     // Leave splash last (under debug only) so bottom-right action hints /
     // arrows do not pop on top of the frosted cover before the crossfade.
     if (leaveSplashActive() && m_leaveSplashTex.valid()) {
-        const float alpha = (m_leaveSplashPhase == LeaveSplashPhase::Hold)
-            ? 1.f
-            : m_leaveSplashFade;
-        // 1.02 → 1.0 scale punch over ~0.2s (hold is short; finishes into fade).
-        float elapsed = 0.f;
-        if (m_leaveSplashPhase == LeaveSplashPhase::Hold)
-            elapsed = kLeaveSplashHoldDur - m_leaveSplashHoldRemaining;
-        else
-            elapsed = kLeaveSplashHoldDur
-                + (1.f - m_leaveSplashFade) * kLeaveSplashFadeDur;
-        constexpr float kPunchDur = 0.20f;
-        const float punchT = std::clamp(elapsed / kPunchDur, 0.f, 1.f);
-        const float scale = 1.f + 0.02f * (1.f - nxui::Easing::outCubic(punchT));
+        // Smoothstep the dissolve so mid-fade doesn't look like 2–3 hard steps
+        // when a frame hitch still eats a chunk of linear alpha.
+        float alpha = 1.f;
+        if (m_leaveSplashPhase != LeaveSplashPhase::Hold) {
+            const float t = std::clamp(m_leaveSplashFade, 0.f, 1.f);
+            alpha = t * t * (3.f - 2.f * t);
+        }
+        float scale = 1.f;
+        // HOME suspend: 1.02 → 1.0 punch overlaps the dissolve (looks cooler).
+        // Close Software stays 1.0 — no zoom. Don't advance punch by icon-wait
+        // time — that finished the zoom under cover and killed the sync.
+        // Longer eased fade + Fade dt cap keep concurrent zoom+alpha smooth.
+        if (!m_heavyAppExitReturn) {
+            float elapsed = 0.f;
+            if (m_leaveSplashPhase == LeaveSplashPhase::Hold)
+                elapsed = leaveSplashHoldDur() - m_leaveSplashHoldRemaining;
+            else
+                elapsed = leaveSplashHoldDur()
+                    + (1.f - m_leaveSplashFade) * leaveSplashFadeDur();
+            constexpr float kPunchDur = 0.20f;
+            const float punchT = std::clamp(elapsed / kPunchDur, 0.f, 1.f);
+            scale = 1.f + 0.02f * (1.f - nxui::Easing::outCubic(punchT));
+        }
         // FB-captured splash — map into the current layout so portrait stays tall.
         ren.drawTextureFramebufferCover(&m_leaveSplashTex,
                                         nxui::Color::white().withAlpha(alpha),

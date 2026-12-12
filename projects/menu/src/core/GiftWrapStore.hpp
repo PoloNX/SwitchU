@@ -29,6 +29,8 @@ public:
 
     bool unwrap(std::uint64_t titleId);
     bool unwrapAll();
+    // Manual re-wrap for an already-seen title (Data Management / hold Plus).
+    bool wrap(std::uint64_t titleId);
     // Drop wrap state without forgetting seen (feature toggled off).
     bool clearGifts();
 

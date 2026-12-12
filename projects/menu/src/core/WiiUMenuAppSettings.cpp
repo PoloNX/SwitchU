@@ -314,6 +314,8 @@ void WiiUMenuApp::createSettings() {
     m_settings->setUiLanguageOverride(m_config.uiLanguageOverride);
     m_settings->setClockUse12HourState(m_config.clockUse12Hour);
     m_settings->setWebClockSyncState(m_config.webClockSyncEnabled);
+    m_settings->setCheckForUpdatesState(m_config.checkForUpdatesEnabled,
+                                        m_config.dismissedUpdateVersion);
     m_settings->setAccessibilityEnabledState(m_config.accessibilityEnabled);
     m_settings->setAccessibilitySpeechState(m_config.accessibilitySpeakHints,
                                             m_config.accessibilitySpeakContextEveryFocus,
@@ -438,6 +440,23 @@ void WiiUMenuApp::createSettings() {
         if (m_config.webClockSyncEnabled == enabled)
             return;
         m_config.webClockSyncEnabled = enabled;
+    });
+    m_settings->onCheckForUpdatesChange([this](bool enabled) {
+        if (m_config.checkForUpdatesEnabled == enabled)
+            return;
+        m_config.checkForUpdatesEnabled = enabled;
+        m_config.save();
+    });
+    m_settings->onDismissUpdateVersion([this](const std::string& version) {
+        if (m_config.dismissedUpdateVersion == version)
+            return;
+        m_config.dismissedUpdateVersion = version;
+        m_config.save();
+    });
+    m_settings->onOpenSwitchUManager([this]() {
+        if (m_settings && m_settings->isActive())
+            m_settings->hide();
+        m_launcher.launchSwitchUManager();
     });
     m_settings->onExternalToast([this](const std::string& msg, float) {
         if (!m_dialog || msg.empty())
@@ -2046,6 +2065,21 @@ void WiiUMenuApp::createGameOptions() {
         });
     m_gameOptions->onClosed([this]() {
         m_navigator.routeDidClose(switchu::navigation::Route::GameOptions);
+        if (m_gameOptionsMembershipChanged) {
+            m_gameOptionsMembershipChanged = false;
+            saveMenuLayout();
+            if (m_openFolderId == 0) {
+                const std::uint64_t focusTarget =
+                    isTitleOnActiveHome(m_gameOptionsTitleId) ? m_gameOptionsTitleId : 0;
+                applyDisplayModel(buildRootFolderModel(), focusTarget, false);
+            } else {
+                const std::uint64_t focusTarget =
+                    m_folderStore.containsTitle(m_openFolderId, m_gameOptionsTitleId)
+                        ? m_gameOptionsTitleId
+                        : 0;
+                applyDisplayModel(buildOpenFolderModel(m_openFolderId), focusTarget, false);
+            }
+        }
         // After uninstall, forgetUninstalledTitle already parked focus (and may
         // have rewritten m_gameOptionsTitleId). Prefer the live grid cursor when
         // the original title is gone so we do not snap to the first tile.
@@ -2574,17 +2608,7 @@ void WiiUMenuApp::createThemeShop() {
         m_config.save();
     });
     m_themeShop->onGiftWrapNewInstallsChange([this](bool enabled) {
-        if (m_config.giftWrapNewInstalls == enabled)
-            return;
-        m_config.giftWrapNewInstalls = enabled;
-        m_config.save();
-        // Opting out clears wraps so HOME never shows gifts with the feature off.
-        if (!enabled && m_giftStore.clearGifts() && m_openFolderId == 0 && m_grid) {
-            const int idx = m_grid->focusedGlobalIndex();
-            const std::uint64_t focus =
-                (idx >= 0 && idx < m_model.count()) ? m_model.at(idx).titleId : 0;
-            applyDisplayModel(buildRootFolderModel(), focus, false, {}, true);
-        }
+        setGiftWrapNewInstalls(enabled);
     });
     m_themeShop->onCursorMotionModeChange([this](int mode) {
         m_config.cursorMotionMode = std::clamp(mode, 0, 1);
@@ -2839,13 +2863,20 @@ void WiiUMenuApp::createThemeShop() {
     });
     m_themeShop->onClosed([this, clearCompletedThemeTransferState]() {
         m_navigator.routeDidClose(switchu::navigation::Route::ThemeShop);
-        if (m_configSaveFuture.valid())
-            m_configSaveFuture.wait();
+        // Never block HOME on a mid-flight config write — queue after ready only.
+        if (m_configSaveFuture.valid()
+            && m_configSaveFuture.wait_for(std::chrono::milliseconds(0))
+                == std::future_status::ready) {
+            m_configSaveFuture.get();
+        }
         m_configSaveFuture = m_threadPool.submit([cfg = m_config]() {
             cfg.save();
         });
         DebugLog::log("[config] save queued");
         clearCompletedThemeTransferState();
+        // Same soft-land as Settings / Game Options — Theme Shop used to dump
+        // straight into full shelf streamer + hero preload after a GPU-busy hide.
+        paceShelfAfterOverlayClose();
         if (isCurrentFocusableWidget(m_sidebar.themeShopButton())) {
             m_suppressNextNavigateSfx = true;
             focusManager().setFocus(m_sidebar.themeShopButton());
@@ -4865,10 +4896,9 @@ void WiiUMenuApp::forgetUninstalledTitle(std::uint64_t titleId) {
     clearSlots(m_derivedPortraitSlots);
     clearSlots(m_lastProjectedSlots);
 
-    if (const std::uint32_t folderId = m_folderStore.folderForTitle(titleId)) {
-        m_folderStore.removeTitle(folderId, titleId);
-        m_folderStore.save();
-    }
+    m_folderStore.removeTitleFromAllFolders(titleId);
+    m_folderStore.clearHomeOverrides(titleId);
+    m_folderStore.save();
 
     m_gameSizes.erase(titleId);
     m_gameArtwork.erase(titleId);

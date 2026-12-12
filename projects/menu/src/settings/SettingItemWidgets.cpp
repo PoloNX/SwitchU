@@ -308,9 +308,11 @@ protected:
         syncCommon();
 
         nxui::Rect row = rect();
+        const float hInset = m_item.halfWidth ? 10.f : kHorizontalInset;
+        const float colGap = m_item.halfWidth ? 10.f : kColumnGap;
         const float indent = std::max(0, m_item.indentLevel) * kIndentStep;
-        float innerX = row.x + kHorizontalInset + indent;
-        float innerW = std::max(0.f, row.width - kHorizontalInset * 2.f - indent);
+        float innerX = row.x + hInset + indent;
+        float innerW = std::max(0.f, row.width - hInset * 2.f - indent);
         // Keep the selector pill at a normal width even when a preview sits beside it.
         float rightW = m_right->isVisible()
             ? std::clamp(preferredRightWidth(row.width), 0.f, innerW)
@@ -337,35 +339,48 @@ protected:
         float usedTrailing = 0.f;
         if (previewW > 0.f) usedTrailing += previewW;
         if (rightW > 0.f) usedTrailing += rightW;
-        if (previewW > 0.f && rightW > 0.f) usedTrailing += kColumnGap;
-        if (usedTrailing > 0.f) usedTrailing += kColumnGap;
+        if (previewW > 0.f && rightW > 0.f) usedTrailing += colGap;
+        if (usedTrailing > 0.f) usedTrailing += colGap;
 
         float leftW = std::max(0.f, innerW - usedTrailing);
 
         nxui::Rect leftRect = {innerX, row.y, leftW, row.height};
         float cursorX = innerX + leftW;
         if (usedTrailing > 0.f)
-            cursorX += kColumnGap;
+            cursorX += colGap;
 
         nxui::Rect previewRect = {cursorX, row.y, previewW, row.height};
         if (previewW > 0.f)
-            cursorX += previewW + kColumnGap;
+            cursorX += previewW + colGap;
         nxui::Rect rightRect = {cursorX, row.y, rightW, row.height};
 
         m_left->setRect(leftRect);
         m_right->setRect(rightRect);
 
+        const bool singleLineDesc = (m_item.indentLevel > 0 || m_item.halfWidth);
         if (m_cachedShowDesc && smallFont()) {
-            const std::string fitted = fitTextToTwoLines(
-                smallFont(), m_item.description, leftRect.width);
+            // Indented tree children & half-width cards stay one line so more options fit on screen.
+            const std::string fitted = singleLineDesc
+                ? fitTextToWidth(smallFont(), m_item.description, kDescScale,
+                                 std::max(1.f, leftRect.width))
+                : fitTextToTwoLines(smallFont(), m_item.description, leftRect.width);
             if (fitted != m_displayedDescription) {
                 m_displayedDescription = fitted;
                 m_desc->setText(m_displayedDescription);
             }
-            m_descMeasure = m_desc->measureWrappedText(std::max(1.f, leftRect.width));
+            m_descMeasure = singleLineDesc
+                ? m_desc->measureText()
+                : m_desc->measureWrappedText(std::max(1.f, leftRect.width));
         }
 
-        if (m_item.wrapLabel)
+        if (m_item.halfWidth && !m_item.wrapLabel && font()) {
+            const std::string fittedLabel = fitTextToWidth(
+                font(), m_item.label, 0.94f, std::max(1.f, leftRect.width));
+            if (fittedLabel != m_label->text()) {
+                m_label->setText(fittedLabel);
+                m_labelMeasure = m_label->measureText();
+            }
+        } else if (m_item.wrapLabel)
             m_labelMeasure = m_label->measureWrappedText(std::max(1.f, leftRect.width));
 
         float totalTextH = m_labelMeasure.y;
@@ -735,6 +750,189 @@ private:
     SettingWidgetContext m_ctx;
 };
 
+class ChoiceRowWidget final : public nxui::Box {
+public:
+    ChoiceRowWidget(SettingsScreen::SettingItem& item, const SettingWidgetContext& ctx)
+        : nxui::Box(nxui::Axis::ROW)
+        , m_item(item)
+        , m_ctx(ctx) {
+        m_label = std::make_shared<nxui::Label>(item.label);
+        m_label->setScale(0.94f);
+        m_label->setHAlign(nxui::Label::HAlign::Left);
+        m_label->setVAlign(nxui::Label::VAlign::Top);
+        addChild(m_label);
+
+        m_desc = std::make_shared<nxui::Label>(item.description);
+        m_desc->setScale(kDescScale);
+        m_desc->setMultiline(true);
+        m_desc->setLineSpacing(kDescLineSpacing);
+        m_desc->setHAlign(nxui::Label::HAlign::Left);
+        m_desc->setVAlign(nxui::Label::VAlign::Top);
+        addChild(m_desc);
+    }
+
+protected:
+    void onUpdate(float) override { layoutChildren(); }
+
+    void onRender(nxui::Renderer& ren) override {
+        layoutChildren();
+        drawChrome(ren);
+        nxui::Box::onRender(ren);
+    }
+
+private:
+    static constexpr float kPadX = 20.f;
+    static constexpr float kRadio = 22.f;
+    static constexpr float kRadioGap = 14.f;
+    static constexpr float kPreviewW = 72.f;
+    static constexpr float kPreviewH = 54.f;
+    static constexpr float kPreviewGap = 14.f;
+
+    nxui::Font* font() const {
+        return (m_ctx.font && *m_ctx.font) ? *m_ctx.font : nullptr;
+    }
+    nxui::Font* smallFont() const {
+        return (m_ctx.smallFont && *m_ctx.smallFont) ? *m_ctx.smallFont : nullptr;
+    }
+    const nxui::Theme* theme() const {
+        return (m_ctx.theme && *m_ctx.theme) ? *m_ctx.theme : nullptr;
+    }
+    float alpha() const { return opacity(); }
+
+    void layoutChildren() {
+        const nxui::Rect row = rect();
+        const float indent = std::max(0, m_item.indentLevel) * 28.f;
+        float x = row.x + kPadX + indent;
+        const float midY = row.y + row.height * 0.5f;
+
+        x += kRadio + kRadioGap;
+        const bool showPreview = m_item.previewSpanCols > 0 && m_item.previewSpanRows > 0;
+        if (showPreview)
+            x += kPreviewW + kPreviewGap;
+
+        const float textW = std::max(1.f, row.right() - kPadX - x);
+        if (font())
+            m_label->setFont(font());
+        if (smallFont())
+            m_desc->setFont(smallFont());
+        m_label->setText(m_item.label);
+        m_label->setOpacity(alpha());
+        m_desc->setOpacity(alpha() * 0.92f);
+        if (const nxui::Theme* t = theme()) {
+            m_label->setTextColor(t->textPrimary);
+            m_desc->setTextColor(t->textSecondary);
+        }
+
+        const bool showDesc = !m_item.description.empty();
+        if (showDesc && smallFont()) {
+            const std::string fitted =
+                fitTextToTwoLines(smallFont(), m_item.description, textW);
+            if (fitted != m_descText) {
+                m_descText = fitted;
+                m_desc->setText(m_descText);
+            }
+        }
+        m_desc->setVisible(showDesc);
+
+        const nxui::Vec2 labelSz = m_label->measureText();
+        const nxui::Vec2 descSz = showDesc
+            ? m_desc->measureWrappedText(textW)
+            : nxui::Vec2{0.f, 0.f};
+        float stackH = labelSz.y + (showDesc ? 4.f + descSz.y : 0.f);
+        float textTop = midY - stackH * 0.5f;
+        m_label->setRect({x, textTop, textW, labelSz.y});
+        if (showDesc)
+            m_desc->setRect({x, textTop + labelSz.y + 4.f, textW, descSz.y});
+        else
+            m_desc->setRect({x, textTop, textW, 0.f});
+    }
+
+    void drawChrome(nxui::Renderer& ren) {
+        const nxui::Rect row = rect();
+        const float indent = std::max(0, m_item.indentLevel) * 28.f;
+        const float a = alpha();
+        const nxui::Theme* t = theme();
+        const nxui::Color accent = t ? t->cursorNormal : nxui::Color(0.35f, 0.55f, 0.95f, 1.f);
+        const nxui::Color muted = t
+            ? t->textSecondary.withAlpha(0.55f * a)
+            : nxui::Color(0.55f, 0.55f, 0.6f, 0.55f * a);
+        const float midY = row.y + row.height * 0.5f;
+        float x = row.x + kPadX + indent;
+
+        // Radio (rounded-rect ring — Renderer has no circle stroke helper).
+        const float radioT = std::clamp(m_item.anim01, 0.f, 1.f);
+        const nxui::Rect radioRect = {
+            x, midY - kRadio * 0.5f, kRadio, kRadio
+        };
+        const nxui::Color ring = nxui::Color::lerp(
+            muted, accent.withAlpha(a), radioT);
+        ren.drawRoundedRectOutline(radioRect, ring, kRadio * 0.5f, 2.f);
+        if (radioT > 0.01f) {
+            const float inner = kRadio * 0.42f * radioT;
+            ren.drawCircle(
+                {x + kRadio * 0.5f, midY},
+                inner,
+                accent.withAlpha(a * radioT));
+        }
+        x += kRadio + kRadioGap;
+
+        if (m_item.previewSpanCols <= 0 || m_item.previewSpanRows <= 0)
+            return;
+
+        const nxui::Rect frame = {
+            x,
+            midY - kPreviewH * 0.5f,
+            kPreviewW,
+            kPreviewH
+        };
+        const nxui::Color frameFill = t
+            ? t->panelBase.withAlpha((t->mode == nxui::ThemeMode::Dark ? 0.35f : 0.55f) * a)
+            : nxui::Color(0.92f, 0.92f, 0.94f, 0.55f * a);
+        const nxui::Color frameBorder = t
+            ? t->panelBorder.withAlpha(0.45f * a)
+            : nxui::Color(0.7f, 0.7f, 0.75f, 0.45f * a);
+        ren.drawRoundedRect(frame, frameFill, 6.f);
+        ren.drawRoundedRectOutline(frame, frameBorder, 6.f, 1.2f);
+
+        const int gridC = std::clamp(m_item.previewGridCols, 1, 8);
+        const int gridR = std::clamp(m_item.previewGridRows, 1, 8);
+        const int spanC = std::clamp(m_item.previewSpanCols, 1, gridC);
+        const int spanR = std::clamp(m_item.previewSpanRows, 1, gridR);
+        constexpr float kInset = 5.f;
+        constexpr float kGap = 2.f;
+        const float innerW = frame.width - kInset * 2.f;
+        const float innerH = frame.height - kInset * 2.f;
+        const float cellW = (innerW - kGap * (gridC - 1)) / static_cast<float>(gridC);
+        const float cellH = (innerH - kGap * (gridR - 1)) / static_cast<float>(gridR);
+        const nxui::Color empty = t
+            ? t->textSecondary.withAlpha(0.18f * a)
+            : nxui::Color(0.6f, 0.6f, 0.65f, 0.18f * a);
+        const nxui::Color filled = nxui::Color::lerp(
+            muted.withAlpha(0.35f * a),
+            accent.withAlpha(0.85f * a),
+            radioT);
+
+        for (int gy = 0; gy < gridR; ++gy) {
+            for (int gx = 0; gx < gridC; ++gx) {
+                const nxui::Rect cell = {
+                    frame.x + kInset + gx * (cellW + kGap),
+                    frame.y + kInset + gy * (cellH + kGap),
+                    cellW,
+                    cellH
+                };
+                const bool inSpan = gx < spanC && gy < spanR;
+                ren.drawRoundedRect(cell, inSpan ? filled : empty, 2.f);
+            }
+        }
+    }
+
+    SettingsScreen::SettingItem& m_item;
+    SettingWidgetContext m_ctx;
+    std::shared_ptr<nxui::Label> m_label;
+    std::shared_ptr<nxui::Label> m_desc;
+    std::string m_descText;
+};
+
 class ToggleRowWidget final : public SettingRowBase {
 public:
     ToggleRowWidget(SettingsScreen::SettingItem& item, const SettingWidgetContext& ctx)
@@ -757,11 +955,19 @@ public:
     }
 protected:
     float preferredRightWidth(float rowWidth) const override {
+        if (m_item.halfWidth)
+            return 52.f;
         return std::max(120.f, rowWidth * 0.42f);
     }
 
     void syncRight(const nxui::Rect& rightRect) override {
         const nxui::Theme* rowTheme = theme();
+        const float trackW = m_item.halfWidth ? 50.f : 64.f;
+        const float trackH = m_item.halfWidth ? 26.f : 32.f;
+        const float knobSz = m_item.halfWidth ? 20.f : 24.f;
+        const float pad    = m_item.halfWidth ? 3.f  : 4.f;
+        m_track->setCornerRadius(trackH * 0.5f);
+        m_knob->setCornerRadius(knobSz * 0.5f);
 
         float t = std::clamp(m_item.anim01, 0.f, 1.f);
         if (rowTheme) {
@@ -777,19 +983,19 @@ protected:
             m_track->setBaseColor(bg.withAlpha(a));
             m_knob->setBaseColor(nxui::Color(1.f, 1.f, 1.f, a));
         }
-        float travel = 64.f - 8.f - 24.f;
+        float travel = trackW - pad * 2.f - knobSz;
         nxui::Rect trackRect = {
-            rightRect.right() - 64.f,
-            rightRect.y + (rightRect.height - 32.f) * 0.5f,
-            64.f,
-            32.f
+            rightRect.right() - trackW,
+            rightRect.y + (rightRect.height - trackH) * 0.5f,
+            trackW,
+            trackH
         };
         m_track->setRect(trackRect);
         m_knob->setRect({
-            trackRect.x + 4.f + travel * t,
-            trackRect.y + 4.f,
-            24.f,
-            24.f
+            trackRect.x + pad + travel * t,
+            trackRect.y + pad,
+            knobSz,
+            knobSz
         });
     }
 private:
@@ -1017,10 +1223,10 @@ public:
         m_pill->setPadding(8.f, 12.f, 8.f, 12.f);
         m_pill->setAlignItems(nxui::AlignItems::CENTER);
         m_pill->setJustifyContent(nxui::JustifyContent::SPACE_BETWEEN);
-        m_pill->setCornerRadius(11.f);
+        m_pill->setCornerRadius(16.f);
 
         m_value = std::make_shared<nxui::Label>("");
-        m_value->setScale(0.82f);
+        m_value->setScale(0.78f);
         m_value->setGrow(1.f);
         m_value->setHAlign(nxui::Label::HAlign::Left);
         m_value->setVAlign(nxui::Label::VAlign::Center);
@@ -1039,7 +1245,9 @@ protected:
 
         int idx = std::clamp(m_item.intVal, 0, std::max(0, (int)m_item.options.size() - 1));
         float w = std::max(170.f, rightRect.width);
-        float h = std::max(36.f, rect().height - 22.f);
+        // Fixed height — tall description rows must not inflate the pill.
+        constexpr float kPillH = 46.f;
+        float h = kPillH;
         nxui::Rect pillRect = {
             rightRect.right() - w,
             rightRect.y + (rightRect.height - h) * 0.5f,
@@ -1048,7 +1256,7 @@ protected:
         };
 
         std::string text = m_item.options.empty() ? std::string() : m_item.options[idx];
-        text = fitTextToWidth(rowSmallFont, text, 0.82f, std::max(0.f, pillRect.width - 24.f));
+        text = fitTextToWidth(rowSmallFont, text, 0.78f, std::max(0.f, pillRect.width - 24.f));
         if (text != m_cachedValueText) {
             m_cachedValueText = text;
             m_value->setText(m_cachedValueText);
@@ -1078,10 +1286,12 @@ class ActionRowWidget final : public SettingRowBase {
 public:
     ActionRowWidget(SettingsScreen::SettingItem& item, const SettingWidgetContext& ctx)
         : SettingRowBase(item, ctx) {
+        // Match Theme Shop Refresh / Newest / Search chips (46h, r16).
+        constexpr float kChipRadius = 16.f;
         m_secondaryBtn = std::make_shared<ActionButton>();
-        m_secondaryBtn->setCornerRadius(9.f);
+        m_secondaryBtn->setCornerRadius(kChipRadius);
         m_secondaryLabel = std::make_shared<nxui::Label>(item.secondaryButtonLabel);
-        m_secondaryLabel->setScale(0.90f);
+        m_secondaryLabel->setScale(0.78f);
         m_secondaryLabel->setHAlign(nxui::Label::HAlign::Center);
         m_secondaryLabel->setVAlign(nxui::Label::VAlign::Center);
         m_secondaryLabel->setGrow(1.f);
@@ -1089,9 +1299,9 @@ public:
         m_right->addChild(m_secondaryBtn);
 
         m_btn = std::make_shared<ActionButton>();
-        m_btn->setCornerRadius(9.f);
+        m_btn->setCornerRadius(kChipRadius);
         m_btnLabel = std::make_shared<nxui::Label>(item.effectiveButtonLabel());
-        m_btnLabel->setScale(0.84f);
+        m_btnLabel->setScale(0.78f);
         m_btnLabel->setHAlign(nxui::Label::HAlign::Center);
         m_btnLabel->setVAlign(nxui::Label::VAlign::Center);
         m_btnLabel->setGrow(1.f);
@@ -1101,8 +1311,16 @@ public:
 protected:
     float preferredRightWidth(float rowWidth) const override {
         if (!m_item.secondaryButtonLabel.empty())
-            return std::max(220.f, rowWidth * 0.48f);
-        return std::max(160.f, rowWidth * 0.42f);
+            return std::max(180.f, std::min(220.f, rowWidth * 0.40f));
+        // Room for the chip label + Theme Shop-style horizontal padding.
+        constexpr float kLabelPadX = 12.f;
+        constexpr float kBtnMinW = 100.f;
+        constexpr float kBtnMaxW = 220.f;
+        float textW = 96.f;
+        if (nxui::Font* f = smallFont())
+            textW = f->measure(m_item.effectiveButtonLabel()).x * 0.78f;
+        return std::clamp(textW + kLabelPadX * 2.f, kBtnMinW,
+                          std::min(kBtnMaxW, std::max(kBtnMinW, rowWidth * 0.42f)));
     }
 
     void syncRight(const nxui::Rect& rightRect) override {
@@ -1132,10 +1350,19 @@ protected:
         m_secondaryBtn->setVisible(hasSecondary);
         m_secondaryLabel->setVisible(hasSecondary);
 
-        float btnH = std::max(30.f, rect().height - 16.f);
-        float primaryW = std::max(120.f, std::min(rightRect.width * (hasSecondary ? 0.58f : 1.f),
-                                                   rect().width * 0.28f));
-        float secondaryW = hasSecondary ? std::max(48.f, std::min(64.f, rightRect.width * 0.22f)) : 0.f;
+        // Cap height to Theme Shop chips — never grow with two-line descriptions.
+        // Width follows the label (+ padding) so long chips like Automatic Theme fit.
+        constexpr float kBtnH = 46.f;
+        constexpr float kLabelPadX = 12.f;
+        constexpr float kBtnMinW = 88.f;
+        constexpr float kBtnMaxW = 220.f;
+        float btnH = kBtnH;
+        float textW = kBtnMinW - kLabelPadX * 2.f;
+        if (rowSmallFont)
+            textW = rowSmallFont->measure(buttonText).x * 0.78f;
+        float primaryW = std::clamp(textW + kLabelPadX * 2.f, kBtnMinW,
+            std::min(kBtnMaxW, rightRect.width * (hasSecondary ? 0.58f : 1.f)));
+        float secondaryW = hasSecondary ? std::max(44.f, std::min(56.f, rightRect.width * 0.20f)) : 0.f;
         constexpr float kBtnGap = 8.f;
         float totalW = primaryW + (hasSecondary ? secondaryW + kBtnGap : 0.f);
         if (totalW > rightRect.width) {
@@ -1175,9 +1402,9 @@ protected:
         // Destructive uses red chrome; keep white/primary label like normal buttons.
         if (rowTheme)
             m_btnLabel->setTextColor(rowTheme->textPrimary);
-        m_btnLabel->setRect({primaryRect.x + 10.f, primaryRect.y + 4.f,
-                             std::max(0.f, primaryRect.width - 20.f),
-                             std::max(0.f, primaryRect.height - 8.f)});
+        m_btnLabel->setRect({primaryRect.x + 12.f, primaryRect.y,
+                             std::max(0.f, primaryRect.width - 24.f),
+                             primaryRect.height});
         m_item.primaryHit = primaryRect;
 
         if (hasSecondary) {
@@ -1187,9 +1414,9 @@ protected:
             m_secondaryLabel->setOpacity(alpha);
             if (rowTheme)
                 m_secondaryLabel->setTextColor(rowTheme->textPrimary);
-            m_secondaryLabel->setRect({secondaryRect.x + 4.f, secondaryRect.y + 4.f,
+            m_secondaryLabel->setRect({secondaryRect.x + 4.f, secondaryRect.y,
                                        std::max(0.f, secondaryRect.width - 8.f),
-                                       std::max(0.f, secondaryRect.height - 8.f)});
+                                       secondaryRect.height});
             m_item.secondaryHit = secondaryRect;
         } else {
             m_item.secondaryHit = {};
@@ -1219,6 +1446,7 @@ std::shared_ptr<nxui::Box> createSettingItemWidget(SettingsScreen::SettingItem& 
         case IT::Slider:      return std::make_shared<SliderRowWidget>(item, ctx);
         case IT::Progress:    return std::make_shared<ProgressRowWidget>(item, ctx);
         case IT::Selector:    return std::make_shared<SelectorRowWidget>(item, ctx);
+        case IT::Choice:      return std::make_shared<ChoiceRowWidget>(item, ctx);
         case IT::Action:      return std::make_shared<ActionRowWidget>(item, ctx);
         default:              return std::make_shared<InfoRowWidget>(item, ctx);
     }

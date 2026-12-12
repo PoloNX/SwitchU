@@ -7,6 +7,34 @@
 #include <cstdio>
 #include <cstring>
 
+namespace switchu::daemon {
+
+// On-demand libnx time session guard. Keeping timeInitialize() open permanently
+// in qlaunch/daemon holds 5-6 glue/time IPC sessions for the lifetime of the OS,
+// which can push heavily-loaded sysmodule setups (e.g. HATS) over HOS's global
+// time session cap (0x64274 / LibnxError_InitFail_Time 0x4D59 in homebrew/games).
+inline Mutex g_timeSessionMutex{};
+
+struct ScopedTimeSession {
+    Result rc = 0;
+    bool active = false;
+
+    ScopedTimeSession() {
+        mutexLock(&g_timeSessionMutex);
+        rc = timeInitialize();
+        active = R_SUCCEEDED(rc);
+    }
+    ~ScopedTimeSession() {
+        if (active)
+            timeExit();
+        mutexUnlock(&g_timeSessionMutex);
+    }
+    ScopedTimeSession(const ScopedTimeSession&) = delete;
+    ScopedTimeSession& operator=(const ScopedTimeSession&) = delete;
+};
+
+} // namespace switchu::daemon
+
 namespace switchu::daemon::menu_la {
 
 static constexpr AppletId kMenuAppletId = AppletId_LibraryAppletPhotoViewer;
@@ -92,6 +120,16 @@ inline Result cleanupHolder() {
 
 inline Result terminate(uint64_t timeoutNs = 15'000'000'000ULL);
 
+// Ask the menu library applet to exit without joining. Main loop picks up
+// holder finished via checkFinished() — used to drop the menu before Close
+// Software (RequestExit under a live menu freezes AM for forwarders + retail).
+inline Result requestExit() {
+    if (!g_holderCreated || !g_active || !appletHolderActive(&g_holder))
+        return 0;
+    switchu::FileLog::logCommit("[menu_la] requestExit (no join)");
+    return appletHolderRequestExit(&g_holder);
+}
+
 inline Result prepare() {
     const uint64_t startedAt = armGetSystemTick();
     if (g_holderCreated) {
@@ -158,24 +196,50 @@ inline Result startPrepared(smi::MenuStartMode mode, const smi::SystemStatus& st
     }
 
     // Menu time:s is often dead on wake→Lock (0x64274 / clocks=0x1159). Pass
-    // the daemon's working POSIX + TZ offset so the menu can seed a local clock.
+    // the daemon's working POSIX + TZ offset so the menu can seed a local clock,
+    // then immediately release the time session so games/homebrew have full
+    // headroom under HOS's glue/time session cap. If time:s is temporarily out
+    // of sessions while an app is suspended, advance the last good seed by
+    // monotonic uptime so the HUD clock still stays accurate.
     {
+        static u64 g_cachedSeedPosix = 0;
+        static u64 g_cachedSeedTick  = 0;
+        static s32 g_cachedSeedTz    = 0;
+
+        daemon::ScopedTimeSession timeGuard;
         smi::MenuTimeSeed seed{};
-        Result timeRc = timeGetCurrentTime(TimeType_UserSystemClock, &seed.posix_utc);
-        if (R_FAILED(timeRc))
+        Result timeRc = timeGuard.active
+            ? timeGetCurrentTime(TimeType_UserSystemClock, &seed.posix_utc)
+            : timeGuard.rc;
+        if (timeGuard.active && R_FAILED(timeRc))
             timeRc = timeGetCurrentTime(TimeType_NetworkSystemClock, &seed.posix_utc);
-        if (R_FAILED(timeRc))
+        if (timeGuard.active && R_FAILED(timeRc))
             timeRc = timeGetCurrentTime(TimeType_LocalSystemClock, &seed.posix_utc);
-        if (R_SUCCEEDED(timeRc) && seed.posix_utc != 0) {
+        if (timeGuard.active && R_SUCCEEDED(timeRc) && seed.posix_utc != 0) {
             TimeCalendarTime cal{};
             TimeCalendarAdditionalInfo info{};
             if (R_SUCCEEDED(timeToCalendarTimeWithMyRule(seed.posix_utc, &cal, &info)))
                 seed.tz_offset_sec = info.offset;
+            g_cachedSeedPosix = seed.posix_utc;
+            g_cachedSeedTick  = armGetSystemTick();
+            g_cachedSeedTz    = seed.tz_offset_sec;
             const Result pushRc = libappletPushInData(&g_holder, &seed, sizeof(seed));
             switchu::FileLog::log(
                 "[menu_la] PushTimeSeed rc=0x%X posix=%llu tz=%d",
                 pushRc, static_cast<unsigned long long>(seed.posix_utc),
                 static_cast<int>(seed.tz_offset_sec));
+        } else if (g_cachedSeedPosix != 0) {
+            const u64 nowTick = armGetSystemTick();
+            const u64 elapsedSec = (nowTick >= g_cachedSeedTick)
+                ? (armTicksToNs(nowTick - g_cachedSeedTick) / 1'000'000'000ULL)
+                : 0ULL;
+            seed.posix_utc = g_cachedSeedPosix + elapsedSec;
+            seed.tz_offset_sec = g_cachedSeedTz;
+            const Result pushRc = libappletPushInData(&g_holder, &seed, sizeof(seed));
+            switchu::FileLog::log(
+                "[menu_la] PushTimeSeed cached rc=0x%X posix=%llu tz=%d (timeRc=0x%X)",
+                pushRc, static_cast<unsigned long long>(seed.posix_utc),
+                static_cast<int>(seed.tz_offset_sec), timeRc);
         } else {
             switchu::FileLog::log("[menu_la] PushTimeSeed skipped timeRc=0x%X", timeRc);
         }

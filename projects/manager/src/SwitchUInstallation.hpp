@@ -51,6 +51,14 @@ public:
 
     InstallationSnapshot inspect() const;
     ToggleResult setEnabled(bool enabled) const;
+
+    // If both exefs.nsp and exefs.nsp.disabled exist, drop the opposite of the
+    // kept side. Atmosphere loads exefs.nsp when present, so preferActive keeps
+    // boot behavior unchanged. Returns true when a file was removed.
+    bool healConflict(bool preferActive) const;
+
+    // After an update install: ensure only the intended override filename remains.
+    void clearOppositeOverride(bool keepDisabled) const;
 };
 
 } // namespace switchu::manager

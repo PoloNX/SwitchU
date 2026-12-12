@@ -37,6 +37,17 @@ const char* comboLabel(std::uint32_t b) {
     return "?";
 }
 
+// Match HOME/FocusManager: D-pad and either stick move focus the same way.
+bool navPressed(nxui::Input& input, nxui::Button dpad,
+                nxui::Button lStick, nxui::Button rStick) {
+    return input.isDown(dpad) || input.isDown(lStick) || input.isDown(rStick);
+}
+
+bool navHeld(nxui::Input& input, nxui::Button dpad,
+             nxui::Button lStick, nxui::Button rStick) {
+    return input.isHeld(dpad) || input.isHeld(lStick) || input.isHeld(rStick);
+}
+
 } // namespace
 
 LockAuthOverlay::LockAuthOverlay() {
@@ -47,12 +58,16 @@ LockAuthOverlay::LockAuthOverlay() {
     setBlurEnabled(false);
     setFrameworkTouchEnabled(false);
     // Swallow FocusManager actions — real handling is in handleInput().
-    // Without these, D-pad can fall through spatial nav / parent layers.
+    // Without these, D-pad/stick can fall through spatial nav / parent layers.
     auto swallow = []() {};
     for (auto b : {nxui::Button::A, nxui::Button::B, nxui::Button::X, nxui::Button::Y,
                    nxui::Button::Plus, nxui::Button::Minus,
                    nxui::Button::DUp, nxui::Button::DDown,
                    nxui::Button::DLeft, nxui::Button::DRight,
+                   nxui::Button::LStickU, nxui::Button::LStickD,
+                   nxui::Button::LStickL, nxui::Button::LStickR,
+                   nxui::Button::RStickU, nxui::Button::RStickD,
+                   nxui::Button::RStickL, nxui::Button::RStickR,
                    nxui::Button::L, nxui::Button::R,
                    nxui::Button::ZL, nxui::Button::ZR}) {
         addAction(static_cast<std::uint64_t>(b), swallow);
@@ -91,6 +106,7 @@ void LockAuthOverlay::beginUnlock(Mode mode, bool resumeIntent) {
     m_enrollFirst.clear();
     m_pinLen = m_store ? m_store->pinLength() : kDefaultPinLength;
     m_waitRelease = true;
+    m_suppressOpenTouch = true;
     m_padFocus = 4;
     m_patternFocus = 4;
     m_kbRow = 0;
@@ -108,6 +124,7 @@ void LockAuthOverlay::beginEnroll(Mode mode) {
     m_enrollFirst.clear();
     m_pinLen = kDefaultPinLength;
     m_waitRelease = true;
+    m_suppressOpenTouch = true;
     m_padFocus = 4;
     m_patternFocus = 4;
     m_kbRow = 0;
@@ -125,6 +142,7 @@ void LockAuthOverlay::beginVerify(Mode mode) {
     m_enrollFirst.clear();
     m_pinLen = m_store ? m_store->pinLength() : kDefaultPinLength;
     m_waitRelease = true;
+    m_suppressOpenTouch = true;
     m_padFocus = 4;
     m_patternFocus = 4;
     m_kbRow = 0;
@@ -433,22 +451,34 @@ int LockAuthOverlay::hitPatternCell(float x, float y) const {
 void LockAuthOverlay::handleInput(nxui::Input& input) {
     if (!m_active) return;
 
-    // Drop the press that opened us (Theme Shop A / Lock Unlock) so it cannot
+    // Drop the button that opened us (Theme Shop A / Lock Unlock) so it cannot
     // type a digit, place a pattern cell, or cancel on the same frame.
+    // Touch and sticks are intentionally excluded: gating on isTouching() made
+    // the Unlock tap (and any residual contact) swallow the next pad press, and
+    // stick holds could keep waitRelease stuck after open.
     if (m_waitRelease) {
         using B = nxui::Button;
         const bool stillHeld =
             input.isHeld(B::A) || input.isHeld(B::B) || input.isHeld(B::X) ||
             input.isHeld(B::Y) || input.isHeld(B::Plus) || input.isHeld(B::Minus) ||
-            input.isHeld(B::DUp) || input.isHeld(B::DDown) ||
-            input.isHeld(B::DLeft) || input.isHeld(B::DRight) ||
             input.isHeld(B::L) || input.isHeld(B::R) ||
-            input.isHeld(B::ZL) || input.isHeld(B::ZR) ||
-            input.isTouching();
+            input.isHeld(B::ZL) || input.isHeld(B::ZR);
         if (stillHeld)
             return;
         m_waitRelease = false;
     }
+
+    // Swallow only the contact already down at open until lift. Once clear,
+    // the very next tap/stroke drives the pad / pattern immediately.
+    if (m_suppressOpenTouch) {
+        if (input.isTouching() || input.touchDown()) {
+            if (input.touchUp() || !input.isTouching())
+                m_suppressOpenTouch = false;
+        } else {
+            m_suppressOpenTouch = false;
+        }
+    }
+    const bool touchLive = !m_suppressOpenTouch;
 
     if (input.isDown(nxui::Button::B) && m_mode != Mode::Combo) {
         // Combo uses B as a secret digit — cancel via Minus instead.
@@ -463,7 +493,7 @@ void LockAuthOverlay::handleInput(nxui::Input& input) {
     if (rateLimited()) return;
 
     if (m_mode == Mode::Pin) {
-        if (input.touchDown()) {
+        if (touchLive && input.touchDown()) {
             const int hit = hitPadKey(input.touchX(), input.touchY());
             if (hit >= 0) {
                 m_padFocus = hit;
@@ -473,10 +503,15 @@ void LockAuthOverlay::handleInput(nxui::Input& input) {
                 else handlePinKey(-2);
             }
         }
-        if (input.isDown(nxui::Button::DLeft)) m_padFocus = (m_padFocus % 3 == 0) ? m_padFocus + 2 : m_padFocus - 1;
-        if (input.isDown(nxui::Button::DRight)) m_padFocus = (m_padFocus % 3 == 2) ? m_padFocus - 2 : m_padFocus + 1;
-        if (input.isDown(nxui::Button::DUp)) m_padFocus = (m_padFocus < 3) ? m_padFocus + 9 : m_padFocus - 3;
-        if (input.isDown(nxui::Button::DDown)) m_padFocus = (m_padFocus >= 9) ? m_padFocus - 9 : m_padFocus + 3;
+        using B = nxui::Button;
+        if (navPressed(input, B::DLeft, B::LStickL, B::RStickL))
+            m_padFocus = (m_padFocus % 3 == 0) ? m_padFocus + 2 : m_padFocus - 1;
+        if (navPressed(input, B::DRight, B::LStickR, B::RStickR))
+            m_padFocus = (m_padFocus % 3 == 2) ? m_padFocus - 2 : m_padFocus + 1;
+        if (navPressed(input, B::DUp, B::LStickU, B::RStickU))
+            m_padFocus = (m_padFocus < 3) ? m_padFocus + 9 : m_padFocus - 3;
+        if (navPressed(input, B::DDown, B::LStickD, B::RStickD))
+            m_padFocus = (m_padFocus >= 9) ? m_padFocus - 9 : m_padFocus + 3;
         m_padFocus = std::clamp(m_padFocus, 0, 11);
         if (input.isDown(nxui::Button::A)) {
             const int hit = m_padFocus;
@@ -491,13 +526,14 @@ void LockAuthOverlay::handleInput(nxui::Input& input) {
     if (m_mode == Mode::Password) {
         // Compact QWERTY for controller + touch.
         const int rowLens[4] = {10, 10, 9, 7};
-        if (input.isDown(nxui::Button::DLeft))
+        using B = nxui::Button;
+        if (navPressed(input, B::DLeft, B::LStickL, B::RStickL))
             m_kbCol = (m_kbCol <= 0) ? rowLens[m_kbRow] - 1 : m_kbCol - 1;
-        if (input.isDown(nxui::Button::DRight))
+        if (navPressed(input, B::DRight, B::LStickR, B::RStickR))
             m_kbCol = (m_kbCol + 1) % rowLens[m_kbRow];
-        if (input.isDown(nxui::Button::DUp))
+        if (navPressed(input, B::DUp, B::LStickU, B::RStickU))
             m_kbRow = (m_kbRow + 3) % 4;
-        if (input.isDown(nxui::Button::DDown))
+        if (navPressed(input, B::DDown, B::LStickD, B::RStickD))
             m_kbRow = (m_kbRow + 1) % 4;
         m_kbCol = std::clamp(m_kbCol, 0, rowLens[m_kbRow] - 1);
         if (input.isDown(nxui::Button::A)) {
@@ -509,7 +545,7 @@ void LockAuthOverlay::handleInput(nxui::Input& input) {
             m_password.pop_back();
         if (input.isDown(nxui::Button::Plus) || input.isDown(nxui::Button::X))
             submitPassword();
-        if (input.touchDown()) {
+        if (touchLive && input.touchDown()) {
             // Simple: tap bottom OK / backspace zones approximated by pad area.
             const float midY = m_canvasH * 0.78f;
             if (input.touchY() > midY) {
@@ -536,7 +572,7 @@ void LockAuthOverlay::handleInput(nxui::Input& input) {
     }
 
     if (m_mode == Mode::Pattern) {
-        if (input.touchDown() || input.isTouching()) {
+        if (touchLive && (input.touchDown() || input.isTouching())) {
             const int cell = hitPatternCell(input.touchX(), input.touchY());
             if (cell >= 0) {
                 if (input.touchDown())
@@ -545,14 +581,19 @@ void LockAuthOverlay::handleInput(nxui::Input& input) {
                     patternAddCell(cell);
             }
         }
-        if (input.touchUp() && m_patternDrawing) {
+        if (touchLive && input.touchUp() && m_patternDrawing) {
             m_patternDrawing = false;
             submitPattern();
         }
-        if (input.isDown(nxui::Button::DLeft) && m_patternFocus % 3 > 0) --m_patternFocus;
-        if (input.isDown(nxui::Button::DRight) && m_patternFocus % 3 < 2) ++m_patternFocus;
-        if (input.isDown(nxui::Button::DUp) && m_patternFocus >= 3) m_patternFocus -= 3;
-        if (input.isDown(nxui::Button::DDown) && m_patternFocus < 6) m_patternFocus += 3;
+        using B = nxui::Button;
+        if (navPressed(input, B::DLeft, B::LStickL, B::RStickL) && m_patternFocus % 3 > 0)
+            --m_patternFocus;
+        if (navPressed(input, B::DRight, B::LStickR, B::RStickR) && m_patternFocus % 3 < 2)
+            ++m_patternFocus;
+        if (navPressed(input, B::DUp, B::LStickU, B::RStickU) && m_patternFocus >= 3)
+            m_patternFocus -= 3;
+        if (navPressed(input, B::DDown, B::LStickD, B::RStickD) && m_patternFocus < 6)
+            m_patternFocus += 3;
         if (input.isDown(nxui::Button::A)) {
             const auto before = m_pattern.size();
             patternAddCell(m_patternFocus);

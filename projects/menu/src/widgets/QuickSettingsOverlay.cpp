@@ -1,6 +1,7 @@
 #include "QuickSettingsOverlay.hpp"
 #include "MaterialIcon.hpp"
 #include "core/DebugLog.hpp"
+#include "screen_fit.hpp"
 #include "smi_commands.hpp"
 
 #include <nxui/core/Renderer.hpp>
@@ -65,26 +66,102 @@ private:
     Service m_general{};
 };
 
-static Result queryAirplaneMode(bool* outAirplaneMode) {
+static Result queryWifiEnabled(bool* outEnabled) {
     SettingsNifmSystemSession session;
     Result rc = session.open();
     if (R_SUCCEEDED(rc)) {
         bool wirelessEnabled = true;
         rc = session.getWirelessCommunicationEnabled(&wirelessEnabled);
-        if (R_SUCCEEDED(rc) && outAirplaneMode) {
-            *outAirplaneMode = !wirelessEnabled;
+        if (R_SUCCEEDED(rc)) {
+            if (outEnabled) *outEnabled = wirelessEnabled;
+            return 0;
         }
     }
-    return rc;
+    bool flag = true;
+    Result flagRc = setsysGetWirelessLanEnableFlag(&flag);
+    if (R_SUCCEEDED(flagRc) && outEnabled)
+        *outEnabled = flag;
+    return flagRc;
+}
+
+static Result setWifiEnabled(bool enabled) {
+    SettingsNifmSystemSession session;
+    Result nifmRc = session.open();
+    if (R_SUCCEEDED(nifmRc)) {
+        nifmRc = session.setWirelessCommunicationEnabled(enabled);
+    }
+    const Result sysRc = setsysSetWirelessLanEnableFlag(enabled);
+    if (R_FAILED(nifmRc) || R_FAILED(sysRc)) {
+        DebugLog::log("[quicksettings] setWifiEnabled(%d) nifmRc=0x%08X sysRc=0x%08X",
+                      enabled ? 1 : 0, nifmRc, sysRc);
+    }
+    return R_SUCCEEDED(nifmRc) ? sysRc : nifmRc;
+}
+
+static Result queryBluetoothRadioEnabled(bool* outEnabled) {
+    Result rc = btmsysInitialize();
+    if (R_SUCCEEDED(rc)) {
+        bool radioOn = true;
+        rc = btmsysGetRadioOnOff(&radioOn);
+        btmsysExit();
+        if (R_SUCCEEDED(rc)) {
+            if (outEnabled) *outEnabled = radioOn;
+            return 0;
+        }
+    }
+    bool flag = true;
+    Result flagRc = setsysGetBluetoothEnableFlag(&flag);
+    if (R_SUCCEEDED(flagRc) && outEnabled)
+        *outEnabled = flag;
+    return flagRc;
+}
+
+static Result setBluetoothRadioEnabled(bool enabled) {
+    Result btmRc = btmsysInitialize();
+    if (R_SUCCEEDED(btmRc)) {
+        btmRc = enabled ? btmsysEnableRadio() : btmsysDisableRadio();
+        btmsysExit();
+    }
+    const Result sysRc = setsysSetBluetoothEnableFlag(enabled);
+    if (R_FAILED(btmRc) || R_FAILED(sysRc)) {
+        DebugLog::log("[quicksettings] setBluetoothRadioEnabled(%d) btmRc=0x%08X sysRc=0x%08X",
+                      enabled ? 1 : 0, btmRc, sysRc);
+    }
+    return R_SUCCEEDED(btmRc) ? sysRc : btmRc;
+}
+
+static Result queryAirplaneMode(bool* outAirplaneMode) {
+    if (switchu::menu::isConsoleDocked()) {
+        if (outAirplaneMode) *outAirplaneMode = false;
+        return 0;
+    }
+    bool wifiOn = true;
+    bool btOn = true;
+    const Result wifiRc = queryWifiEnabled(&wifiOn);
+    const Result btRc = queryBluetoothRadioEnabled(&btOn);
+    if (R_SUCCEEDED(wifiRc) && R_SUCCEEDED(btRc)) {
+        if (outAirplaneMode) *outAirplaneMode = (!wifiOn && !btOn);
+        return 0;
+    }
+    if (R_SUCCEEDED(wifiRc)) {
+        if (outAirplaneMode) *outAirplaneMode = !wifiOn;
+        return 0;
+    }
+    return wifiRc;
 }
 
 static Result setAirplaneModeSetting(bool enableAirplaneMode) {
-    SettingsNifmSystemSession session;
-    Result rc = session.open();
-    if (R_SUCCEEDED(rc)) {
-        rc = session.setWirelessCommunicationEnabled(!enableAirplaneMode);
+    const bool radioOn = !enableAirplaneMode;
+    const Result wifiRc = setWifiEnabled(radioOn);
+    const Result btRc = setBluetoothRadioEnabled(radioOn);
+    const Result nfcRc = setsysSetNfcEnableFlag(radioOn);
+    if (R_FAILED(nfcRc)) {
+        DebugLog::log("[quicksettings] setNfcEnableFlag(%d) rc=0x%08X",
+                      radioOn ? 1 : 0, nfcRc);
     }
-    return rc;
+    if (R_FAILED(wifiRc)) return wifiRc;
+    if (R_FAILED(btRc)) return btRc;
+    return 0;
 }
 #endif
 
@@ -2034,14 +2111,18 @@ void QuickSettingsOverlay::refreshHardwareStatus() {
             m_brightness = b;
     }
 
-    bool ap = false;
-    if (R_SUCCEEDED(queryAirplaneMode(&ap))) {
-        m_airplaneMode = ap;
-    }
+    m_docked = switchu::menu::isConsoleDocked();
 
     bool wf = true;
-    if (R_SUCCEEDED(setsysGetWirelessLanEnableFlag(&wf))) {
+    if (R_SUCCEEDED(queryWifiEnabled(&wf))) {
         m_wifiEnabled = wf;
+    }
+
+    bool ap = false;
+    if (m_docked) {
+        m_airplaneMode = false;
+    } else if (R_SUCCEEDED(queryAirplaneMode(&ap))) {
+        m_airplaneMode = ap;
     }
 
     u32 pct = 0;
@@ -2134,6 +2215,14 @@ void QuickSettingsOverlay::adjustSlider(ItemIndex item, float delta, bool playSf
 
 void QuickSettingsOverlay::toggleItem(ItemIndex item) {
     if (item == ItemIndex::AirplaneMode) {
+#ifdef __SWITCH__
+        m_docked = switchu::menu::isConsoleDocked();
+        if (m_docked) {
+            DebugLog::log("[quicksettings] airplane mode unavailable while docked");
+            if (m_callbacks.onToggleOffSfx) m_callbacks.onToggleOffSfx();
+            return;
+        }
+#endif
         const bool requested = !m_airplaneMode;
 #ifdef __SWITCH__
         const Result rc = setAirplaneModeSetting(requested);
@@ -2144,13 +2233,11 @@ void QuickSettingsOverlay::toggleItem(ItemIndex item) {
         }
 #endif
         m_airplaneMode = requested;
-#ifdef __SWITCH__
-        if (m_airplaneMode) {
-            m_wifiEnabled = false;
-        }
-#endif
+        m_wifiEnabled = !requested;
         if (m_callbacks.onAirplaneModeToggled)
             m_callbacks.onAirplaneModeToggled(m_airplaneMode);
+        if (m_callbacks.onWifiToggled)
+            m_callbacks.onWifiToggled(m_wifiEnabled);
 
         if (m_airplaneMode) {
             if (m_callbacks.onActivateSfx) m_callbacks.onActivateSfx();
@@ -2170,12 +2257,13 @@ void QuickSettingsOverlay::toggleItem(ItemIndex item) {
             m_airplaneMode = false;
             if (m_callbacks.onAirplaneModeToggled)
                 m_callbacks.onAirplaneModeToggled(false);
-        }
-        const Result wifiRc = setsysSetWirelessLanEnableFlag(requested);
-        if (R_FAILED(wifiRc)) {
-            DebugLog::log("[quicksettings] Wi-Fi toggle failed: 0x%08X", wifiRc);
-            if (m_callbacks.onToggleOffSfx) m_callbacks.onToggleOffSfx();
-            return;
+        } else {
+            const Result wifiRc = setWifiEnabled(requested);
+            if (R_FAILED(wifiRc)) {
+                DebugLog::log("[quicksettings] Wi-Fi toggle failed: 0x%08X", wifiRc);
+                if (m_callbacks.onToggleOffSfx) m_callbacks.onToggleOffSfx();
+                return;
+            }
         }
 #endif
         m_wifiEnabled = requested;
@@ -3593,7 +3681,7 @@ void QuickSettingsOverlay::render(nxui::Renderer& ren) {
 
     drawToggle(ItemIndex::AirplaneMode,
                i18n.tr("quicksettings.airplane_mode_short", "Airplane"),
-               m_airplaneMode, true);
+               m_airplaneMode, true, m_docked);
 
     drawToggle(ItemIndex::Wifi, i18n.tr("quicksettings.wifi", "Wi-Fi"),
                m_wifiEnabled, true);

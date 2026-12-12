@@ -70,6 +70,10 @@ std::string FolderStore::normalizedName(std::string name) {
 bool FolderStore::load() {
     m_folders.clear();
     m_nextId = 1;
+    m_landscapeHomePinned.clear();
+    m_landscapeHomeHidden.clear();
+    m_portraitHomePinned.clear();
+    m_portraitHomeHidden.clear();
     std::ifstream file(kPath);
     if (!file.is_open()) {
         DebugLog::log("[folders] no store yet");
@@ -85,53 +89,76 @@ bool FolderStore::load() {
     }
 
     std::unordered_set<std::uint32_t> usedIds;
-    std::unordered_set<std::uint64_t> assignedTitles;
     const auto entries = root.find("folders");
-    if (entries == root.end() || !entries->is_array())
-        return true;
+    if (entries != root.end() && entries->is_array()) {
+        for (const auto& item : *entries) {
+            if (!item.is_object())
+                continue;
+            Folder folder;
+            try {
+                folder.id = item.value("id", 0u);
+                folder.name = normalizedName(item.value("name", std::string()));
+            } catch (...) {
+                continue;
+            }
+            if (folder.id == 0 || folder.name.empty() || usedIds.count(folder.id))
+                continue;
+            try {
+                folder.colorIndex = std::clamp(
+                    item.value("color", static_cast<int>(folder.id % 8u)), 0, 7);
+                folder.sizeIndex = std::clamp(item.value("size", 1), 0, 2);
+                folder.pageCount = std::clamp(item.value("pages", 1), 1, kMaxFolderPages);
+                folder.overrideTitleHeroes = item.value("overrideTitleHeroes", false);
+            } catch (...) {
+                folder.colorIndex = static_cast<int>(folder.id % 8u);
+                folder.sizeIndex = 1;
+                folder.pageCount = 1;
+                folder.overrideTitleHeroes = false;
+            }
+            usedIds.insert(folder.id);
+            m_nextId = std::max(m_nextId, folder.id + 1);
 
-    for (const auto& item : *entries) {
-        if (!item.is_object())
-            continue;
-        Folder folder;
-        try {
-            folder.id = item.value("id", 0u);
-            folder.name = normalizedName(item.value("name", std::string()));
-        } catch (...) {
-            continue;
-        }
-        if (folder.id == 0 || folder.name.empty() || usedIds.count(folder.id))
-            continue;
-        try {
-            folder.colorIndex = std::clamp(
-                item.value("color", static_cast<int>(folder.id % 8u)), 0, 7);
-            folder.sizeIndex = std::clamp(item.value("size", 1), 0, 2);
-            folder.pageCount = std::clamp(item.value("pages", 1), 1, kMaxFolderPages);
-            folder.overrideTitleHeroes = item.value("overrideTitleHeroes", false);
-        } catch (...) {
-            folder.colorIndex = static_cast<int>(folder.id % 8u);
-            folder.sizeIndex = 1;
-            folder.pageCount = 1;
-            folder.overrideTitleHeroes = false;
-        }
-        usedIds.insert(folder.id);
-        m_nextId = std::max(m_nextId, folder.id + 1);
-
-        const auto titles = item.find("titles");
-        if (titles != item.end() && titles->is_array()) {
-            for (const auto& value : *titles) {
-                std::uint64_t titleId = 0;
-                if (!parseTitleId(value, titleId)) {
-                    folder.titleIds.push_back(0);  
-                } else if (!assignedTitles.count(titleId)) {
-                    assignedTitles.insert(titleId);
-                    folder.titleIds.push_back(titleId);
+            const auto titles = item.find("titles");
+            if (titles != item.end() && titles->is_array()) {
+                // Dedupe within each folder, while allowing multi-folder membership.
+                std::unordered_set<std::uint64_t> folderSeen;
+                for (const auto& value : *titles) {
+                    std::uint64_t titleId = 0;
+                    if (!parseTitleId(value, titleId)) {
+                        folder.titleIds.push_back(0);
+                    } else if (!folderSeen.count(titleId)) {
+                        folderSeen.insert(titleId);
+                        folder.titleIds.push_back(titleId);
+                    }
                 }
             }
+            m_folders.push_back(std::move(folder));
         }
-        m_folders.push_back(std::move(folder));
     }
-    DebugLog::log("[folders] loaded count=%d", static_cast<int>(m_folders.size()));
+
+    auto loadTitleSet = [&](const char* key, std::unordered_set<std::uint64_t>& out) {
+        const auto it = root.find(key);
+        if (it == root.end() || !it->is_array())
+            return;
+        for (const auto& value : *it) {
+            std::uint64_t titleId = 0;
+            if (parseTitleId(value, titleId))
+                out.insert(titleId);
+        }
+    };
+    loadTitleSet("landscapeHomePinned", m_landscapeHomePinned);
+    loadTitleSet("landscapeHomeHidden", m_landscapeHomeHidden);
+    loadTitleSet("portraitHomePinned", m_portraitHomePinned);
+    loadTitleSet("portraitHomeHidden", m_portraitHomeHidden);
+    for (std::uint64_t tid : m_landscapeHomePinned)
+        m_landscapeHomeHidden.erase(tid);
+    for (std::uint64_t tid : m_portraitHomePinned)
+        m_portraitHomeHidden.erase(tid);
+
+    DebugLog::log("[folders] loaded count=%d homeOverrides=L(+%zu/-%zu) P(+%zu/-%zu)",
+                  static_cast<int>(m_folders.size()),
+                  m_landscapeHomePinned.size(), m_landscapeHomeHidden.size(),
+                  m_portraitHomePinned.size(), m_portraitHomeHidden.size());
     return true;
 }
 
@@ -140,7 +167,7 @@ bool FolderStore::save() const {
     std::filesystem::create_directories("sdmc:/config/SwitchU", ec);
 
     nlohmann::json root;
-    root["version"] = 2;
+    root["version"] = 3;
     root["folders"] = nlohmann::json::array();
     for (const auto& folder : m_folders) {
         nlohmann::json item;
@@ -156,6 +183,21 @@ bool FolderStore::save() const {
             item["titles"].push_back(titleIdString(titleId));
         root["folders"].push_back(std::move(item));
     }
+
+    auto writeTitleSet = [&](const char* key, const std::unordered_set<std::uint64_t>& set) {
+        if (set.empty())
+            return;
+        std::vector<std::uint64_t> sorted(set.begin(), set.end());
+        std::sort(sorted.begin(), sorted.end());
+        nlohmann::json arr = nlohmann::json::array();
+        for (std::uint64_t tid : sorted)
+            arr.push_back(titleIdString(tid));
+        root[key] = std::move(arr);
+    };
+    writeTitleSet("landscapeHomePinned", m_landscapeHomePinned);
+    writeTitleSet("landscapeHomeHidden", m_landscapeHomeHidden);
+    writeTitleSet("portraitHomePinned", m_portraitHomePinned);
+    writeTitleSet("portraitHomeHidden", m_portraitHomeHidden);
 
     {
         std::ofstream file(kTempPath, std::ios::trunc);
@@ -281,45 +323,36 @@ bool FolderStore::addTitle(std::uint32_t folderId, std::uint64_t titleId) {
     Folder* folder = find(folderId);
     if (!folder)
         return false;
-    const std::uint32_t previous = folderForTitle(titleId);
-    if (previous == folderId)
+    if (containsTitle(folderId, titleId))
         return true;
-    const auto hole = std::find(folder->titleIds.begin(), folder->titleIds.end(), 0ULL);
+    auto hole = std::find(folder->titleIds.begin(), folder->titleIds.end(), 0ULL);
     if (hole == folder->titleIds.end() &&
         folder->titleIds.size() >= maxFolderSlots(folder->sizeIndex))
         return false;
-    if (previous != 0)
-        removeTitle(previous, titleId);
-    // Removing from another folder does not invalidate this folder, but look
-    // it up again so this remains safe if the storage implementation changes.
-    folder = find(folderId);
-    if (!folder)
-        return false;
-    auto targetHole = std::find(folder->titleIds.begin(), folder->titleIds.end(), 0ULL);
-    if (targetHole != folder->titleIds.end())
-        *targetHole = titleId;
+    if (hole != folder->titleIds.end())
+        *hole = titleId;
     else
         folder->titleIds.push_back(titleId);
     return true;
 }
 
 bool FolderStore::placeTitle(std::uint32_t folderId, std::uint64_t titleId,
-                             std::size_t index) {
+                             std::size_t index, std::uint32_t sourceFolderId) {
     if (titleId == 0)
         return false;
     Folder* target = find(folderId);
     if (!target)
         return false;
 
-    const std::uint32_t previous = folderForTitle(titleId);
     const std::size_t maximum = maxFolderSlots(target->sizeIndex);
     if (index >= maximum)
         return false;
 
-    // Reordering inside the same folder must swap (or relocate into a hole),
-    // matching the HOME menu. Zeroing the source and inserting at the target
-    // left a blank tile and shifted everything after it.
-    if (previous == folderId) {
+    const bool alreadyInTarget = containsTitle(folderId, titleId);
+
+    // Reordering inside the same folder swaps (or relocates into a hole),
+    // matching the HOME menu.
+    if (sourceFolderId == folderId && alreadyInTarget) {
         auto it = std::find(target->titleIds.begin(), target->titleIds.end(), titleId);
         if (it == target->titleIds.end())
             return false;
@@ -334,10 +367,17 @@ bool FolderStore::placeTitle(std::uint32_t folderId, std::uint64_t titleId,
         return true;
     }
 
-    // Inbound drops (HOME or another folder) must not insert-shift like the
-    // old same-folder path: that pushed every later tile and felt like a blank
-    // was created. Place at the target index; if occupied, relocate the
-    // displaced title into the first hole or append.
+    // Inbound drop into a folder that already contains this title: dedupe
+    // (remove from source folder if moved from another folder, keep existing
+    // entry in target folder without duplicating).
+    if (alreadyInTarget) {
+        if (sourceFolderId != 0 && sourceFolderId != folderId)
+            removeTitle(sourceFolderId, titleId);
+        return true;
+    }
+
+    // Inbound drops (HOME or another folder): place at the target index; if
+    // occupied, relocate the displaced title into the first hole or append.
     const bool targetOccupied = index < target->titleIds.size() &&
                                 target->titleIds[index] != 0;
     const auto existingHole = std::find(target->titleIds.begin(),
@@ -346,8 +386,8 @@ bool FolderStore::placeTitle(std::uint32_t folderId, std::uint64_t titleId,
         target->titleIds.size() >= maximum)
         return false;
 
-    if (previous != 0) {
-        Folder* source = find(previous);
+    if (sourceFolderId != 0 && sourceFolderId != folderId) {
+        Folder* source = find(sourceFolderId);
         if (source) {
             auto it = std::find(source->titleIds.begin(), source->titleIds.end(), titleId);
             if (it != source->titleIds.end()) {
@@ -395,6 +435,21 @@ bool FolderStore::removeTitle(std::uint32_t folderId, std::uint64_t titleId) {
     return true;
 }
 
+bool FolderStore::removeTitleFromAllFolders(std::uint64_t titleId) {
+    if (titleId == 0)
+        return false;
+    bool removed = false;
+    for (auto& folder : m_folders) {
+        auto it = std::find(folder.titleIds.begin(), folder.titleIds.end(), titleId);
+        if (it != folder.titleIds.end()) {
+            *it = 0;
+            trimTrailingHoles(folder.titleIds);
+            removed = true;
+        }
+    }
+    return removed;
+}
+
 bool FolderStore::setColorIndex(std::uint32_t folderId, int colorIndex) {
     Folder* folder = find(folderId);
     if (!folder)
@@ -433,8 +488,27 @@ bool FolderStore::setOverrideTitleHeroes(std::uint32_t folderId, bool overrideTi
     return true;
 }
 
+bool FolderStore::containsTitle(std::uint32_t folderId, std::uint64_t titleId) const {
+    if (titleId == 0)
+        return false;
+    const Folder* folder = find(folderId);
+    if (!folder)
+        return false;
+    return std::find(folder->titleIds.begin(), folder->titleIds.end(), titleId)
+           != folder->titleIds.end();
+}
+
+bool FolderStore::isFolderFull(std::uint32_t folderId) const {
+    const Folder* folder = find(folderId);
+    if (!folder)
+        return true;
+    const auto hole = std::find(folder->titleIds.begin(), folder->titleIds.end(), 0ULL);
+    return hole == folder->titleIds.end() &&
+           folder->titleIds.size() >= maxFolderSlots(folder->sizeIndex);
+}
+
 std::uint32_t FolderStore::folderForTitle(std::uint64_t titleId) const {
-    if (titleId == 0)  
+    if (titleId == 0)
         return 0;
     for (const auto& folder : m_folders) {
         if (std::find(folder.titleIds.begin(), folder.titleIds.end(), titleId)
@@ -442,6 +516,127 @@ std::uint32_t FolderStore::folderForTitle(std::uint64_t titleId) const {
             return folder.id;
     }
     return 0;
+}
+
+std::vector<std::uint32_t> FolderStore::foldersForTitle(std::uint64_t titleId) const {
+    std::vector<std::uint32_t> out;
+    if (titleId == 0)
+        return out;
+    for (const auto& folder : m_folders) {
+        if (std::find(folder.titleIds.begin(), folder.titleIds.end(), titleId)
+                != folder.titleIds.end())
+            out.push_back(folder.id);
+    }
+    return out;
+}
+
+std::size_t FolderStore::folderCountForTitle(std::uint64_t titleId) const {
+    if (titleId == 0)
+        return 0;
+    std::size_t count = 0;
+    for (const auto& folder : m_folders) {
+        if (std::find(folder.titleIds.begin(), folder.titleIds.end(), titleId)
+                != folder.titleIds.end())
+            ++count;
+    }
+    return count;
+}
+
+std::unordered_set<std::uint64_t>& FolderStore::pinnedSet(HomeSurface surface) {
+    return surface == HomeSurface::Portrait ? m_portraitHomePinned : m_landscapeHomePinned;
+}
+
+const std::unordered_set<std::uint64_t>& FolderStore::pinnedSet(HomeSurface surface) const {
+    return surface == HomeSurface::Portrait ? m_portraitHomePinned : m_landscapeHomePinned;
+}
+
+std::unordered_set<std::uint64_t>& FolderStore::hiddenSet(HomeSurface surface) {
+    return surface == HomeSurface::Portrait ? m_portraitHomeHidden : m_landscapeHomeHidden;
+}
+
+const std::unordered_set<std::uint64_t>& FolderStore::hiddenSet(HomeSurface surface) const {
+    return surface == HomeSurface::Portrait ? m_portraitHomeHidden : m_landscapeHomeHidden;
+}
+
+bool FolderStore::isOnHome(std::uint64_t titleId, HomeSurface surface) const {
+    if (titleId == 0)
+        return false;
+    if (pinnedSet(surface).count(titleId))
+        return true;
+    if (hiddenSet(surface).count(titleId))
+        return false;
+    return folderCountForTitle(titleId) == 0;
+}
+
+void FolderStore::setOnHome(std::uint64_t titleId, HomeSurface surface, bool onHome) {
+    if (titleId == 0)
+        return;
+    auto& pinned = pinnedSet(surface);
+    auto& hidden = hiddenSet(surface);
+    const bool defaultOnHome = (folderCountForTitle(titleId) == 0);
+    if (onHome == defaultOnHome) {
+        pinned.erase(titleId);
+        hidden.erase(titleId);
+    } else if (onHome) {
+        pinned.insert(titleId);
+        hidden.erase(titleId);
+    } else {
+        hidden.insert(titleId);
+        pinned.erase(titleId);
+    }
+}
+
+void FolderStore::clearHomeOverrides(std::uint64_t titleId) {
+    if (titleId == 0)
+        return;
+    m_landscapeHomePinned.erase(titleId);
+    m_landscapeHomeHidden.erase(titleId);
+    m_portraitHomePinned.erase(titleId);
+    m_portraitHomeHidden.erase(titleId);
+}
+
+void FolderStore::seedPortraitOverridesFromLandscape() {
+    for (std::uint64_t tid : m_landscapeHomePinned) {
+        if (!m_portraitHomePinned.count(tid) && !m_portraitHomeHidden.count(tid))
+            m_portraitHomePinned.insert(tid);
+    }
+    for (std::uint64_t tid : m_landscapeHomeHidden) {
+        if (!m_portraitHomePinned.count(tid) && !m_portraitHomeHidden.count(tid))
+            m_portraitHomeHidden.insert(tid);
+    }
+}
+
+std::size_t FolderStore::membershipCount(std::uint64_t titleId,
+                                         bool separatePortraitLayout) const {
+    if (titleId == 0)
+        return 0;
+    std::size_t count = folderCountForTitle(titleId);
+    if (isOnHome(titleId, HomeSurface::Landscape))
+        ++count;
+    if (separatePortraitLayout && isOnHome(titleId, HomeSurface::Portrait))
+        ++count;
+    return count;
+}
+
+bool FolderStore::ensureMinimumMembership(std::uint64_t titleId,
+                                          bool separatePortraitLayout) {
+    if (titleId == 0)
+        return false;
+    if (membershipCount(titleId, separatePortraitLayout) > 0)
+        return false;
+    setOnHome(titleId, HomeSurface::Landscape, true);
+    return true;
+}
+
+bool FolderStore::ensureAllMinimumMemberships(
+    const std::vector<std::uint64_t>& titleIds,
+    bool separatePortraitLayout) {
+    bool changed = false;
+    for (std::uint64_t tid : titleIds) {
+        if (ensureMinimumMembership(tid, separatePortraitLayout))
+            changed = true;
+    }
+    return changed;
 }
 
 } // namespace switchu::folders

@@ -1930,6 +1930,42 @@ void ThemeShopScreen::releasePreviewCachesOnHide() {
                   community, installed);
 }
 
+bool ThemeShopScreen::dripReleasePreviewCachesOnHide(int maxEntries) {
+    maxEntries = std::max(1, maxEntries);
+    int released = 0;
+
+    auto dripOne = [&](auto& cache, bool& pendingFlag) {
+        if (released >= maxEntries || cache.empty())
+            return;
+        auto it = cache.begin();
+        if (it->second) {
+            std::lock_guard<std::mutex> lk(it->second->mutex);
+            it->second->cancelled = true;
+            it->second->bytes.clear();
+            it->second->pixels.clear();
+            it->second->maskPixels.clear();
+            // Each Texture move/destroy may waitIdle — one entry per drip step.
+            it->second->texture = nxui::Texture();
+            it->second->contrastMask = nxui::Texture();
+            it->second->phase = PreviewPhase::Idle;
+        }
+        cache.erase(it);
+        if (cache.empty())
+            pendingFlag = false;
+        ++released;
+    };
+
+    while (released < maxEntries
+           && (!m_communityPreviewCache.empty() || !m_installedPreviewCache.empty())) {
+        if (!m_communityPreviewCache.empty())
+            dripOne(m_communityPreviewCache, m_hasPendingCommunityPreviewWork);
+        if (released < maxEntries && !m_installedPreviewCache.empty())
+            dripOne(m_installedPreviewCache, m_hasPendingInstalledPreviewWork);
+    }
+
+    return m_communityPreviewCache.empty() && m_installedPreviewCache.empty();
+}
+
 void ThemeShopScreen::trimCommunityPreviewCache(bool pressure) {
     if (m_communityPreviewCache.empty())
         return;

@@ -358,9 +358,8 @@ nxui::Rect TabbedOverlayScreen::footerRect() const {
 
 float TabbedOverlayScreen::contentTotalHeight() const {
     if (m_tabIndex < 0 || m_tabIndex >= (int)m_tabs.size()) return 0;
-    const float width = contentRect().width;
-    float height = 0;
-    for (auto& item : m_tabs[m_tabIndex].items)
-        height += itemHeight(item, width);
-    return height;
+    std::vector<ContentItemLayout> layout;
+    float totalH = 0.f;
+    computeContentLayout(contentRect(), layout, &totalH);
+    return totalH;
 }

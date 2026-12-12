@@ -5,6 +5,7 @@
 #include <nxui/Theme.hpp>
 #include <nxui/core/Animation.hpp>
 #include <nxui/widgets/GlassWidget.hpp>
+#include <nxui/widgets/Widget.hpp>
 #include "widgets/SelectionCursor.hpp"
 #include <cstdint>
 #include <string>
@@ -73,6 +74,10 @@ public:
         Sounds,
         Interface,
         LockScreen,
+        // Two stacked wide bars (Material view_agenda) — tile footprint picker.
+        TileSize,
+        // Material folder — multi-folder title membership.
+        Folders,
     };
 
     // When iconFont is set, draws a Material Icon codepoint; else line-art fallback.
@@ -184,7 +189,9 @@ public:
     ScreenMode screenMode() const { return m_mode; }
 
     enum class ItemType {
-        Info, InfoDeck, Loading, Toggle, Slider, Progress, Selector, Action, Section
+        Info, InfoDeck, Loading, Toggle, Slider, Progress, Selector, Action, Section,
+        // Radio row with optional span wireframe (tile-size picker, etc.).
+        Choice
     };
 
     struct InfoDeckEntry {
@@ -214,6 +221,8 @@ public:
         // When true, the row takes no height and is skipped for focus.
         bool                     hidden    = false;
         int                      indentLevel = 0;
+        // Pair consecutive halfWidth items into a 2-column compact grid.
+        bool                     halfWidth = false;
         float                    floatVal  = 0.f;
         int                      intVal    = 0;
         int                      sliderSteps = 20;
@@ -229,6 +238,15 @@ public:
         bool                     destructive = false;
         // When true, description draws in alert red (e.g. High hero quality cost).
         bool                     descriptionAlert = false;
+
+        // Choice (radio) group id — activating one clears boolVal on siblings
+        // that share the same non-empty group.
+        std::string              choiceGroup;
+        // Mini grid wireframe for Choice rows (0 span = radio+text only).
+        int                      previewSpanCols = 0;
+        int                      previewSpanRows = 0;
+        int                      previewGridCols = 4;
+        int                      previewGridRows = 3;
 
         std::function<void(SettingItem&)> onChange;
         std::function<void(SettingItem&)> onSecondary;
@@ -253,7 +271,8 @@ public:
             if (hidden || !enabled)
                 return false;
             return type == ItemType::Toggle || type == ItemType::Slider
-                || type == ItemType::Selector || type == ItemType::Action;
+                || type == ItemType::Selector || type == ItemType::Action
+                || type == ItemType::Choice;
         }
 
         bool hasSecondaryAction() const {
@@ -281,6 +300,11 @@ protected:
     virtual bool handleCustomNavDown() { return false; }
     virtual bool handleCustomNavLeft() { return false; }
     virtual bool handleCustomNavRight() { return false; }
+    // Full-screen modal owned by a subclass (Adjust Screen Size). While active,
+    // buttons, directions, and touch go to it instead of the tabs.
+    virtual bool modalActive() const { return false; }
+    virtual void handleModalButton(nxui::Button) {}
+    virtual void handleModalDirection(nxui::FocusDirection) {}
     virtual bool handleCustomTouch(nxui::Input&, const nxui::Rect&, const nxui::Rect&, const nxui::Rect&) { return false; }
     virtual float overlayHeaderHeight() const { return 0.f; }
     virtual float overlayTabWidth() const { return kTabWidth; }
@@ -343,6 +367,9 @@ protected:
     void onNavLeft();
     void onNavRight();
     void scrollToFocused();
+    // Bring the selected side-rail tab into view after a tab change (D-pad /
+    // tap). Not called every frame — that fought touch-drag scrolling.
+    void ensureSelectedTabVisible();
     void announceCurrentFocus();
     void announceCurrentValue();
     virtual void currentAccessibilityParts(std::string& context,
@@ -419,6 +446,17 @@ protected:
     nxui::Rect tabsRect(const nxui::Rect& panel) const;
     nxui::Rect contentRect() const;
     nxui::Rect contentRect(const nxui::Rect& panel) const;
+    struct ContentItemLayout {
+        nxui::Rect rect{};
+        float      rowTop = 0.f;
+        float      rowHeight = 0.f;
+        int        col = 0;
+        int        cols = 1;
+        int        rowIdx = 0;
+    };
+    void       computeContentLayout(const nxui::Rect& cr,
+                                    std::vector<ContentItemLayout>& out,
+                                    float* outTotalHeight = nullptr) const;
     float      contentTotalHeight() const;
     bool isPortraitCanvas() const {
         return m_canvasH > m_canvasW + 0.5f;

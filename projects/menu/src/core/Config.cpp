@@ -94,6 +94,10 @@ bool AppConfig::load() {
             homeOrientationButton);
     }
     readJsonOpt(j, "separatePortraitLayout", separatePortraitLayout);
+    readJsonOpt(j, "albumAction", albumAction);
+    albumAction = std::clamp(albumAction, 0, 2);
+    readJsonOpt(j, "folderListSort", folderListSort);
+    folderListSort = std::clamp(folderListSort, 0, 5);
     readJsonOpt(j, "actionHintStyle", actionHintStyle);
     readJsonOpt(j, "cursorMotionMode", cursorMotionMode);
     readJsonOpt(j, "pageTransitionMode", pageTransitionMode);
@@ -107,6 +111,8 @@ bool AppConfig::load() {
     readJsonOpt(j, "showPageArrows", showPageArrows);
     readJsonOpt(j, "giftWrapNewInstalls", giftWrapNewInstalls);
     readJsonOpt(j, "webClockSyncEnabled", webClockSyncEnabled);
+    readJsonOpt(j, "checkForUpdatesEnabled", checkForUpdatesEnabled);
+    readJsonOpt(j, "dismissedUpdateVersion", dismissedUpdateVersion);
     readJsonOpt(j, "accessibilityEnabled", accessibilityEnabled);
     readJsonOpt(j, "accessibilitySpeakHints", accessibilitySpeakHints);
     readJsonOpt(j, "accessibilitySpeakContextEveryFocus", accessibilitySpeakContextEveryFocus);
@@ -334,6 +340,8 @@ bool AppConfig::save() const {
     j["homeOrientationCycle"] = static_cast<int>(sanitizeHomeOrientationCycle(
         homeOrientationCycle, homeOrientation, homeOrientationButton));
     j["separatePortraitLayout"] = separatePortraitLayout;
+    j["albumAction"] = std::clamp(albumAction, 0, 2);
+    j["folderListSort"] = std::clamp(folderListSort, 0, 5);
     j["actionHintStyle"] = actionHintStyle == "panel" ? "panel" : "capsules";
     j["cursorMotionMode"] = std::clamp(cursorMotionMode, 0, 1);
     j["pageTransitionMode"] = std::clamp(pageTransitionMode, 0, 1);
@@ -347,6 +355,8 @@ bool AppConfig::save() const {
     j["showPageArrows"] = showPageArrows;
     j["giftWrapNewInstalls"] = giftWrapNewInstalls;
     j["webClockSyncEnabled"] = webClockSyncEnabled;
+    j["checkForUpdatesEnabled"] = checkForUpdatesEnabled;
+    j["dismissedUpdateVersion"] = dismissedUpdateVersion;
     j["accessibilityEnabled"] = accessibilityEnabled;
     j["accessibilitySpeakHints"] = accessibilitySpeakHints;
     j["accessibilitySpeakContextEveryFocus"] = accessibilitySpeakContextEveryFocus;

@@ -5,6 +5,33 @@
 #include <algorithm>
 #include <cmath>
 
+namespace {
+
+void removeLastUtf8Codepoint(std::string& text) {
+    if (text.empty()) return;
+    std::size_t start = text.size() - 1;
+    while (start > 0 &&
+           (static_cast<unsigned char>(text[start]) & 0xC0u) == 0x80u)
+        --start;
+    text.erase(start);
+}
+
+std::string ellipsize(nxui::Font* font, const std::string& text, float maxWidth,
+                      float scale) {
+    if (!font || text.empty())
+        return text;
+    if (font->measure(text).x * scale <= maxWidth)
+        return text;
+    std::string fitted = text;
+    constexpr const char* suffix = "...";
+    while (!fitted.empty() &&
+           font->measure(fitted + suffix).x * scale > maxWidth)
+        removeLastUtf8Codepoint(fitted);
+    return fitted.empty() ? suffix : fitted + suffix;
+}
+
+} // namespace
+
 ContextMenu::ContextMenu() {
     setVisible(false);
     setFocusable(true);
@@ -53,6 +80,7 @@ void ContextMenu::show(const nxui::Rect& anchor, std::string title,
     m_onCancel = std::move(onCancel);
     m_touchItem = -1;
     m_touchWasSelected = false;
+    m_suppressOpenTouch = true;
 
     const float titleBand = m_title.empty() ? 0.f : kTitleHeight + kItemGap;
     const float panelHeight = kPanelPadding * 2.f + titleBand
@@ -145,6 +173,19 @@ nxui::Rect ContextMenu::itemRect(int visibleIndex) const {
 
 void ContextMenu::handleTouch(nxui::Input& input) {
     if (!m_active) return;
+
+    // Tile-hold opens this menu under a still-down finger. Swallow that contact
+    // until lift so "outside" release does not cancel before the user can tap.
+    if (m_suppressOpenTouch) {
+        if (input.isTouching() || input.touchDown()) {
+            if (input.touchUp() || !input.isTouching())
+                m_suppressOpenTouch = false;
+        } else {
+            m_suppressOpenTouch = false;
+        }
+        return;
+    }
+
     if (input.touchDown()) {
         m_touchItem = -1;
         m_touchWasSelected = false;
@@ -162,13 +203,10 @@ void ContextMenu::handleTouch(nxui::Input& input) {
     if (dx * dx + dy * dy <= 400.f) {
         if (m_touchItem >= 0 && m_touchItem < static_cast<int>(m_items.size()) &&
             m_items[static_cast<std::size_t>(m_touchItem)].enabled) {
-            if (m_touchWasSelected) {
-                activateSelected();
-            } else {
-                m_selected = m_touchItem;
-                keepSelectedVisible();
-                if (m_onNavigate) m_onNavigate();
-            }
+            // First tap activates (same as chrome) — no focus-then-confirm.
+            m_selected = m_touchItem;
+            keepSelectedVisible();
+            activateSelected();
         } else if (!m_rect.contains(input.touchX(), input.touchY())) {
             cancel();
         }
@@ -200,10 +238,24 @@ void ContextMenu::render(nxui::Renderer& renderer) {
         : nxui::Color(0.78f, 0.82f, 0.88f, 1.f);
     const nxui::Color accent = m_theme ? m_theme->cursorNormal
         : nxui::Color(0.35f, 0.75f, 1.f, 1.f);
+    const float titleBand = m_title.empty() ? 0.f : kTitleHeight + kItemGap;
     if (!m_title.empty() && m_font) {
-        renderer.drawText(m_title,
-            {saved.x + kPanelPadding + 6.f, saved.y + kPanelPadding + 2.f},
-            m_font, primary.withAlpha(reveal), 0.72f);
+        // Header reads as a caption (muted + truncated), not another option row.
+        constexpr float kTitleScale = 0.62f;
+        const float titleMaxW = saved.width - kPanelPadding * 2.f - 12.f;
+        const std::string titleDraw =
+            ellipsize(m_font, m_title, titleMaxW, kTitleScale);
+        const nxui::Vec2 titleSz = m_font->measure(titleDraw);
+        const float titleH = titleSz.y * kTitleScale;
+        renderer.drawText(titleDraw,
+            {saved.x + kPanelPadding + 6.f,
+             saved.y + kPanelPadding + (kTitleHeight - titleH) * 0.35f},
+            m_font, secondary.withAlpha(0.92f * reveal), kTitleScale);
+        const float divY = saved.y + kPanelPadding + kTitleHeight - 2.f;
+        renderer.drawRect(
+            {saved.x + kPanelPadding, divY, saved.width - kPanelPadding * 2.f, 1.f},
+            secondary.withAlpha(0.28f * reveal));
+        (void)titleBand;
     }
 
     nxui::Font* itemFont = m_smallFont ? m_smallFont : m_font;
