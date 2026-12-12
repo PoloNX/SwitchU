@@ -107,39 +107,60 @@ ToggleResult SwitchUInstallation::setEnabled(bool enabled) const {
 }
 
 bool SwitchUInstallation::healConflict(bool preferActive) const {
-    const bool active = regularFileExists(kActiveOverride);
-    const bool disabled = regularFileExists(kDisabledOverride);
-    if (!(active && disabled))
-        return false;
-
-    const char* removePath = preferActive ? kDisabledOverride : kActiveOverride;
-    std::error_code ec;
-    std::filesystem::remove(removePath, ec);
-    if (ec) {
-        switchu::FileLog::log("[install] healConflict remove FAIL path=%s ec=%d",
-                              removePath, ec.value());
-        return false;
+    // Atmosphere and some packs also keep a twin under ams_contents/. Heal both
+    // so Conflict cannot linger after we only cleaned atmosphere/contents.
+    static constexpr const char* kDirs[] = {
+        "sdmc:/atmosphere/contents/0100000000001000",
+        "sdmc:/ams_contents/0100000000001000",
+    };
+    bool removedAny = false;
+    for (const char* dir : kDirs) {
+        const std::string active = std::string(dir) + "/exefs.nsp";
+        const std::string disabled = active + ".disabled";
+        if (!(regularFileExists(active.c_str()) && regularFileExists(disabled.c_str())))
+            continue;
+        const std::string removePath = preferActive ? disabled : active;
+        std::error_code ec;
+        std::filesystem::remove(removePath, ec);
+        if (ec) {
+            switchu::FileLog::log("[install] healConflict remove FAIL path=%s ec=%d",
+                                  removePath.c_str(), ec.value());
+            continue;
+        }
+        removedAny = true;
+        switchu::FileLog::log("[install] healConflict removed %s (preferActive=%d)",
+                              removePath.c_str(), preferActive ? 1 : 0);
     }
-    fsdevCommitDevice("sdmc");
-    switchu::FileLog::log("[install] healConflict removed %s (preferActive=%d)",
-                          removePath, preferActive ? 1 : 0);
-    return true;
+    if (removedAny)
+        fsdevCommitDevice("sdmc");
+    return removedAny;
 }
 
 void SwitchUInstallation::clearOppositeOverride(bool keepDisabled) const {
-    const char* removePath = keepDisabled ? kActiveOverride : kDisabledOverride;
-    std::error_code ec;
-    if (!regularFileExists(removePath))
-        return;
-    std::filesystem::remove(removePath, ec);
-    if (ec) {
-        switchu::FileLog::log("[install] clearOpposite FAIL path=%s ec=%d",
-                              removePath, ec.value());
-        return;
+    static constexpr const char* kDirs[] = {
+        "sdmc:/atmosphere/contents/0100000000001000",
+        "sdmc:/ams_contents/0100000000001000",
+    };
+    bool removedAny = false;
+    for (const char* dir : kDirs) {
+        const std::string active = std::string(dir) + "/exefs.nsp";
+        const std::string disabled = active + ".disabled";
+        const std::string removePath = keepDisabled ? active : disabled;
+        std::error_code ec;
+        if (!regularFileExists(removePath.c_str()))
+            continue;
+        std::filesystem::remove(removePath, ec);
+        if (ec) {
+            switchu::FileLog::log("[install] clearOpposite FAIL path=%s ec=%d",
+                                  removePath.c_str(), ec.value());
+            continue;
+        }
+        removedAny = true;
+        switchu::FileLog::log("[install] cleared opposite override %s (keepDisabled=%d)",
+                              removePath.c_str(), keepDisabled ? 1 : 0);
     }
-    fsdevCommitDevice("sdmc");
-    switchu::FileLog::log("[install] cleared opposite override %s (keepDisabled=%d)",
-                          removePath, keepDisabled ? 1 : 0);
+    if (removedAny)
+        fsdevCommitDevice("sdmc");
 }
 
 } // namespace switchu::manager

@@ -333,8 +333,10 @@ void ManagerActivity::refreshPresentation() {
         m_noticeLabel->setText(tr("manager.relaunch_required", "Relaunch Manager required"));
     } else if (m_snapshot.state == InstallationState::Conflict) {
         m_detailLabel->setText(tr("manager.conflict",
-            "Both enabled and disabled override files exist. Resolve the installation manually."));
-        m_noticeLabel->setText(tr("manager.operation_blocked", "Operation blocked for safety"));
+            "Both enabled and disabled override files exist. Choose Resolve conflict "
+            "to keep the active install and remove the spare file."));
+        m_noticeLabel->setText(tr("manager.conflict_hint",
+            "Safe fix: keeps exefs.nsp, deletes exefs.nsp.disabled"));
     } else if (m_snapshot.state == InstallationState::Missing) {
         m_detailLabel->setText(tr("manager.missing",
             "SwitchU's Atmosphere override was not found on the SD card."));
@@ -361,9 +363,12 @@ void ManagerActivity::refreshPresentation() {
             "Press B to cancel."));
     }
 
-    const std::string toggleText = configuredEnabled
-        ? tr("manager.disable", "Disable SwitchU")
-        : tr("manager.enable", "Enable SwitchU");
+    const std::string toggleText =
+        (m_snapshot.state == InstallationState::Conflict)
+            ? tr("manager.resolve_conflict", "Resolve conflict")
+            : (configuredEnabled
+                ? tr("manager.disable", "Disable SwitchU")
+                : tr("manager.enable", "Enable SwitchU"));
     m_toggleButton.label->setText(toggleText);
     m_toggleButton.button->setAccessibilityLabel(toggleText);
 
@@ -396,8 +401,11 @@ void ManagerActivity::refreshPresentation() {
     m_updateButton.label->setText(updateText);
     m_updateButton.button->setAccessibilityLabel(updateText);
 
+    // Conflict: offer Resolve conflict (heal). Enable/Disable stay gated on a
+    // clean Enabled/Disabled state.
     setButtonVisible(m_toggleButton, !m_restartRequired,
-                     validState && !m_loading && !updaterBusy);
+                     (validState || m_snapshot.state == InstallationState::Conflict)
+                         && !m_loading && !updaterBusy);
     setButtonVisible(m_updateButton, !m_restartRequired,
                      !m_loading && !updaterBusy);
     setButtonVisible(m_rebootButton, m_restartRequired,
@@ -690,6 +698,30 @@ void ManagerActivity::endUpdateInputBlock() {
 void ManagerActivity::requestToggle() {
     if (m_loading || m_restartRequired)
         return;
+    if (m_snapshot.state == InstallationState::Conflict) {
+        m_dialog->show(
+            tr("manager.resolve_conflict_title", "Resolve conflict?"),
+            tr("manager.resolve_conflict_message",
+               "Keep the active SwitchU install (exefs.nsp) and delete the "
+               "spare disabled file. Atmosphere already loads the active file."),
+            {
+                {"Cancel", {}, true},
+                {tr("manager.resolve_conflict", "Resolve conflict"),
+                 [this]() {
+                     if (m_installation.healConflict(/*preferActive=*/true)) {
+                         m_errorMessage.clear();
+                         refreshState();
+                     } else {
+                         m_errorMessage = tr("manager.resolve_conflict_failed",
+                             "Could not remove the spare override file.");
+                     }
+                     refreshPresentation();
+                     focusFirstAvailable();
+                 }, true},
+            }, 0);
+        focusManager().setFocus(m_dialog.get());
+        return;
+    }
     const bool enable = m_snapshot.state == InstallationState::Disabled;
     const std::string title = enable
         ? tr("manager.confirm_enable_title", "Enable SwitchU?")
