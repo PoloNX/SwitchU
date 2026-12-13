@@ -25,7 +25,6 @@ public:
     ~SettingsScreen() override = default;
 
     void onWireframeChange(BoolCb cb)   { m_wireframeCb = std::move(cb); }
-    void onBackgroundShapesChange(BoolCb cb) { m_backgroundShapesCb = std::move(cb); }
     void onHomeOrientationChange(std::function<void(HomeOrientation)> cb) {
         m_homeOrientationCb = std::move(cb);
     }
@@ -116,7 +115,6 @@ public:
     void onRebootRequest(VoidCb cb)     { m_rebootCb = std::move(cb); }
 
     void setWireframeState(bool enabled) { m_wireframeEnabled = enabled; }
-    void setBackgroundShapesState(bool enabled) { m_backgroundShapesEnabled = enabled; }
     void setGridLayoutState(int columns, int rows) {
         m_gridColumns = std::clamp(columns, 1, 8);
         m_gridRows = std::clamp(rows, 1, 5);
@@ -220,7 +218,6 @@ private:
     friend class settings::tabs::AboutTab;
 
     BoolCb m_wireframeCb;
-    BoolCb m_backgroundShapesCb;
     std::function<void(HomeOrientation)> m_homeOrientationCb;
     BoolCb m_homeOrientationButtonCb;
     std::function<void(std::uint8_t)> m_homeOrientationCycleCb;
@@ -262,7 +259,6 @@ private:
     VoidCb m_rebootCb;
 
     bool m_wireframeEnabled = false;
-    bool m_backgroundShapesEnabled = true;
     HomeOrientation m_homeOrientation = HomeOrientation::Landscape0;
     bool m_homeOrientationButton = false;
     std::uint8_t m_homeOrientationCycle = kHomeOrientationCycleAll;

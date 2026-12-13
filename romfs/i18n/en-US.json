@@ -327,8 +327,6 @@
       "auto_brightness_desc": "Adjust brightness automatically based on ambient light.",
       "burn_in": "Screen Burn-In Reduction",
       "burn_in_desc": "Reduce screen burn-in during long usage.",
-      "background_shapes": "Animated Background Shapes",
-      "background_shapes_desc": "Show or hide the moving shapes over your background image.",
       "tv_screen_size": "TV Screen Size",
       "tv_screen_size_desc": "Adjust overscan so the full image is visible.",
       "album_storage": "Primary Album Storage",
@@ -877,6 +875,8 @@
       "sort_large_tiles_desc": "Include large tiles in A-Z and Recent sorts.",
       "gift_wrap": "Gift wrap new installs",
       "gift_wrap_desc": "New software appears as a gift on HOME.",
+      "background_shapes": "Animated Background Shapes",
+      "background_shapes_desc": "Show or hide the moving shapes over your background image.",
       "hint_panel": "Panel",
       "hint_capsules": "Capsules",
       "theme_music_override": "Allow themes to replace my playlist",
@@ -1094,7 +1094,7 @@
     "style_glass": "Glass keyboard",
     "symbols": "#+="
   },
-  "clock": {
+    "clock": {
     "label": "Clock",
     "hint": "A to open layout settings.",
     "menu_grid": "Grid view",
@@ -1105,7 +1105,8 @@
     "rows": "Rows",
     "posters": "Posters",
     "logos": "Logos",
-    "hour12": "12-hour clock"
+    "hour12": "12-hour clock",
+    "background_shapes": "Background shapes"
   },
   "quicksettings": {
     "title": "Quick Settings",

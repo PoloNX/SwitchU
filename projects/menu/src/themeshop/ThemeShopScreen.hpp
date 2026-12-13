@@ -124,6 +124,7 @@ public:
         m_infiniteScrollDynamicLineCb = std::move(cb);
     }
     void onGiftWrapNewInstallsChange(BoolCb cb) { m_giftWrapNewInstallsCb = std::move(cb); }
+    void onBackgroundShapesChange(BoolCb cb) { m_backgroundShapesCb = std::move(cb); }
     void onPageTransitionModeChange(IntCb cb) { m_pageTransitionModeCb = std::move(cb); }
     void onNextTrack(VoidCb cb)          { m_nextTrackCb = std::move(cb); }
     void onThemeShopApply(StringCb cb)   { m_themeShopApplyCb = std::move(cb); }
@@ -229,6 +230,9 @@ public:
     }
     void setGiftWrapNewInstallsState(bool enabled) {
         m_giftWrapNewInstalls = enabled;
+    }
+    void setBackgroundShapesState(bool enabled) {
+        m_backgroundShapesEnabled = enabled;
     }
     void setPageTransitionModeState(int mode) {
         m_pageTransitionMode = std::clamp(mode, 0, 1);
@@ -533,6 +537,7 @@ private:
     BoolCb m_infiniteScrollGridCb;
     BoolCb m_infiniteScrollDynamicLineCb;
     BoolCb m_giftWrapNewInstallsCb;
+    BoolCb m_backgroundShapesCb;
     IntCb m_pageTransitionModeCb;
     VoidCb m_nextTrackCb;
     StringCb m_themeShopApplyCb;
@@ -594,6 +599,7 @@ private:
     bool m_infiniteScrollGrid = false;
     bool m_infiniteScrollDynamicLine = false;
     bool m_giftWrapNewInstalls = true;
+    bool m_backgroundShapesEnabled = true;
     int m_pageTransitionMode = 0;
     std::string m_searchQuery;
     CatalogSortMode m_catalogSortMode = CatalogSortMode::Newest;

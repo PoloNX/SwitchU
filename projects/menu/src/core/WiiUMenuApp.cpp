@@ -2332,6 +2332,27 @@ void WiiUMenuApp::showHomeLayoutMenu() {
         items.push_back(std::move(it));
     }
     {
+        // Shared by landscape + portrait (same clock menu in both orientations).
+        HomeLayoutMenu::Item it;
+        it.kind = HomeLayoutMenu::Kind::Toggle;
+        it.label = i18n.tr("clock.background_shapes", "Background shapes");
+        it.boolVal = m_config.backgroundShapesEnabled;
+        it.onChange = [this](HomeLayoutMenu::Item& self) {
+            if (m_config.backgroundShapesEnabled == self.boolVal)
+                return;
+            m_config.backgroundShapesEnabled = self.boolVal;
+            m_config.save();
+            if (m_background) {
+                auto backgroundConfig = m_background->config();
+                backgroundConfig.shapesEnabled = self.boolVal;
+                m_background->setConfig(backgroundConfig);
+            }
+            if (m_themeShop)
+                m_themeShop->setBackgroundShapesState(self.boolVal);
+        };
+        items.push_back(std::move(it));
+    }
+    {
         HomeLayoutMenu::Item it;
         it.kind = HomeLayoutMenu::Kind::Toggle;
         it.label = i18n.tr("clock.infinite_scroll", "Infinite scroll");

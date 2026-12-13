@@ -306,7 +306,6 @@ void WiiUMenuApp::createSettings() {
     m_settings->setCanvasSize(m_homeLayout.logicalW(), m_homeLayout.logicalH());
     m_settings->setInstantCursorMotion(m_config.cursorMotionMode == 1);
     m_settings->setWireframeState(m_showWireframe);
-    m_settings->setBackgroundShapesState(m_config.backgroundShapesEnabled);
     m_settings->setHomeOrientationState(m_config.homeOrientation,
                                         m_config.homeOrientationButton,
                                         m_config.homeOrientationCycle,
@@ -360,15 +359,6 @@ void WiiUMenuApp::createSettings() {
     m_settings->onWireframeChange([this](bool enabled) {
         m_showWireframe = enabled;
         app().renderer().setBoxWireframeEnabled(enabled);
-    });
-    m_settings->onBackgroundShapesChange([this](bool enabled) {
-        m_config.backgroundShapesEnabled = enabled;
-        m_config.save();
-        if (m_background) {
-            auto backgroundConfig = m_background->config();
-            backgroundConfig.shapesEnabled = enabled;
-            m_background->setConfig(backgroundConfig);
-        }
     });
     m_settings->onHomeOrientationChange([this](HomeOrientation orientation) {
         m_config.homeOrientation = orientation;
@@ -2498,6 +2488,7 @@ void WiiUMenuApp::createThemeShop() {
     m_themeShop->setInfiniteScrollGridState(m_config.infiniteScrollGrid);
     m_themeShop->setInfiniteScrollDynamicLineState(m_config.infiniteScrollDynamicLine);
     m_themeShop->setGiftWrapNewInstallsState(m_config.giftWrapNewInstalls);
+    m_themeShop->setBackgroundShapesState(m_config.backgroundShapesEnabled);
     m_themeShop->setPageTransitionModeState(m_config.pageTransitionMode);
     m_themeShop->setAccessibilityVoiceEnabled(m_config.accessibilityEnabled);
     m_themeShop->setAccessibilitySpeechPreferences(m_config.accessibilitySpeakHints,
@@ -2635,6 +2626,17 @@ void WiiUMenuApp::createThemeShop() {
     });
     m_themeShop->onGiftWrapNewInstallsChange([this](bool enabled) {
         setGiftWrapNewInstalls(enabled);
+    });
+    m_themeShop->onBackgroundShapesChange([this](bool enabled) {
+        if (m_config.backgroundShapesEnabled == enabled)
+            return;
+        m_config.backgroundShapesEnabled = enabled;
+        m_config.save();
+        if (m_background) {
+            auto backgroundConfig = m_background->config();
+            backgroundConfig.shapesEnabled = enabled;
+            m_background->setConfig(backgroundConfig);
+        }
     });
     m_themeShop->onCursorMotionModeChange([this](int mode) {
         m_config.cursorMotionMode = std::clamp(mode, 0, 1);
@@ -3845,6 +3847,7 @@ void WiiUMenuApp::refreshThemeShopState(bool rebuildTab, bool forceEntries) {
     m_themeShop->setInfiniteScrollGridState(m_config.infiniteScrollGrid);
     m_themeShop->setInfiniteScrollDynamicLineState(m_config.infiniteScrollDynamicLine);
     m_themeShop->setGiftWrapNewInstallsState(m_config.giftWrapNewInstalls);
+    m_themeShop->setBackgroundShapesState(m_config.backgroundShapesEnabled);
     m_themeShop->setPageTransitionModeState(m_config.pageTransitionMode);
     m_themeShop->setThemeMatchAccent(m_activeColors.accentH,
                                      m_activeColors.accentS,

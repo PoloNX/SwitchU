@@ -162,22 +162,7 @@ SettingsScreen::Tab settings::tabs::DisplayTab::build(SettingsScreen& screen) {
 
     // UI Wireframe kept as a field/callback for debug builds; no Config
     // developer flag exists, so hide the setting from the Display list.
-
-    {
-        SettingItem it;
-        it.label = i18n.tr("settings.display.background_shapes", "Animated Background Shapes");
-        it.description = i18n.tr("settings.display.background_shapes_desc",
-                                 "Show or hide the moving shapes over your background image.");
-        it.type = ItemType::Toggle;
-        it.boolVal = screen.m_backgroundShapesEnabled;
-        it.anim01 = it.boolVal ? 1.f : 0.f;
-        it.onChange = [&screen](SettingItem& self) {
-            screen.m_backgroundShapesEnabled = self.boolVal;
-            if (screen.m_backgroundShapesCb)
-                screen.m_backgroundShapesCb(self.boolVal);
-        };
-        t.items.push_back(std::move(it));
-    }
+    // Animated background shapes live in Theme Shop → Interface (+ clock menu).
 
     {
         SettingItem it;
