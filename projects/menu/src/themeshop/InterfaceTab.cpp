@@ -102,6 +102,42 @@ ThemeShopScreen::Tab themeshop::tabs::InterfaceTab::build(ThemeShopScreen& scree
 
     {
         SettingItem it;
+        it.label = i18n.tr("settings.display.infinite_scroll_grid",
+                           "Infinite scroll — grid view");
+        it.description = i18n.tr(
+            "settings.display.infinite_scroll_grid_desc",
+            "From the first grid page, go back to the last. From the last page, go forward to the first.");
+        it.type = ItemType::Toggle;
+        it.boolVal = screen.m_infiniteScrollGrid;
+        it.anim01 = it.boolVal ? 1.f : 0.f;
+        it.onChange = [&screen](SettingItem& self) {
+            screen.m_infiniteScrollGrid = self.boolVal;
+            if (screen.m_infiniteScrollGridCb)
+                screen.m_infiniteScrollGridCb(self.boolVal);
+        };
+        t.items.push_back(std::move(it));
+    }
+
+    {
+        SettingItem it;
+        it.label = i18n.tr("settings.display.infinite_scroll_line",
+                           "Infinite scroll — single-row view");
+        it.description = i18n.tr(
+            "settings.display.infinite_scroll_line_desc",
+            "From the first title, go back to the last. From the last title, go forward to the first.");
+        it.type = ItemType::Toggle;
+        it.boolVal = screen.m_infiniteScrollDynamicLine;
+        it.anim01 = it.boolVal ? 1.f : 0.f;
+        it.onChange = [&screen](SettingItem& self) {
+            screen.m_infiniteScrollDynamicLine = self.boolVal;
+            if (screen.m_infiniteScrollDynamicLineCb)
+                screen.m_infiniteScrollDynamicLineCb(self.boolVal);
+        };
+        t.items.push_back(std::move(it));
+    }
+
+    {
+        SettingItem it;
         it.label = i18n.tr("themeshop.options.sort_large_tiles", "Sort Large Tiles Too");
         it.description = i18n.tr("themeshop.options.sort_large_tiles_desc",
                                  "A-Z and Recent also move applications that use a larger tile size.");

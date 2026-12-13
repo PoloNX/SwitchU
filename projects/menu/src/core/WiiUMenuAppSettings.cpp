@@ -2485,6 +2485,8 @@ void WiiUMenuApp::createThemeShop() {
     refreshAutoThemeSummary();
     m_themeShop->setCursorMotionModeState(m_config.cursorMotionMode);
     m_themeShop->setShowPageArrowsState(m_config.showPageArrows);
+    m_themeShop->setInfiniteScrollGridState(m_config.infiniteScrollGrid);
+    m_themeShop->setInfiniteScrollDynamicLineState(m_config.infiniteScrollDynamicLine);
     m_themeShop->setGiftWrapNewInstallsState(m_config.giftWrapNewInstalls);
     m_themeShop->setPageTransitionModeState(m_config.pageTransitionMode);
     m_themeShop->setAccessibilityVoiceEnabled(m_config.accessibilityEnabled);
@@ -2605,6 +2607,20 @@ void WiiUMenuApp::createThemeShop() {
         if (m_config.showPageArrows == enabled)
             return;
         m_config.showPageArrows = enabled;
+        m_config.save();
+    });
+    m_themeShop->onInfiniteScrollGridChange([this](bool enabled) {
+        if (m_config.infiniteScrollGrid == enabled)
+            return;
+        m_config.infiniteScrollGrid = enabled;
+        m_config.save();
+    });
+    m_themeShop->onInfiniteScrollDynamicLineChange([this](bool enabled) {
+        if (m_config.infiniteScrollDynamicLine == enabled)
+            return;
+        m_config.infiniteScrollDynamicLine = enabled;
+        if (m_grid)
+            m_grid->setLineWrap(enabled);
         m_config.save();
     });
     m_themeShop->onGiftWrapNewInstallsChange([this](bool enabled) {
@@ -3816,6 +3832,8 @@ void WiiUMenuApp::refreshThemeShopState(bool rebuildTab, bool forceEntries) {
     m_themeShop->setMusicResumePositionState(m_config.musicResumePosition);
     m_themeShop->setCursorMotionModeState(m_config.cursorMotionMode);
     m_themeShop->setShowPageArrowsState(m_config.showPageArrows);
+    m_themeShop->setInfiniteScrollGridState(m_config.infiniteScrollGrid);
+    m_themeShop->setInfiniteScrollDynamicLineState(m_config.infiniteScrollDynamicLine);
     m_themeShop->setGiftWrapNewInstallsState(m_config.giftWrapNewInstalls);
     m_themeShop->setPageTransitionModeState(m_config.pageTransitionMode);
     m_themeShop->setThemeMatchAccent(m_activeColors.accentH,
