@@ -8606,7 +8606,6 @@ void WiiUMenuApp::buildGrid() {
     m_titlePill->setPosition(0, 630.f);
     m_titlePill->setFont(&m_fontNormal);
     m_titlePill->setPadding(9.f, 22.f, 9.f, 22.f);
-    m_titlePill->setForceLiquidGlass(true);
     m_titlePill->setBlurEnabled(false);
 
     m_pageIndicator = std::make_shared<PageIndicator>();
@@ -9064,9 +9063,12 @@ void WiiUMenuApp::buildGrid() {
     m_folderHeader = std::make_shared<nxui::GlassPanel>();
     m_folderHeader->setRect({410.f, 78.f, 460.f, 58.f});
     m_folderHeader->setCornerRadius(22.f);
-    m_folderHeader->setLiquidGlassEnabled(true);
-    m_folderHeader->setForceLiquidGlass(true);
+    m_folderHeader->setLiquidGlassEnabled(false);
+    m_folderHeader->setForceLiquidGlass(false);
+    m_folderHeader->setLiquidGlassShaderEnabled(false);
     m_folderHeader->setBlurEnabled(false);
+    m_folderHeader->setPanelOpacity(1.f);
+    m_folderHeader->setBackingEnabled(true);
     m_folderHeader->setVisible(false);
     m_folderHeaderLabel = std::make_shared<nxui::Label>("");
     // nxui child rectangles are screen-space; using {18, 6} placed this

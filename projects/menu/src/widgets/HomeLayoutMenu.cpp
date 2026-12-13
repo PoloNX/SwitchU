@@ -16,7 +16,9 @@ HomeLayoutMenu::HomeLayoutMenu() {
     setForceLiquidGlass(false);
     setLiquidGlassShaderEnabled(false);
     setBlurEnabled(false);
-    setPanelOpacity(0.96f);
+    setPanelOpacity(1.f);
+    setBackingEnabled(true);
+    setBackingColor({0.10f, 0.12f, 0.16f, 1.f});
 
     addDirectionAction(nxui::FocusDirection::UP, [this]() { moveSelection(-1); });
     addDirectionAction(nxui::FocusDirection::DOWN, [this]() { moveSelection(1); });
@@ -73,10 +75,11 @@ void HomeLayoutMenu::show(const nxui::Rect& anchor, std::string title,
     layoutPanel(anchor);
 
     if (m_theme) {
-        setBaseColor(m_theme->panelBase.withAlpha(
-            m_theme->mode == nxui::ThemeMode::Dark ? 0.96f : 0.98f));
-        setBorderColor(m_theme->panelBorder.withAlpha(0.52f));
-        setHighlightColor(m_theme->panelHighlight.withAlpha(0.14f));
+        // Match OverlayDialog: opaque panel so text stays readable over heroes.
+        setBackingColor(m_theme->panelBase.withAlpha(1.f));
+        setBaseColor(m_theme->panelBase.withAlpha(0.98f));
+        setBorderColor(m_theme->panelBorder.withAlpha(0.70f));
+        setHighlightColor(m_theme->panelHighlight.withAlpha(0.24f));
     }
     setAccessibilityLabel(m_title.empty() ? "Layout" : m_title);
     setAccessibilityRole("menu");

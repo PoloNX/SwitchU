@@ -4588,10 +4588,10 @@ void WiiUMenuApp::applyHomeChrome() {
     }
 
     if (m_titlePill) {
-        m_titlePill->setBaseColor(chrome.panelBase.withAlpha(
-            chrome.mode == nxui::ThemeMode::Dark ? 0.88f : 0.84f));
-        m_titlePill->setBorderColor(chrome.panelBorder.withAlpha(0.10f));
-        m_titlePill->setHighlightColor(chrome.panelHighlight.withAlpha(0.08f));
+        m_titlePill->setBackingColor(chrome.panelBase.withAlpha(1.f));
+        m_titlePill->setBaseColor(chrome.panelBase.withAlpha(0.98f));
+        m_titlePill->setBorderColor(chrome.panelBorder.withAlpha(0.70f));
+        m_titlePill->setHighlightColor(chrome.panelHighlight.withAlpha(0.24f));
         m_titlePill->setTextColor(chrome.textPrimary);
     }
 
@@ -4602,9 +4602,10 @@ void WiiUMenuApp::applyHomeChrome() {
         m_pageIndicator->setTheme(&m_homeChrome);
     }
     if (m_folderHeader) {
-        m_folderHeader->setBaseColor(chrome.panelBase);
-        m_folderHeader->setBorderColor(chipBorder);
-        m_folderHeader->setHighlightColor(chipHighlight);
+        m_folderHeader->setBackingColor(chrome.panelBase.withAlpha(1.f));
+        m_folderHeader->setBaseColor(chrome.panelBase.withAlpha(0.98f));
+        m_folderHeader->setBorderColor(chrome.panelBorder.withAlpha(0.70f));
+        m_folderHeader->setHighlightColor(chrome.panelHighlight.withAlpha(0.24f));
     }
     if (m_folderHeaderLabel)
         m_folderHeaderLabel->setTextColor(chrome.textPrimary);
