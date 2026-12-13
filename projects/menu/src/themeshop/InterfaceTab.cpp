@@ -103,10 +103,10 @@ ThemeShopScreen::Tab themeshop::tabs::InterfaceTab::build(ThemeShopScreen& scree
     {
         SettingItem it;
         it.label = i18n.tr("settings.display.infinite_scroll_grid",
-                           "Infinite scroll — grid view");
+                           "Infinite scroll - grid view");
         it.description = i18n.tr(
             "settings.display.infinite_scroll_grid_desc",
-            "From the first grid page, go back to the last. From the last page, go forward to the first.");
+            "Wrap from first page to last and last to first.");
         it.type = ItemType::Toggle;
         it.boolVal = screen.m_infiniteScrollGrid;
         it.anim01 = it.boolVal ? 1.f : 0.f;
@@ -121,10 +121,10 @@ ThemeShopScreen::Tab themeshop::tabs::InterfaceTab::build(ThemeShopScreen& scree
     {
         SettingItem it;
         it.label = i18n.tr("settings.display.infinite_scroll_line",
-                           "Infinite scroll — single-row view");
+                           "Infinite scroll - single-row view");
         it.description = i18n.tr(
             "settings.display.infinite_scroll_line_desc",
-            "From the first title, go back to the last. From the last title, go forward to the first.");
+            "Wrap from first title to last and last to first.");
         it.type = ItemType::Toggle;
         it.boolVal = screen.m_infiniteScrollDynamicLine;
         it.anim01 = it.boolVal ? 1.f : 0.f;
