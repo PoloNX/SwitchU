@@ -1,10 +1,12 @@
 #include "TabBuilders.hpp"
+#include "core/DebugLog.hpp"
 #include <nxui/core/I18n.hpp>
 #include <switch.h>
 #ifdef SWITCHU_MENU
 #include <switchu/control_cache.hpp>
 #endif
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <cstdio>
@@ -241,6 +243,7 @@ SettingsScreen::Tab settings::tabs::StorageTab::build(SettingsScreen& screen) {
     using SettingItem = SettingsScreen::SettingItem;
     using ItemType = SettingsScreen::ItemType;
     auto& i18n = nxui::I18n::instance();
+    const auto buildStart = std::chrono::steady_clock::now();
 
     Tab t;
     t.name = i18n.tr("settings.tabs.storage", "Storage");
@@ -311,11 +314,31 @@ SettingsScreen::Tab settings::tabs::StorageTab::build(SettingsScreen& screen) {
     }
 
     struct AppEntry {
-        uint64_t titleId;
+        uint64_t titleId = 0;
         std::string title;
         std::string location;
         std::string sizeText;
-        AppState  state;
+        AppState state = AppState::Unknown;
+        bool detailsLoaded = false;
+    };
+
+    // Per-title nsCalculateApplicationOccupiedSize / content-meta walks are slow
+    // at library scale (hundreds of titles). Build a fast shell from records +
+    // control cache, then resolve location/size only for the selected title.
+    auto ensureAppDetails = [&i18n](AppEntry& app) {
+        if (app.detailsLoaded)
+            return;
+#ifndef SWITCHU_HOMEBREW
+        app.location = applicationStorageLocation(app.titleId, i18n);
+        const uint64_t sizeBytes = queryApplicationSize(app.titleId);
+        if (sizeBytes > 0)
+            app.sizeText = formatBytes(sizeBytes);
+        else
+            app.sizeText = i18n.tr("settings.storage.size_unknown", "Unknown size");
+#else
+        app.sizeText = i18n.tr("settings.storage.size_unknown", "Unknown size");
+#endif
+        app.detailsLoaded = true;
     };
 
     std::vector<AppEntry> apps;
@@ -323,6 +346,7 @@ SettingsScreen::Tab settings::tabs::StorageTab::build(SettingsScreen& screen) {
     NsApplicationRecord records[1024] = {};
     s32 recordCount = 0;
     if (R_SUCCEEDED(nsListApplicationRecord(records, 1024, 0, &recordCount)) && recordCount > 0) {
+        apps.reserve(static_cast<std::size_t>(recordCount));
         for (int i = 0; i < recordCount; ++i) {
             uint64_t titleId = records[i].application_id;
             if (titleId == 0)
@@ -333,13 +357,6 @@ SettingsScreen::Tab settings::tabs::StorageTab::build(SettingsScreen& screen) {
             auto controlInfo = queryApplicationControlInfo(titleId);
             app.title = std::move(controlInfo.title);
             app.state = controlInfo.state;
-            app.location = applicationStorageLocation(titleId, i18n);
-            uint64_t sizeBytes = queryApplicationSize(titleId);
-            if (sizeBytes > 0) {
-                app.sizeText = formatBytes(sizeBytes);
-            } else {
-                app.sizeText = i18n.tr("settings.storage.size_unknown", "Unknown size");
-            }
             apps.push_back(std::move(app));
         }
     }
@@ -360,11 +377,16 @@ SettingsScreen::Tab settings::tabs::StorageTab::build(SettingsScreen& screen) {
         it.infoText = "";
 #endif
         t.items.push_back(std::move(it));
+        const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now() - buildStart).count();
+        DebugLog::log("[storage] shell built in %lldms titles=0",
+                      static_cast<long long>(ms));
         return t;
     }
 
     auto selectedIndex = std::make_shared<int>(0);
     auto appsPtr = std::make_shared<std::vector<AppEntry>>(std::move(apps));
+    ensureAppDetails((*appsPtr)[0]);
     t.items.reserve(t.items.size() + 7);
 
     auto& chooserSection = t.items.emplace_back();
@@ -399,10 +421,11 @@ SettingsScreen::Tab settings::tabs::StorageTab::build(SettingsScreen& screen) {
         }
     };
 
-    selector.onChange = [selectedIndex, appsPtr, &i18n, &selector, &selectedDeck](SettingItem& self) {
+    selector.onChange = [selectedIndex, appsPtr, ensureAppDetails, &i18n, &selector, &selectedDeck](SettingItem& self) {
         int newIndex = std::clamp(self.intVal, 0, (int)self.options.size() - 1);
         *selectedIndex = newIndex;
-        const auto& app = (*appsPtr)[newIndex];
+        auto& app = (*appsPtr)[newIndex];
+        ensureAppDetails(app);
         std::string details = formatAppDetails(app.location,
                                                app.sizeText,
                                                appStateLabel(i18n, app.state));
@@ -438,5 +461,9 @@ SettingsScreen::Tab settings::tabs::StorageTab::build(SettingsScreen& screen) {
             });
     };
 
+    const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - buildStart).count();
+    DebugLog::log("[storage] shell built in %lldms titles=%d",
+                  static_cast<long long>(ms), (int)appsPtr->size());
     return t;
 }
