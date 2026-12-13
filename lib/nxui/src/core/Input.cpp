@@ -30,17 +30,17 @@ void mapTouchToFramebuffer(float& x, float& y, DisplayOrientation orientation) {
     float iu = u;
     float iv = v;
     switch (orientation) {
-        case DisplayOrientation::Rot90:  // inverse CW90 → (1-v, u)
-            iu = 1.f - v;
-            iv = u;
+        case DisplayOrientation::Rot90:  // inverse CW90 → (v, 1-u)
+            iu = v;
+            iv = 1.f - u;
             break;
         case DisplayOrientation::Rot180:
             iu = 1.f - u;
             iv = 1.f - v;
             break;
-        case DisplayOrientation::Rot270: // inverse CW270 → (v, 1-u)
-            iu = v;
-            iv = 1.f - u;
+        case DisplayOrientation::Rot270: // inverse CW270 → (1-v, u)
+            iu = 1.f - v;
+            iv = u;
             break;
         case DisplayOrientation::Landscape0:
         default:
@@ -225,13 +225,13 @@ void mapFramebufferToLogical(float& x, float& y, DisplayOrientation orientation)
     const float fx = x;
     const float fy = y;
     switch (orientation) {
-        case DisplayOrientation::Rot90:  // inverse of (ly, H-lx)
-            x = kFbHeight - fy;
-            y = fx;
-            break;
-        case DisplayOrientation::Rot270: // inverse of (W-ly, lx)
+        case DisplayOrientation::Rot90:  // inverse of (W-ly, lx)
             x = fy;
             y = kFbWidth - fx;
+            break;
+        case DisplayOrientation::Rot270: // inverse of (ly, H-lx)
+            x = kFbHeight - fy;
+            y = fx;
             break;
         default:
             break;
