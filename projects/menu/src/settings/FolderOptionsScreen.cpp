@@ -151,6 +151,7 @@ void FolderOptionsScreen::buildTabs() {
         i18n.tr("folder.style_ring", "Ring"),
         i18n.tr("folder.style_manila", "Manila"),
         i18n.tr("folder.style_label", "Label"),
+        i18n.tr("folder.style_plain", "Plain"),
     };
     style.intVal = m_folder.styleIndex;
     style.onChange = [this](SettingItem& self) {

@@ -15,7 +15,8 @@ inline constexpr int kFolderStyleTab = 3;
 inline constexpr int kFolderStyleRing = 4;
 inline constexpr int kFolderStyleManila = 5;
 inline constexpr int kFolderStyleLabel = 6;
-inline constexpr int kFolderStyleCount = 7;
+inline constexpr int kFolderStylePlain = 7; // Tile-like: no folder chrome
+inline constexpr int kFolderStyleCount = 8;
 inline constexpr int kDefaultFolderStyle = kFolderStyleClassic;
 inline constexpr int kMaxFolderPages = 8;
 
@@ -32,6 +33,8 @@ inline constexpr std::size_t maxFolderSlots(int sizeIndex) {
 }
 
 inline bool folderStyleSupportsCover(int styleIndex) {
+    // Classic keeps the nine-cell schematic unless peeks/custom faces win.
+    // Plain is a regular tile — covers/peeks are the face when available.
     return styleIndex != kFolderStyleClassic;
 }
 

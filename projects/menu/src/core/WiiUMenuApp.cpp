@@ -6740,10 +6740,11 @@ void WiiUMenuApp::finishCloseFolder(std::uint32_t oldId, bool preserveEditMode) 
     applyDisplayModel(buildRootFolderModel(), folderTitleId(oldId), false, {}, true);
     configureDynamicLineNavigation();
     syncPageIndicator();
-    // Leaving Grid-default folders back to single-row HOME can clear poster
-    // peeks during the layout restore — re-warm nearby albums immediately so
-    // they are not blank until the user scrolls.
-    if (preferSingleRowPosters() && m_grid && !leaveSplashActive()) {
+    // Re-warm nearby folder faces after close. Grid peeks/covers can be
+    // drip-evicted while a folder is open; without this pass fill-done stays
+    // sticky and a rotating set of tiles go blank. Keep the same focus-radius
+    // budget as single-row — never a full-library sweep here.
+    if (m_grid && !leaveSplashActive()) {
         constexpr int kFolderCoverWarmRadius = 4;
         applyFolderCoversToIcons(m_grid->focusedGlobalIndex(),
                                 kFolderCoverWarmRadius);
@@ -7332,8 +7333,22 @@ bool WiiUMenuApp::folderTileNeedsArt(int index) const {
         return false;
     if (icon->folderPeekComposite() && icon->folderCoverTexture())
         return false;
-    if (icon->folderPeekCount() > 0)
+    if (icon->folderPeekCount() > 0) {
+        // Partial peek stacks (eviction / cold-load miss) must stay eligible.
+        const std::uint32_t folderId = m_model.at(index).folderId;
+        if (const auto* folder = m_folderStore.find(folderId)) {
+            int members = 0;
+            for (const std::uint64_t titleId : folder->titleIds) {
+                if (titleId != 0)
+                    ++members;
+            }
+            const int want = std::min(members,
+                icon->folderPeekColumns() * icon->folderPeekRows());
+            if (icon->folderPeekCount() < want)
+                return true;
+        }
         return false;
+    }
     return true;
 }
 
@@ -7645,6 +7660,64 @@ void WiiUMenuApp::trimFolderArtCachesDrip() {
         return std::abs(index - focus) > 6;
     };
 
+    // Dropping a cache entry without clearing tile aliases leaves blank faces
+    // while fill-done still says "done". Detach cheaply (no reload here).
+    auto detachTextureFromFolderTiles = [&](nxui::Texture* doomed) {
+        if (!doomed || !m_grid)
+            return;
+        const auto& icons = m_grid->allIcons();
+        const int total = std::min(m_model.count(), static_cast<int>(icons.size()));
+        for (int i = 0; i < total; ++i) {
+            if (!m_model.at(i).isFolder() || !icons[static_cast<std::size_t>(i)])
+                continue;
+            auto& icon = icons[static_cast<std::size_t>(i)];
+            bool hit = false;
+            if (icon->folderCoverTexture() == doomed) {
+                icon->setFolderCoverTexture(nullptr);
+                icon->setFolderCoverIsPoster(false);
+                icon->setFolderPeekComposite(false);
+                hit = true;
+            }
+            if (hit && i < static_cast<int>(m_folderCoverFillDone.size()))
+                m_folderCoverFillDone[static_cast<std::size_t>(i)] = 0;
+        }
+    };
+
+    auto detachPeekTitleFromFolderTiles = [&](std::uint64_t titleId, nxui::Texture* doomed) {
+        if (!m_grid || titleId == 0)
+            return;
+        const auto& icons = m_grid->allIcons();
+        const int total = std::min(m_model.count(), static_cast<int>(icons.size()));
+        for (int i = 0; i < total; ++i) {
+            if (!m_model.at(i).isFolder() || !icons[static_cast<std::size_t>(i)])
+                continue;
+            const std::uint32_t folderId = m_model.at(i).folderId;
+            const auto* folder = m_folderStore.find(folderId);
+            if (!folder)
+                continue;
+            bool member = false;
+            for (const std::uint64_t id : folder->titleIds) {
+                if (id == titleId) {
+                    member = true;
+                    break;
+                }
+            }
+            if (!member && icons[static_cast<std::size_t>(i)]->folderCoverTexture() != doomed)
+                continue;
+            auto& icon = icons[static_cast<std::size_t>(i)];
+            if (icon->folderPeekCount() > 0 || icon->folderCoverTexture() == doomed) {
+                icon->clearFolderPeeks();
+                if (icon->folderCoverTexture() == doomed) {
+                    icon->setFolderCoverTexture(nullptr);
+                    icon->setFolderCoverIsPoster(false);
+                    icon->setFolderPeekComposite(false);
+                }
+                if (i < static_cast<int>(m_folderCoverFillDone.size()))
+                    m_folderCoverFillDone[static_cast<std::size_t>(i)] = 0;
+            }
+        }
+    };
+
     // Drop at most one of each kind per tick (Texture retire waitIdle).
     if (m_folderPeekCache.size() > kMaxPeeks) {
         for (auto it = m_folderPeekCache.begin(); it != m_folderPeekCache.end(); ++it) {
@@ -7662,6 +7735,9 @@ void WiiUMenuApp::trimFolderArtCachesDrip() {
             // Skip if still borrowed by a visible folder peek stack.
             if (m_folderPeekBorrowed.count(it->first))
                 continue;
+            nxui::Texture* doomed = it->second ? it->second.get() : nullptr;
+            const std::uint64_t titleId = it->first;
+            detachPeekTitleFromFolderTiles(titleId, doomed);
             m_folderPeekCache.erase(it);
             break;
         }
@@ -7678,6 +7754,10 @@ void WiiUMenuApp::trimFolderArtCachesDrip() {
             }
             if (!farFromFocus(idx) && m_folderPeekCompositeCache.size() <= kMaxComposites + 4)
                 continue;
+            nxui::Texture* doomed = it->second ? it->second.get() : nullptr;
+            detachTextureFromFolderTiles(doomed);
+            if (idx >= 0 && idx < static_cast<int>(m_folderCoverFillDone.size()))
+                m_folderCoverFillDone[static_cast<std::size_t>(idx)] = 0;
             m_folderPeekCompositeCache.erase(it);
             break;
         }
@@ -7687,13 +7767,16 @@ void WiiUMenuApp::trimFolderArtCachesDrip() {
             int idx = -1;
             for (int i = 0; i < m_model.count(); ++i) {
                 if (m_model.at(i).folderCoverTitleId == it->first
-                    || (m_model.at(i).isApplication() && m_model.at(i).titleId == it->first)) {
+                    || (m_model.at(i).isApplication() && m_model.at(i).titleId == it->first)
+                    || (m_model.at(i).isFolder() && m_model.at(i).titleId == it->first)) {
                     idx = i;
                     break;
                 }
             }
             if (!farFromFocus(idx) && m_folderCoverCache.size() <= kMaxCovers + 4)
                 continue;
+            nxui::Texture* doomed = it->second.texture ? it->second.texture.get() : nullptr;
+            detachTextureFromFolderTiles(doomed);
             m_folderCoverCache.erase(it);
             break;
         }
@@ -7834,7 +7917,9 @@ void WiiUMenuApp::applyFolderCoversToIcons(int centerIndex, int radius,
                 }
                 return 0;
             }();
-            if (peekCount >= memberCap || allowColdLoad)
+            // Never sticky-mark a partial stack — allowColdLoad used to stop
+            // retries and left blank cells until an unrelated refresh.
+            if (peekCount >= memberCap)
                 markFolderCoverFilled(i);
             continue;
         }
