@@ -138,6 +138,10 @@ void WaraWaraBackground::setConfig(const Config& config) {
     m_config.opacity = std::clamp(m_config.opacity, 0.f, 1.f);
     m_config.cornerRoundness = std::clamp(m_config.cornerRoundness, 0.f, 1.f);
     m_config.imageOpacity = std::clamp(m_config.imageOpacity, 0.f, 1.f);
+    if (!m_config.shapesEnabled || m_liteSuppressed) {
+        std::vector<Shape>().swap(m_shapes);
+        return;
+    }
     regenerate(0);
 }
 
@@ -181,8 +185,8 @@ WaraWaraBackground::ShapeType WaraWaraBackground::pickShapeType() const {
 }
 
 void WaraWaraBackground::regenerate(int count) {
-    if (m_liteSuppressed) {
-        m_shapes.clear();
+    if (m_liteSuppressed || !m_config.shapesEnabled) {
+        std::vector<Shape>().swap(m_shapes);
         return;
     }
     float areaX = m_rect.x;
@@ -259,7 +263,7 @@ void WaraWaraBackground::regenerate(int count) {
 }
 
 void WaraWaraBackground::onUpdate(float dt) {
-    if (m_motionPaused || m_liteSuppressed)
+    if (m_motionPaused || m_liteSuppressed || !m_config.shapesEnabled)
         return;
     m_time += dt;
     for (auto& s : m_shapes) {
@@ -316,8 +320,8 @@ void WaraWaraBackground::onRender(nxui::Renderer& ren) {
                         nxui::Color::white().withAlpha(m_config.imageOpacity * m_opacity));
     }
 
-    // Lite keeps wallpaper; only the floating/grid glass shapes are skipped.
-    if (!m_liteSuppressed) {
+    // Lite / user toggle keep wallpaper; only the floating/grid glass shapes skip.
+    if (!m_liteSuppressed && m_config.shapesEnabled) {
         for (const auto& s : m_shapes)
             drawShapeWithSymmetry(ren, s);
     }
@@ -334,7 +338,7 @@ void WaraWaraBackground::renderLetterboxOverlay(nxui::Renderer& ren, float opaci
                         backgroundImageRect(),
                         nxui::Color::white().withAlpha(m_config.imageOpacity * m_opacity * 0.55f));
     }
-    if (!m_liteSuppressed) {
+    if (!m_liteSuppressed && m_config.shapesEnabled) {
         for (const auto& s : m_shapes)
             drawShapeWithSymmetry(ren, s);
     }
@@ -378,7 +382,7 @@ void WaraWaraBackground::renderShifted(nxui::Renderer& ren, float dy, float opac
                         backgroundImageRect(),
                         nxui::Color::white().withAlpha(m_config.imageOpacity * m_opacity));
     }
-    if (!m_liteSuppressed) {
+    if (!m_liteSuppressed && m_config.shapesEnabled) {
         for (const auto& sh : m_shapes)
             drawShapeWithSymmetry(ren, sh);
     }
