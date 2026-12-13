@@ -8,10 +8,13 @@
 
 namespace switchu::usb {
 
-// Starts the background MTP responder thread so PC sees the Switch SD card as a drive.
+// True when optional SwitchU-MTP (01000000000008FE) is installed on the SD.
+bool mtpModuleInstalled();
+
+// Ask the optional SwitchU-MTP sysmodule to serve the SD over USB (no-op if absent).
 void mtpStart();
 
-// Stops the server and releases the USB interface so games / applets have exclusive USB access.
+// Clear the enable flag so SwitchU-MTP releases USB for games / Sphaira / applets.
 void mtpStop();
 
 // Checks if the console is actively connected to a USB host.
