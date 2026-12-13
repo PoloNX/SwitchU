@@ -5856,11 +5856,15 @@ bool WiiUMenuApp::tryCommitInPlaceLayoutMorph(std::uint64_t focused) {
     m_folderCoverFillDone.clear();
     applyFolderCoversToIcons(m_grid->focusedGlobalIndex(), kFolderCoverWarmRadius,
                              /*allowColdLoad=*/false);
+    m_pendingFolderCoverFill = true;
+    m_pendingFolderCoverNext = 0;
     m_pendingFolderCoverSkipRadius = 0;
     const long coversMs = morphStepMs();
-    DebugLog::log("[layout-prefetch] folder peeks borrowed=%u owned=%u",
+    DebugLog::log("[layout-prefetch] folder peeks borrowed=%u owned=%u composites=%u queued=%u",
                   static_cast<unsigned>(m_folderPeekBorrowed.size()),
-                  static_cast<unsigned>(m_folderPeekCache.size()));
+                  static_cast<unsigned>(m_folderPeekCache.size()),
+                  static_cast<unsigned>(m_folderPeekCompositeCache.size()),
+                  static_cast<unsigned>(m_folderPeekCompositeBakeQueued.size()));
 
     m_iconStreamer.installShadowPrefetch(m_grid->allIcons());
     // Keep neighbour poster decodes running through the morph (fit RAM hits are
@@ -6210,12 +6214,13 @@ void WiiUMenuApp::syncSingleRowPosterPresentation(bool forceReloadIcons) {
             m_pendingFolderCoverSkipRadius = 0;
         }
     } else {
-        applyFolderCoversToIcons(-1, -1, /*allowColdLoad=*/false);
-        // Cold art deferred from the sweep above arrives one folder per frame,
-        // outward from the focus.
+        // Grid / non-poster: cold-load every folder on the current page so
+        // multi-cell peeks and covers are not half-blank until focus.
+        // Off-page drips in via the outward fill.
+        warmFolderCoversOnCurrentPage(/*allowColdLoad=*/true);
         m_pendingFolderCoverFill = true;
         m_pendingFolderCoverNext = 0;
-        m_pendingFolderCoverSkipRadius = 0;
+        m_pendingFolderCoverSkipRadius = -1;
     }
 
     if (m_openFolderId != 0 && (artKindChanged || preferPoster != wasPoster)) {
@@ -6745,12 +6750,17 @@ void WiiUMenuApp::finishCloseFolder(std::uint32_t oldId, bool preserveEditMode) 
     // sticky and a rotating set of tiles go blank. Keep the same focus-radius
     // budget as single-row — never a full-library sweep here.
     if (m_grid && !leaveSplashActive()) {
-        constexpr int kFolderCoverWarmRadius = 4;
-        applyFolderCoversToIcons(m_grid->focusedGlobalIndex(),
-                                kFolderCoverWarmRadius);
+        if (m_appLayoutMode == AppLayoutMode::Grid && !preferSingleRowPosters()) {
+            warmFolderCoversOnCurrentPage(/*allowColdLoad=*/true);
+            m_pendingFolderCoverSkipRadius = -1;
+        } else {
+            constexpr int kFolderCoverWarmRadius = 4;
+            applyFolderCoversToIcons(m_grid->focusedGlobalIndex(),
+                                    kFolderCoverWarmRadius);
+            m_pendingFolderCoverSkipRadius = kFolderCoverWarmRadius;
+        }
         m_pendingFolderCoverFill = true;
         m_pendingFolderCoverNext = 0;
-        m_pendingFolderCoverSkipRadius = kFolderCoverWarmRadius;
         m_armFolderCoverFillAfterSplash = false;
     }
     // The folder title is gone again: put the single-row logo back in its
@@ -7253,7 +7263,8 @@ nxui::Texture* WiiUMenuApp::findResidentAppTexture(std::uint64_t titleId) const 
 }
 
 nxui::Texture* WiiUMenuApp::folderPeekTexture(std::uint64_t titleId,
-                                              bool allowBorrow) {
+                                              bool allowBorrow,
+                                              bool allowColdLoad) {
     if (m_frameTapLightActive)
         return nullptr;
     if (titleId == 0)
@@ -7273,6 +7284,9 @@ nxui::Texture* WiiUMenuApp::folderPeekTexture(std::uint64_t titleId,
             return resident;
         }
     }
+
+    if (!allowColdLoad)
+        return nullptr;
 
     auto tex = std::make_unique<nxui::Texture>();
     // Icons only — keep peeks cheap so multi-title stacks stay snappy.
@@ -7322,9 +7336,6 @@ bool WiiUMenuApp::folderTileNeedsArt(int index) const {
         return false;
     if (!m_model.at(index).isFolder())
         return false;
-    if (index < static_cast<int>(m_folderCoverFillDone.size())
-        && m_folderCoverFillDone[static_cast<std::size_t>(index)])
-        return false;
     const auto& icons = m_grid->allIcons();
     if (index >= static_cast<int>(icons.size()) || !icons[static_cast<std::size_t>(index)])
         return false;
@@ -7333,9 +7344,16 @@ bool WiiUMenuApp::folderTileNeedsArt(int index) const {
         return false;
     if (icon->folderPeekComposite() && icon->folderCoverTexture())
         return false;
+
+    const bool fillDone = index < static_cast<int>(m_folderCoverFillDone.size())
+        && m_folderCoverFillDone[static_cast<std::size_t>(index)];
+    const std::uint32_t folderId = m_model.at(index).folderId;
+
     if (icon->folderPeekCount() > 0) {
-        // Partial peek stacks (eviction / cold-load miss) must stay eligible.
-        const std::uint32_t folderId = m_model.at(index).folderId;
+        // Partial stacks stay eligible until a cold fill marks them done —
+        // otherwise the outward walker can stick on one folder forever.
+        if (fillDone)
+            return false;
         if (const auto* folder = m_folderStore.find(folderId)) {
             int members = 0;
             for (const std::uint64_t titleId : folder->titleIds) {
@@ -7349,6 +7367,23 @@ bool WiiUMenuApp::folderTileNeedsArt(int index) const {
         }
         return false;
     }
+
+    // Bake already running — wait for pump; do not re-queue every frame.
+    if (folderId != 0 && m_folderPeekCompositeBakeQueued.count(folderId))
+        return false;
+    if (const auto* folder = m_folderStore.find(folderId)) {
+        bool anyMember = false;
+        for (const std::uint64_t titleId : folder->titleIds) {
+            if (titleId != 0) {
+                anyMember = true;
+                break;
+            }
+        }
+        if (!anyMember)
+            return false;  // Empty folder — colour bar is the face.
+    }
+    // Blank face: still need art even when fill-done is stale (morph /
+    // streamer recycle / cancelled bake). Partial peeks trust fill-done above.
     return true;
 }
 
@@ -7607,6 +7642,34 @@ void WiiUMenuApp::warmFolderPeeksAroundFocus(int radius) {
     }
 }
 
+void WiiUMenuApp::warmFolderCoversOnCurrentPage(bool allowColdLoad) {
+    if (!m_grid || m_frameTapLightActive)
+        return;
+    if (m_grid->isLayoutMorphing() || leaveSplashActive())
+        return;
+
+    if (preferSingleRowPosters() && m_appLayoutMode == AppLayoutMode::DynamicLine) {
+        applyFolderCoversToIcons(m_grid->focusedGlobalIndex(), 4, allowColdLoad);
+        m_lastFolderCoverWarmPage = -1;
+        return;
+    }
+
+    const int perPage = std::max(1, m_grid->iconsPerPage());
+    const int page = m_grid->currentPage();
+    const int total = std::min(m_model.count(),
+                               static_cast<int>(m_grid->allIcons().size()));
+    const int start = std::max(0, page * perPage);
+    const int end = std::min(total, start + perPage);
+    for (int i = start; i < end; ++i) {
+        if (!m_model.at(i).isFolder())
+            continue;
+        // All spans (1×1 covers, multi-cell peeks, tall/wide custom faces)
+        // go through applyFolderCoversToIcons.
+        applyFolderCoversToIcons(i, 0, allowColdLoad);
+    }
+    m_lastFolderCoverWarmPage = page;
+}
+
 void WiiUMenuApp::warmFolderCompositesEarly() {
     if (!m_grid || !preferSingleRowPosters())
         return;
@@ -7850,8 +7913,11 @@ void WiiUMenuApp::applyFolderCoversToIcons(int centerIndex, int radius,
             icon->setFolderCoverIsPoster(false);
             icon->setFolderCoverTexture(nullptr);
             icon->clearFolderPeeks();
-            // Mark done so outward fill can move on; pump attaches when baked.
-            markFolderCoverFilled(i);
+            // Only mark filled once a face exists, or when a bake is queued so
+            // outward fill can move on (folderTileNeedsArt skips in-flight).
+            // Marking blank+unqueued made morph/streamer misses sticky forever.
+            if (folderId != 0 && m_folderPeekCompositeBakeQueued.count(folderId))
+                markFolderCoverFilled(i);
             continue;
         }
 
@@ -7898,7 +7964,7 @@ void WiiUMenuApp::applyFolderCoversToIcons(int centerIndex, int radius,
                         continue;
                     if (peekCount >= want)
                         break;
-                    if (auto* tex = folderPeekTexture(titleId, true))
+                    if (auto* tex = folderPeekTexture(titleId, true, allowColdLoad))
                         peeks[static_cast<std::size_t>(peekCount++)] = tex;
                     else if (!allowColdLoad)
                         break;
@@ -7917,9 +7983,9 @@ void WiiUMenuApp::applyFolderCoversToIcons(int centerIndex, int radius,
                 }
                 return 0;
             }();
-            // Never sticky-mark a partial stack — allowColdLoad used to stop
-            // retries and left blank cells until an unrelated refresh.
-            if (peekCount >= memberCap)
+            // Complete stacks, or a cold-load pass (even partial), mark done so
+            // the outward fill can move on. Focus/page warm retries partials.
+            if (peekCount >= memberCap || allowColdLoad)
                 markFolderCoverFilled(i);
             continue;
         }
@@ -11112,17 +11178,18 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
                 warmFolderPeeksAroundFocus(1);
             }
         }
-        // Grid multi-cell folders: fill span-matched peeks as focus moves.
+        // Grid: page turns own the warm — not focus (focus used to cold-load
+        // radius 2 and made peeks "pop in" in bunches).
         if (m_grid && m_appLayoutMode == AppLayoutMode::Grid
             && !preferSingleRowPosters()
             && !leaveSplashActive()
             && !m_frameTapLightActive) {
-            const int focus = m_grid->focusedGlobalIndex();
-            if (focus != m_lastFolderPeekWarmFocus
-                && focus >= 0 && focus < m_model.count()
-                && m_model.at(focus).isFolder()) {
-                m_lastFolderPeekWarmFocus = focus;
-                applyFolderCoversToIcons(focus, 2, /*allowColdLoad=*/false);
+            const int page = m_grid->currentPage();
+            if (page != m_lastFolderCoverWarmPage) {
+                warmFolderCoversOnCurrentPage(/*allowColdLoad=*/true);
+                m_pendingFolderCoverFill = true;
+                m_pendingFolderCoverNext = 0;
+                m_pendingFolderCoverSkipRadius = -1;
             }
         }
     }
@@ -11194,6 +11261,17 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
         }
         m_iconStreamer.onPageChanged(page, pageSize, app().gpu(), app().renderer(),
                                      m_grid->allIcons());
+        // Streamer page churn can drop folder faces; re-warm the visible set.
+        if (preferSingleRowPosters()) {
+            applyFolderCoversToIcons(m_grid->focusedGlobalIndex(), 4,
+                                     /*allowColdLoad=*/false);
+            m_pendingFolderCoverFill = true;
+            m_pendingFolderCoverSkipRadius = 0;
+        } else {
+            warmFolderCoversOnCurrentPage(/*allowColdLoad=*/true);
+            m_pendingFolderCoverFill = true;
+            m_pendingFolderCoverSkipRadius = -1;
+        }
     }
 
     // Composites: disk/async — do not wait on soft-land / hero preload.
@@ -11205,21 +11283,20 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
             m_pendingFolderCoverFill = true;
             m_pendingFolderCoverNext = 0;
             ensureFolderCoverFillDoneSize();
-            const int focus = m_grid ? m_grid->focusedGlobalIndex() : -1;
-            const int skipRadius = m_pendingFolderCoverSkipRadius;
-            if (skipRadius >= 0 && focus >= 0) {
-                const int total = m_model.count();
-                for (int i = std::max(0, focus - skipRadius);
-                     i < std::min(total, focus + skipRadius + 1); ++i) {
-                    if (m_model.at(i).isFolder())
-                        markFolderCoverFilled(i);
-                }
-            }
+            // Do not fake-mark a skip radius as filled — that left blank peeks
+            // sticky until focus. Warm the visible page, then drip the rest.
+            if (m_appLayoutMode == AppLayoutMode::Grid && !preferSingleRowPosters())
+                warmFolderCoversOnCurrentPage(/*allowColdLoad=*/true);
+            else if (m_grid)
+                applyFolderCoversToIcons(m_grid->focusedGlobalIndex(), 4,
+                                         /*allowColdLoad=*/false);
             DebugLog::log("[leave] folder peek fill armed after delay (outward from focus)");
         }
     }
 
-    // One folder/frame from live focus; composites attach via pump when baked.
+    // Outward fill from live focus; composites attach via pump when baked.
+    // Grid peeks: up to 4 folders/frame so a busy page catches up without
+    // waiting on focus. Single-row composites stay at 1 (bake/pump heavy).
     if (m_pendingFolderCoverFill && m_grid
         && m_deferredInitialAssetFrames <= 0
         && m_folderCoverFillDelayFrames <= 0
@@ -11228,12 +11305,16 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
         // frames must stay cheap. The post-morph arm restarts the walk.
         && !m_grid->isLayoutMorphing()) {
         const int focus = m_grid->focusedGlobalIndex();
-        const int index = nextFolderCoverFillIndex(focus);
-        if (index < 0) {
-            m_pendingFolderCoverFill = false;
-        } else {
-            // Decode ahead on workers; this frame only uploads what's ready.
-            prefetchFolderCoverDecodes(focus, 2);
+        const int budget =
+            (m_appLayoutMode == AppLayoutMode::Grid && !preferSingleRowPosters())
+                ? 4 : 1;
+        prefetchFolderCoverDecodes(focus, 2);
+        for (int n = 0; n < budget; ++n) {
+            const int index = nextFolderCoverFillIndex(focus);
+            if (index < 0) {
+                m_pendingFolderCoverFill = false;
+                break;
+            }
             const std::uint64_t pseudoKey = m_model.at(index).titleId;
             const std::uint64_t coverKey = m_model.at(index).folderCoverTitleId;
             const auto stillDecoding = [this](std::uint64_t key) {
@@ -11245,14 +11326,12 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
                 || (coverKey != 0 && stillDecoding(coverKey));
             // Still decoding on a worker: look again next frame instead of
             // duplicating the work on the main thread.
-            if (!decoding) {
-                applyFolderCoversToIcons(index, 0);
-                // This tile has had its turn; a leftover prefetch (art kind
-                // the tile did not end up using) must not block later ones.
-                m_folderCoverPrefetch.erase(pseudoKey);
-                if (coverKey != 0)
-                    m_folderCoverPrefetch.erase(coverKey);
-            }
+            if (decoding)
+                break;
+            applyFolderCoversToIcons(index, 0);
+            m_folderCoverPrefetch.erase(pseudoKey);
+            if (coverKey != 0)
+                m_folderCoverPrefetch.erase(coverKey);
         }
     }
 
