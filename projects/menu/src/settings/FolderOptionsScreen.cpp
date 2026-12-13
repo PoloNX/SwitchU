@@ -144,6 +144,7 @@ void FolderOptionsScreen::buildTabs() {
         "Change look and feel (of all folders)");
     style.type = ItemType::Selector;
     style.options = {
+        i18n.tr("folder.style_none", "None"),
         i18n.tr("folder.style_classic", "Classic"),
         i18n.tr("folder.style_simple", "Simple"),
         i18n.tr("folder.style_minimal", "Minimal"),
@@ -151,11 +152,11 @@ void FolderOptionsScreen::buildTabs() {
         i18n.tr("folder.style_ring", "Ring"),
         i18n.tr("folder.style_manila", "Manila"),
         i18n.tr("folder.style_label", "Label"),
-        i18n.tr("folder.style_plain", "Plain"),
     };
-    style.intVal = m_folder.styleIndex;
+    style.intVal = switchu::folders::folderStyleToUiIndex(m_folder.styleIndex);
     style.onChange = [this](SettingItem& self) {
-        m_folder.styleIndex = std::clamp(self.intVal, 0,
+        m_folder.styleIndex = switchu::folders::folderStyleFromUiIndex(self.intVal);
+        m_folder.styleIndex = std::clamp(m_folder.styleIndex, 0,
                                          switchu::folders::kFolderStyleCount - 1);
         if (m_styleCb) m_styleCb(m_folder.styleIndex);
     };

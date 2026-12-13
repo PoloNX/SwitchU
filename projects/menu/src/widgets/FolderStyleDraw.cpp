@@ -298,7 +298,7 @@ void drawFolderStyle(const FolderStyleDrawArgs& args) {
     const bool customFolderFace = args.coverIsFolderPoster && cover;
     const bool useCover = hasArt && (
         (style != kFolderStyleClassic && folderShouldShowCover(style, args.showCover))
-        || style == kFolderStylePlain
+        || style == kFolderStyleNone
         || (poster && (cover || livePeekGrid || peekComposite))
         || livePeekGrid
         || customFolderFace);
@@ -437,7 +437,7 @@ void drawFolderStyle(const FolderStyleDrawArgs& args) {
         return bandBottom;
     };
 
-    if (style == kFolderStylePlain) {
+    if (style == kFolderStyleNone) {
         // Look like a normal game tile: full-bleed art or accent plate, no
         // folder chrome (caps / tabs / manila / classic mosaic).
         ren.drawRoundedRect(shell, theme.fill, shellRadius);

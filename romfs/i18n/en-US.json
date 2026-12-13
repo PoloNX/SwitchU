@@ -713,7 +713,7 @@
     "style_ring": "Ring",
     "style_manila": "Manila",
     "style_label": "Label",
-    "style_plain": "Plain",
+    "style_none": "None",
     "show_cover": "Show cover",
     "show_cover_desc": "Show first apps icon on folders.",
     "custom_icon": "Custom cover icon",
