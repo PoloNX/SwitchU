@@ -204,9 +204,9 @@ void SettingsScreen::prefetchOneTab() {
         if (m_loadedTabs[idx] || m_loadingTabs[idx])
             continue;
 
-        // Keep the optional btmsys client out of the normal menu/application
-        // handoff. Initialize it only when the user explicitly visits the tab.
-        if (idx == 8 && idx != static_cast<std::size_t>(m_tabIndex))
+        // Heavy / optional tabs: only build when the user opens them.
+        // Storage walks every installed title for sizes; Bluetooth opens btmsys.
+        if ((idx == 2 || idx == 8) && idx != static_cast<std::size_t>(m_tabIndex))
             continue;
 
         if (idx != static_cast<std::size_t>(m_tabIndex))
