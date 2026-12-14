@@ -434,7 +434,8 @@ private:
     /// Small square icon for folder peek stacks (never loads posters).
     /// When allowBorrow is true, may return a live IconStreamer/grid texture
     /// (tracked in m_folderPeekBorrowed) to avoid sync decode on morph commit.
-    nxui::Texture* folderPeekTexture(std::uint64_t titleId, bool allowBorrow = true);
+    nxui::Texture* folderPeekTexture(std::uint64_t titleId, bool allowBorrow = true,
+                                     bool allowColdLoad = true);
     /// GPU texture already resident on an Application tile, if any.
     nxui::Texture* findResidentAppTexture(std::uint64_t titleId) const;
     /// Decode borrowed peeks into m_folderPeekCache (budgeted) so streamer
@@ -459,6 +460,9 @@ private:
     void ensureFolderCoverFillDoneSize();
     /// Sync-fill the focused folder (and optional neighbours) when peeks are empty.
     void warmFolderPeeksAroundFocus(int radius = 0);
+    /// Cold/cached fill for every folder on the current grid page (or ±4 in
+    /// single-row). Call after page turns and streamer churn.
+    void warmFolderCoversOnCurrentPage(bool allowColdLoad);
     /// At splash handoff: disk-attach nearby composites, queue-bake the rest.
     void warmFolderCompositesEarly();
     /// Cap peeks/composites/covers; drip-destroy far-from-focus entries.
@@ -1104,6 +1108,7 @@ private:
     // (including empty folders that legitimately have zero peeks).
     std::vector<std::uint8_t> m_folderCoverFillDone;
     int m_lastFolderPeekWarmFocus = -1;
+    int m_lastFolderCoverWarmPage = -1;
     // Fast-return: arm folder peek fill after leave-splash handoff, not in buildGrid.
     bool m_armFolderCoverFillAfterSplash = false;
     // Extra frames after splash before peeks start (keeps first input frames free).
