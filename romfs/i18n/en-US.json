@@ -876,6 +876,8 @@
       "sort_large_tiles_desc": "Include large tiles in A-Z and Recent sorts.",
       "gift_wrap": "Gift wrap new installs",
       "gift_wrap_desc": "New software appears as a gift on HOME.",
+      "background_shapes": "Animated Background Shapes",
+      "background_shapes_desc": "Show or hide the moving shapes over your background image.",
       "hint_panel": "Panel",
       "hint_capsules": "Capsules",
       "theme_music_override": "Allow themes to replace my playlist",
@@ -1093,7 +1095,7 @@
     "style_glass": "Glass keyboard",
     "symbols": "#+="
   },
-  "clock": {
+    "clock": {
     "label": "Clock",
     "hint": "A to open layout settings.",
     "menu_grid": "Grid view",
@@ -1104,7 +1106,8 @@
     "rows": "Rows",
     "posters": "Posters",
     "logos": "Logos",
-    "hour12": "12-hour clock"
+    "hour12": "12-hour clock",
+    "background_shapes": "Background shapes"
   },
   "quicksettings": {
     "title": "Quick Settings",
