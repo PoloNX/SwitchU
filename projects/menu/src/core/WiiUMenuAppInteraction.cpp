@@ -1701,6 +1701,7 @@ bool WiiUMenuApp::isCurrentFocusableWidget(nxui::Widget* w) const {
     for (const auto& btn : m_sidebar.rightButtons())
         if (btn.get() == w) return w->isFocusable();
     if (m_profileLock && m_profileLock.get() == w) return w->isFocusable();
+    if (m_clock && m_clock.get() == w) return w->isFocusable();
     if (m_layoutFlip && m_layoutFlip.get() == w) return w->isFocusable();
     if (m_orientationBtn && m_orientationBtn.get() == w) return w->isFocusable();
     if (m_battery && m_battery.get() == w) return w->isFocusable();
@@ -1858,6 +1859,7 @@ nxui::Widget* WiiUMenuApp::focusRoot() {
     if (m_textEntry && m_textEntry->isActive()) return m_textEntry.get();
     if (m_dialog && m_dialog->isActive()) return m_dialog.get();
     if (m_contextMenu && m_contextMenu->isActive()) return m_contextMenu.get();
+    if (m_homeLayoutMenu && m_homeLayoutMenu->isActive()) return m_homeLayoutMenu.get();
     if (m_quickSettings && m_quickSettings->isActive()) return m_quickSettings.get();
     if (m_userSelect && m_userSelect->isActive()) return m_userSelect.get();
     if (m_heroCustomize && m_heroCustomize->isActive())
@@ -3522,6 +3524,7 @@ void WiiUMenuApp::handleTouch() {
         m_touchArrowLeft = m_touchArrowRight = false;
         m_touchDeletePage = false;
         m_touchBattery = false;
+        m_touchClock = false;
         m_touchLayoutFlip = false;
         m_touchOrientationBtn = false;
         m_touchHintInfo = false;
@@ -3558,6 +3561,13 @@ void WiiUMenuApp::handleTouch() {
         if (m_battery && m_battery->isVisible() && m_battery->hitTest(tx, ty)
             && m_topHud && m_topHud->isVisible()) {
             m_touchBattery = true;
+            m_touchHitIndex = -1;
+            return;
+        }
+
+        if (m_clock && m_clock->isVisible() && m_clock->hitTest(tx, ty)
+            && m_topHud && m_topHud->isVisible()) {
+            m_touchClock = true;
             m_touchHitIndex = -1;
             return;
         }
@@ -3638,7 +3648,7 @@ void WiiUMenuApp::handleTouch() {
         && !m_grid->isLayoutMorphing()
         && m_layoutTransition.kind == LayoutTransitionKind::Idle
         && !m_touchArrowLeft && !m_touchArrowRight
-        && !m_touchBattery && !m_touchLayoutFlip && !m_touchOrientationBtn
+        && !m_touchBattery && !m_touchClock && !m_touchLayoutFlip && !m_touchOrientationBtn
         && !m_touchProfileLock
         && !m_touchDeletePage) {
         const float dx = input.touchDeltaX();
@@ -3769,6 +3779,19 @@ void WiiUMenuApp::handleTouch() {
                 && m_battery && m_battery->isVisible()
                 && m_battery->hitTest(input.touchX(), input.touchY())) {
                 openQuickSettings();
+            }
+            return;
+        }
+
+        if (m_touchClock) {
+            m_touchClock = false;
+            float dx = input.touchDeltaX();
+            float dy = input.touchDeltaY();
+            if (std::abs(dx) < 20.f && std::abs(dy) < 20.f
+                && m_clock && m_clock->isVisible()
+                && m_clock->hitTest(input.touchX(), input.touchY())) {
+                m_audio.playSfx(Sfx::ModalShow);
+                showHomeLayoutMenu();
             }
             return;
         }
@@ -4001,6 +4024,10 @@ void WiiUMenuApp::updateCursor() {
         }
     }
     if (m_contextMenu && m_contextMenu->isActive()) {
+        m_cursor->setVisible(false);
+        return;
+    }
+    if (m_homeLayoutMenu && m_homeLayoutMenu->isActive()) {
         m_cursor->setVisible(false);
         return;
     }

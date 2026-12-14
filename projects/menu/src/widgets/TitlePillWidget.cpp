@@ -26,10 +26,14 @@ std::string ellipsize(nxui::Font* font, const std::string& text, float maxWidth)
 }
 
 TitlePillWidget::TitlePillWidget() {
-    setLiquidGlassEnabled(true);
-    setForceLiquidGlass(true);
-    setLiquidGlassShaderEnabled(true);
-    setPanelOpacity(0.98f);
+    // Solid like OverlayDialog — liquid glass washed out title text over heroes.
+    setLiquidGlassEnabled(false);
+    setForceLiquidGlass(false);
+    setLiquidGlassShaderEnabled(false);
+    setBlurEnabled(false);
+    setPanelOpacity(1.f);
+    setBackingEnabled(true);
+    setBackingColor({0.10f, 0.12f, 0.16f, 1.f});
     setBorderWidth(0.f);
 }
 
