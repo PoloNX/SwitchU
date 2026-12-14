@@ -117,14 +117,14 @@ struct HomeLayoutMetrics {
         return sidebarStartY() + 3.f * kSidebarBtn + 2.f * kSidebarGap;
     }
 
-    // Logical → FB. Content is laid CCW into the buffer so nwindow ROT_90/270
-    // presents an upright (non-mirrored) tall HOME. Rot90: (lx,ly)→(ly, FbH-lx).
+    // Logical → FB (CW degrees, same sense as common Switch homebrew / FT viewer).
+    // Rot90: (lx,ly)→(FbW-ly, lx). Rot270: (lx,ly)→(ly, FbH-lx).
     nxui::Vec2 toFramebufferPoint(float lx, float ly) const {
         switch (orientation) {
             case HomeOrientation::Rot90:
-                return {ly, kFbH - lx};
-            case HomeOrientation::Rot270:
                 return {kFbW - ly, lx};
+            case HomeOrientation::Rot270:
+                return {ly, kFbH - lx};
             case HomeOrientation::Rot180:
                 return {kFbW - lx, kFbH - ly};
             case HomeOrientation::Landscape0:
@@ -136,9 +136,9 @@ struct HomeLayoutMetrics {
     nxui::Vec2 toLogicalPoint(float fx, float fy) const {
         switch (orientation) {
             case HomeOrientation::Rot90:
-                return {kFbH - fy, fx};
-            case HomeOrientation::Rot270:
                 return {fy, kFbW - fx};
+            case HomeOrientation::Rot270:
+                return {kFbH - fy, fx};
             case HomeOrientation::Rot180:
                 return {kFbW - fx, kFbH - fy};
             case HomeOrientation::Landscape0:

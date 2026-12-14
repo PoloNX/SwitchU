@@ -19,10 +19,34 @@ void ensureConfigDir() {
     std::filesystem::create_directories("sdmc:/config/SwitchU", ec);
 }
 
+bool pathExists(const char* path) {
+    std::error_code ec;
+    return std::filesystem::exists(path, ec);
+}
+
 } // namespace
+
+bool mtpModuleInstalled() {
+#if defined(__SWITCH__)
+    // Optional install under either Atmosphere contents tree.
+    return pathExists("sdmc:/atmosphere/contents/01000000000008FE/exefs.nsp")
+        || pathExists("sdmc:/atmosphere/contents/01000000000008FE/exefs/main")
+        || pathExists("sdmc:/ams_contents/01000000000008FE/exefs.nsp")
+        || pathExists("sdmc:/ams_contents/01000000000008FE/exefs/main");
+#else
+    return false;
+#endif
+}
 
 void mtpStart() {
 #if defined(__SWITCH__)
+    if (!mtpModuleInstalled()) {
+        // Stock releases do not ship SwitchU-MTP; skip the flag so we never
+        // imply USB ownership when nothing is listening.
+        std::error_code ec;
+        std::filesystem::remove(kEnableFlag, ec);
+        return;
+    }
     ensureConfigDir();
     FILE* f = std::fopen(kEnableFlag, "wb");
     if (!f) {

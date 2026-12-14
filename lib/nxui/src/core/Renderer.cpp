@@ -21,8 +21,7 @@ static void ortho(float* m, float w, float h) {
 
 // Logical portrait → FB NDC (nwindow identity). Lays 720x1280 into 1280x720
 // with aspect preserved so Flip-Grip / head-tilt sees upright un-squashed UI.
-// Rot90:  (lx,ly) → FB (ly, fbH-lx)
-// Rot270: (lx,ly) → FB (fbW-ly, lx)
+// CW degrees (matches common Switch homebrew): Rot90 → (fbW-ly, lx), Rot270 → (ly, fbH-lx).
 static void orthoPortrait(float* m, float fbW, float fbH, bool rot270) {
     std::memset(m, 0, 16 * sizeof(float));
     m[10] = -1.f;
@@ -373,8 +372,8 @@ Rect Renderer::layoutClipToFramebuffer(const Rect& logical) const {
     const float fbH = static_cast<float>(m_gpu.height());
     auto map = [&](float lx, float ly) -> Vec2 {
         switch (m_layoutOrientation) {
-            case DisplayOrientation::Rot90:  return {ly, fbH - lx};
-            case DisplayOrientation::Rot270: return {fbW - ly, lx};
+            case DisplayOrientation::Rot90:  return {fbW - ly, lx};
+            case DisplayOrientation::Rot270: return {ly, fbH - lx};
             case DisplayOrientation::Rot180: return {fbW - lx, fbH - ly};
             case DisplayOrientation::Landscape0:
             default: return {lx, ly};
@@ -400,9 +399,9 @@ void Renderer::updateProjection() {
     const float fbW = static_cast<float>(m_gpu.width());
     const float fbH = static_cast<float>(m_gpu.height());
     if (m_layoutOrientation == DisplayOrientation::Rot90)
-        orthoPortrait(vs.projection, fbW, fbH, false);
-    else if (m_layoutOrientation == DisplayOrientation::Rot270)
         orthoPortrait(vs.projection, fbW, fbH, true);
+    else if (m_layoutOrientation == DisplayOrientation::Rot270)
+        orthoPortrait(vs.projection, fbW, fbH, false);
     else
         ortho(vs.projection, fbW, fbH);
     std::memcpy(ubo, &vs, sizeof(vs));
@@ -576,8 +575,8 @@ void Renderer::drawOffscreenFramebufferCover(int target, const Color& tint, floa
     const float s = scale > 0.01f ? scale : 1.f;
     auto fbToLogical = [&](float fx, float fy) -> Vec2 {
         switch (m_layoutOrientation) {
-            case DisplayOrientation::Rot90:  return {fbH - fy, fx};
-            case DisplayOrientation::Rot270: return {fy, fbW - fx};
+            case DisplayOrientation::Rot90:  return {fy, fbW - fx};
+            case DisplayOrientation::Rot270: return {fbH - fy, fx};
             case DisplayOrientation::Rot180: return {fbW - fx, fbH - fy};
             case DisplayOrientation::Landscape0:
             default: return {fx, fy};
@@ -932,8 +931,8 @@ void Renderer::drawTextureFramebufferCover(const Texture* tex, const Color& tint
     const float s = scale > 0.01f ? scale : 1.f;
     auto fbToLogical = [&](float fx, float fy) -> Vec2 {
         switch (m_layoutOrientation) {
-            case DisplayOrientation::Rot90:  return {fbH - fy, fx};
-            case DisplayOrientation::Rot270: return {fy, fbW - fx};
+            case DisplayOrientation::Rot90:  return {fy, fbW - fx};
+            case DisplayOrientation::Rot270: return {fbH - fy, fx};
             case DisplayOrientation::Rot180: return {fbW - fx, fbH - fy};
             case DisplayOrientation::Landscape0:
             default: return {fx, fy};
