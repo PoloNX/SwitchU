@@ -119,6 +119,10 @@ public:
     void onAutoThemeOpen(VoidCb cb) { m_autoThemeOpenCb = std::move(cb); }
     void onCursorMotionModeChange(IntCb cb) { m_cursorMotionModeCb = std::move(cb); }
     void onShowPageArrowsChange(BoolCb cb) { m_showPageArrowsCb = std::move(cb); }
+    void onInfiniteScrollGridChange(BoolCb cb) { m_infiniteScrollGridCb = std::move(cb); }
+    void onInfiniteScrollDynamicLineChange(BoolCb cb) {
+        m_infiniteScrollDynamicLineCb = std::move(cb);
+    }
     void onGiftWrapNewInstallsChange(BoolCb cb) { m_giftWrapNewInstallsCb = std::move(cb); }
     void onPageTransitionModeChange(IntCb cb) { m_pageTransitionModeCb = std::move(cb); }
     void onNextTrack(VoidCb cb)          { m_nextTrackCb = std::move(cb); }
@@ -218,6 +222,10 @@ public:
     }
     void setShowPageArrowsState(bool enabled) {
         m_showPageArrows = enabled;
+    }
+    void setInfiniteScrollGridState(bool enabled) { m_infiniteScrollGrid = enabled; }
+    void setInfiniteScrollDynamicLineState(bool enabled) {
+        m_infiniteScrollDynamicLine = enabled;
     }
     void setGiftWrapNewInstallsState(bool enabled) {
         m_giftWrapNewInstalls = enabled;
@@ -522,6 +530,8 @@ private:
     VoidCb m_autoThemeOpenCb;
     IntCb m_cursorMotionModeCb;
     BoolCb m_showPageArrowsCb;
+    BoolCb m_infiniteScrollGridCb;
+    BoolCb m_infiniteScrollDynamicLineCb;
     BoolCb m_giftWrapNewInstallsCb;
     IntCb m_pageTransitionModeCb;
     VoidCb m_nextTrackCb;
@@ -581,6 +591,8 @@ private:
     std::string m_autoThemeSummary;
     int m_cursorMotionMode = 0;
     bool m_showPageArrows = true;
+    bool m_infiniteScrollGrid = false;
+    bool m_infiniteScrollDynamicLine = false;
     bool m_giftWrapNewInstalls = true;
     int m_pageTransitionMode = 0;
     std::string m_searchQuery;

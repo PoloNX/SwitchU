@@ -21,6 +21,7 @@
 #include "widgets/OverlayDialog.hpp"
 #include "widgets/QuickSettingsOverlay.hpp"
 #include "widgets/ContextMenu.hpp"
+#include "widgets/HomeLayoutMenu.hpp"
 #include "widgets/ProgressDialog.hpp"
 #include "widgets/LockScreen.hpp"
 #include "lockauth/LockAuthStore.hpp"
@@ -160,6 +161,10 @@ private:
     void finishProfileLoading();
     void refreshProfileLockButton();
     void wireProfileLockNavigation();
+    void wireClockNavigation();
+    void showHomeLayoutMenu();
+    void restoreHomeLayoutMenuFocus();
+    bool infiniteScrollActive() const;
     void focusHomeGridFallback();
     void ensureHomeTitleFocus(std::uint64_t preferredTitleId = 0);
     std::uint64_t mostRecentlyOpenedTitleId() const;
@@ -394,6 +399,7 @@ private:
     PageArrowAnim m_arrowAnimLeft, m_arrowAnimRight;
     bool m_touchArrowLeft = false, m_touchArrowRight = false;
     bool m_touchBattery = false;
+    bool m_touchClock = false;
     bool m_touchLayoutFlip = false;
     bool m_touchOrientationBtn = false;
     bool m_touchHintInfo = false;
@@ -787,6 +793,7 @@ private:
     std::shared_ptr<OverlayDialog>     m_dialog;
     std::shared_ptr<QuickSettingsOverlay> m_quickSettings;
     std::shared_ptr<ContextMenu>       m_contextMenu;
+    std::shared_ptr<HomeLayoutMenu>    m_homeLayoutMenu;
     std::shared_ptr<ProgressDialog>    m_progressDialog;
     std::shared_ptr<SettingsScreen>    m_settings;
     std::shared_ptr<ThemeShopScreen>   m_themeShop;
@@ -1179,6 +1186,7 @@ private:
     bool m_gameOptionsMembershipChanged = false;
     std::uint32_t m_folderOptionsId = 0;
     nxui::Widget* m_contextMenuReturnFocus = nullptr;
+    nxui::Widget* m_homeLayoutMenuReturnFocus = nullptr;
     nxui::Widget* m_dialogReturnFocus = nullptr;
     bool m_dialogWasActive            = false;
     bool m_suppressNextNavigateSfx    = false;
