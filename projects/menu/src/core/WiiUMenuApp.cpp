@@ -16,6 +16,7 @@
 #include "bluetooth/BluetoothManager.hpp"
 #include "LeaveFrameCache.hpp"
 #include "screen_fit.hpp"
+#include "usb/Mtp.hpp"
 #include <switch.h>
 #ifdef SWITCHU_MENU
 #include "smi_commands.hpp"
@@ -671,6 +672,9 @@ void WiiUMenuApp::scheduleLeaveCapture(std::function<void()> afterCapture,
         }
         return;
     }
+    // Release optional SwitchU-MTP before titles/applets/homebrew need USB
+    // (Sphaira MTP install, controllers, etc.). Reclaimed on HOME return.
+    switchu::usb::mtpStop();
     m_leaveCapturePending = true;
     m_leaveCaptureAfter = std::move(afterCapture);
 }
@@ -12243,12 +12247,14 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
                     m_iconStreamer.startSoftLanding(4.0f, 1, 3.0f, 2);
                 if (m_steamGridDbBackdrop)
                     m_steamGridDbBackdrop->setPreloadMinInterval(0.70f);
+                switchu::usb::mtpStart(); // HOME foreground again — optional MTP OK
                 m_sysMsg.pushAction(SysAction::HomeButton);
                 break;
             case switchu::smi::MenuMessage::ApplicationSuspended:
                 m_launcher.setAppRunning(true);
                 m_launcher.setAppHasForeground(false);
                 m_launcher.setSuspendedTitleId(notif.app_id);
+                switchu::usb::mtpStart(); // HOME foreground again — optional MTP OK
                 m_sysMsg.pushAction(SysAction::HomeButton);
                 break;
             case switchu::smi::MenuMessage::GameCardMountFailure:
