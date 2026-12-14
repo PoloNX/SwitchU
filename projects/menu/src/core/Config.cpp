@@ -109,6 +109,8 @@ bool AppConfig::load() {
     readJsonOpt(j, "clockUse12Hour", clockUse12Hour);
     readJsonOpt(j, "actionHintsVisible", actionHintsVisible);
     readJsonOpt(j, "showPageArrows", showPageArrows);
+    readJsonOpt(j, "infiniteScrollGrid", infiniteScrollGrid);
+    readJsonOpt(j, "infiniteScrollDynamicLine", infiniteScrollDynamicLine);
     readJsonOpt(j, "giftWrapNewInstalls", giftWrapNewInstalls);
     readJsonOpt(j, "webClockSyncEnabled", webClockSyncEnabled);
     readJsonOpt(j, "checkForUpdatesEnabled", checkForUpdatesEnabled);
@@ -353,6 +355,8 @@ bool AppConfig::save() const {
     j["clockUse12Hour"] = clockUse12Hour;
     j["actionHintsVisible"] = actionHintsVisible;
     j["showPageArrows"] = showPageArrows;
+    j["infiniteScrollGrid"] = infiniteScrollGrid;
+    j["infiniteScrollDynamicLine"] = infiniteScrollDynamicLine;
     j["giftWrapNewInstalls"] = giftWrapNewInstalls;
     j["webClockSyncEnabled"] = webClockSyncEnabled;
     j["checkForUpdatesEnabled"] = checkForUpdatesEnabled;

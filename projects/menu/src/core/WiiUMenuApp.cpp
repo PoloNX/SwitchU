@@ -103,6 +103,9 @@ static constexpr float kGridRectH = 540.f;
 // HUD row reads as one set of chips while the avatar is not stretched.
 static constexpr float kProfileLockWidth = 62.f;
 static constexpr float kProfileLockHeight = 62.f;
+// Clock keeps a roomy chip; battery is the tighter overlay-bolt pill.
+static constexpr float kClockHudWidth = 150.f;
+static constexpr float kBatteryHudWidth = 118.f;
 
 static const nxui::Rect kFolderGridRect{kGridRectX, 148.f, kGridRectW, 470.f};
 static constexpr float kFolderPanelPadX = 22.f;
@@ -675,6 +678,7 @@ void WiiUMenuApp::scheduleLeaveCapture(std::function<void()> afterCapture,
 bool WiiUMenuApp::hasActiveLeaveCaptureOverlay() const {
     return (m_userSelect && m_userSelect->isActive())
         || (m_contextMenu && m_contextMenu->isActive())
+        || (m_homeLayoutMenu && m_homeLayoutMenu->isActive())
         || (m_dialog && m_dialog->isActive())
         || (m_quickSettings && m_quickSettings->isActive())
         || (m_textEntry && m_textEntry->isActive())
@@ -2130,6 +2134,7 @@ void WiiUMenuApp::reflowHomeShell() {
     if (m_dialog) m_dialog->setCanvasSize(canvasW, canvasH);
     if (m_userSelect) m_userSelect->setCanvasSize(canvasW, canvasH);
     if (m_contextMenu) m_contextMenu->setCanvasSize(canvasW, canvasH);
+    if (m_homeLayoutMenu) m_homeLayoutMenu->setCanvasSize(canvasW, canvasH);
     if (m_progressDialog) m_progressDialog->setCanvasSize(canvasW, canvasH);
     if (m_lockScreen) m_lockScreen->setCanvasSize(canvasW, canvasH);
     if (m_lockAuthOverlay) m_lockAuthOverlay->setCanvasSize(canvasW, canvasH);
@@ -2292,6 +2297,201 @@ void WiiUMenuApp::ensureHomeTitleFocus(std::uint64_t preferredTitleId) {
                   static_cast<int>(m_appLayoutMode));
 }
 
+bool WiiUMenuApp::infiniteScrollActive() const {
+    if (m_appLayoutMode == AppLayoutMode::DynamicLine)
+        return m_config.infiniteScrollDynamicLine;
+    return m_config.infiniteScrollGrid;
+}
+
+void WiiUMenuApp::restoreHomeLayoutMenuFocus() {
+    if (m_homeLayoutMenu && m_homeLayoutMenu->isActive())
+        focusManager().setFocus(m_homeLayoutMenu.get());
+}
+
+void WiiUMenuApp::showHomeLayoutMenu() {
+    if (!m_homeLayoutMenu || !m_clock)
+        return;
+    auto& i18n = nxui::I18n::instance();
+    const bool line = m_appLayoutMode == AppLayoutMode::DynamicLine;
+    std::vector<HomeLayoutMenu::Item> items;
+    {
+        HomeLayoutMenu::Item it;
+        it.kind = HomeLayoutMenu::Kind::Toggle;
+        it.label = i18n.tr("clock.hour12", "12-hour clock");
+        it.boolVal = m_config.clockUse12Hour;
+        it.onChange = [this](HomeLayoutMenu::Item& self) {
+            m_config.clockUse12Hour = self.boolVal;
+            if (m_clock)
+                m_clock->setUse12HourClock(self.boolVal);
+            if (m_lockScreen)
+                m_lockScreen->setUse12HourClock(self.boolVal);
+            if (m_settings)
+                m_settings->setClockUse12HourState(self.boolVal);
+            m_config.save();
+        };
+        items.push_back(std::move(it));
+    }
+    {
+        HomeLayoutMenu::Item it;
+        it.kind = HomeLayoutMenu::Kind::Toggle;
+        it.label = i18n.tr("clock.infinite_scroll", "Infinite scroll");
+        it.boolVal = line ? m_config.infiniteScrollDynamicLine
+                          : m_config.infiniteScrollGrid;
+        it.onChange = [this, line](HomeLayoutMenu::Item& self) {
+            if (line) {
+                m_config.infiniteScrollDynamicLine = self.boolVal;
+                if (m_grid)
+                    m_grid->setLineWrap(self.boolVal);
+                if (m_themeShop)
+                    m_themeShop->setInfiniteScrollDynamicLineState(self.boolVal);
+            } else {
+                m_config.infiniteScrollGrid = self.boolVal;
+                if (m_themeShop)
+                    m_themeShop->setInfiniteScrollGridState(self.boolVal);
+            }
+            m_config.save();
+        };
+        items.push_back(std::move(it));
+    }
+    if (!line) {
+        {
+            HomeLayoutMenu::Item it;
+            it.kind = HomeLayoutMenu::Kind::Toggle;
+            it.label = i18n.tr("clock.page_arrows", "Page arrows");
+            it.boolVal = m_config.showPageArrows;
+            it.onChange = [this](HomeLayoutMenu::Item& self) {
+                m_config.showPageArrows = self.boolVal;
+                if (m_themeShop)
+                    m_themeShop->setShowPageArrowsState(self.boolVal);
+                m_config.save();
+            };
+            items.push_back(std::move(it));
+        }
+        {
+            HomeLayoutMenu::Item it;
+            it.kind = HomeLayoutMenu::Kind::Stepper;
+            it.label = i18n.tr("clock.columns", "Columns");
+            it.intVal = std::clamp(m_config.gridColumns, 1, 8);
+            it.intMin = 1;
+            it.intMax = 8;
+            it.onChange = [this](HomeLayoutMenu::Item& self) {
+                const int cols = std::clamp(self.intVal, 1, 8);
+                self.intVal = cols;
+                if (m_config.gridColumns == cols)
+                    return;
+                m_config.gridColumns = cols;
+                if (m_themeShop)
+                    m_themeShop->setGridLayoutState(m_config.gridColumns, m_config.gridRows);
+                if (m_settings)
+                    m_settings->setGridLayoutState(m_config.gridColumns, m_config.gridRows);
+                reflowHomeGrid();
+                m_config.save();
+                restoreHomeLayoutMenuFocus();
+            };
+            items.push_back(std::move(it));
+        }
+        {
+            HomeLayoutMenu::Item it;
+            it.kind = HomeLayoutMenu::Kind::Stepper;
+            it.label = i18n.tr("clock.rows", "Rows");
+            it.intVal = std::clamp(m_config.gridRows, 1, 5);
+            it.intMin = 1;
+            it.intMax = 5;
+            it.onChange = [this](HomeLayoutMenu::Item& self) {
+                const int rows = std::clamp(self.intVal, 1, 5);
+                self.intVal = rows;
+                if (m_config.gridRows == rows)
+                    return;
+                m_config.gridRows = rows;
+                if (m_themeShop)
+                    m_themeShop->setGridLayoutState(m_config.gridColumns, m_config.gridRows);
+                if (m_settings)
+                    m_settings->setGridLayoutState(m_config.gridColumns, m_config.gridRows);
+                reflowHomeGrid();
+                m_config.save();
+                restoreHomeLayoutMenuFocus();
+            };
+            items.push_back(std::move(it));
+        }
+    } else {
+        HomeLayoutMenu::Item it;
+        it.kind = HomeLayoutMenu::Kind::Toggle;
+        it.label = i18n.tr("clock.posters", "Posters");
+        it.boolVal = m_config.steamGridDbShowPosterInDynamicLine;
+        it.onChange = [this](HomeLayoutMenu::Item& self) {
+            m_config.steamGridDbShowPosterInDynamicLine = self.boolVal;
+            if (m_settings)
+                m_settings->setSteamGridDbState(
+                    m_config.steamGridDbEnabled,
+                    !m_config.steamGridDbApiKey.empty(),
+                    m_config.steamGridDbShowInGrid,
+                    m_config.steamGridDbShowInDynamicLine,
+                    m_config.steamGridDbShowInFolders,
+                    m_config.steamGridDbShowPosterInDynamicLine,
+                    m_config.steamGridDbShowLogoInDynamicLine,
+                    m_config.steamGridDbHeroQuality,
+                    m_config.steamGridDbHeroBlur,
+                    m_config.steamGridDbScanHeroes,
+                    m_config.steamGridDbScanLogos,
+                    m_config.steamGridDbScanPosters,
+                    m_config.steamGridDbScanGridWide);
+            m_config.save();
+            syncSingleRowPosterPresentation(true);
+            restoreHomeLayoutMenuFocus();
+        };
+        items.push_back(std::move(it));
+        HomeLayoutMenu::Item logo;
+        logo.kind = HomeLayoutMenu::Kind::Toggle;
+        logo.label = i18n.tr("clock.logos", "Logos");
+        logo.boolVal = m_config.steamGridDbShowLogoInDynamicLine;
+        logo.onChange = [this](HomeLayoutMenu::Item& self) {
+            m_config.steamGridDbShowLogoInDynamicLine = self.boolVal;
+            if (m_settings)
+                m_settings->setSteamGridDbState(
+                    m_config.steamGridDbEnabled,
+                    !m_config.steamGridDbApiKey.empty(),
+                    m_config.steamGridDbShowInGrid,
+                    m_config.steamGridDbShowInDynamicLine,
+                    m_config.steamGridDbShowInFolders,
+                    m_config.steamGridDbShowPosterInDynamicLine,
+                    m_config.steamGridDbShowLogoInDynamicLine,
+                    m_config.steamGridDbHeroQuality,
+                    m_config.steamGridDbHeroBlur,
+                    m_config.steamGridDbScanHeroes,
+                    m_config.steamGridDbScanLogos,
+                    m_config.steamGridDbScanPosters,
+                    m_config.steamGridDbScanGridWide);
+            m_config.save();
+            syncSteamGridDbLogoArea();
+            restoreHomeLayoutMenuFocus();
+        };
+        items.push_back(std::move(logo));
+    }
+
+    if (!m_homeLayoutMenu->isActive())
+        m_homeLayoutMenuReturnFocus = focusManager().current();
+    m_homeLayoutMenu->show(
+        m_clock->rect(),
+        line ? i18n.tr("clock.menu_line", "Single-row view")
+             : i18n.tr("clock.menu_grid", "Grid view"),
+        std::move(items));
+    focusManager().setFocus(m_homeLayoutMenu.get());
+    updateCursor();
+}
+
+void WiiUMenuApp::wireClockNavigation() {
+    if (!m_clock)
+        return;
+    auto* clock = m_clock.get();
+    clock->setCustomNavigation(nxui::FocusDirection::UP, clock);
+    clock->removeAction(static_cast<uint64_t>(nxui::Button::DDown));
+    clock->removeAction(static_cast<uint64_t>(nxui::Button::LStickD));
+    clock->removeAction(static_cast<uint64_t>(nxui::Button::RStickD));
+    clock->addDirectionAction(nxui::FocusDirection::DOWN, [this]() {
+        focusHomeGridFallback();
+    });
+}
+
 void WiiUMenuApp::wireLayoutFlipNavigation() {
     if (!m_layoutFlip)
         return;
@@ -2319,17 +2519,19 @@ void WiiUMenuApp::wireProfileLockNavigation() {
     auto* flip = (m_layoutFlip && m_layoutFlip->isVisible()) ? m_layoutFlip.get() : nullptr;
     auto* orient = (m_orientationBtn && m_orientationBtn->isVisible())
         ? m_orientationBtn.get() : nullptr;
+    auto* clock = (m_clock && m_clock->isVisible()) ? m_clock.get() : nullptr;
     auto* battery = (m_battery && m_battery->isVisible()) ? m_battery.get() : nullptr;
     nxui::Widget* firstLeft = leftButtons.empty() ? nullptr : leftButtons.front().get();
     nxui::Widget* lastLeft = leftButtons.empty() ? nullptr : leftButtons.back().get();
     nxui::Widget* firstRight = rightButtons.empty() ? nullptr : rightButtons.front().get();
     nxui::Widget* lastRight = rightButtons.empty() ? nullptr : rightButtons.back().get();
 
-    // UP from tiles: Orientation first when enabled, else Change View, else profile.
-    nxui::Widget* chromeUp = orient
-        ? static_cast<nxui::Widget*>(orient)
-        : (flip ? static_cast<nxui::Widget*>(flip)
-                : static_cast<nxui::Widget*>(lock));
+    // UP from tiles: clock first (layout menu), then orientation / Change View.
+    nxui::Widget* chromeUp = clock
+        ? static_cast<nxui::Widget*>(clock)
+        : (orient ? static_cast<nxui::Widget*>(orient)
+                  : (flip ? static_cast<nxui::Widget*>(flip)
+                          : static_cast<nxui::Widget*>(lock)));
 
     lock->setCustomNavigation(nxui::FocusDirection::LEFT, lock);
     lock->setCustomNavigation(nxui::FocusDirection::UP, lock);
@@ -2348,6 +2550,7 @@ void WiiUMenuApp::wireProfileLockNavigation() {
 
     wireLayoutFlipNavigation();
     wireOrientationButtonNavigation();
+    wireClockNavigation();
 
     if (lineStrip) {
         // Strip: [profile] → [left…] → [orient?] → [flip] → [right…] → [battery]
@@ -2362,30 +2565,45 @@ void WiiUMenuApp::wireProfileLockNavigation() {
 
         nxui::Widget* afterLeft = orient
             ? static_cast<nxui::Widget*>(orient)
-            : (flip ? static_cast<nxui::Widget*>(flip)
-                    : (firstRight ? firstRight
-                                  : (battery ? static_cast<nxui::Widget*>(battery)
-                                             : lastLeft)));
+            : (clock ? static_cast<nxui::Widget*>(clock)
+                     : (flip ? static_cast<nxui::Widget*>(flip)
+                             : (firstRight ? firstRight
+                                           : (battery ? static_cast<nxui::Widget*>(battery)
+                                                      : lastLeft))));
         if (lastLeft && afterLeft)
             lastLeft->setCustomNavigation(nxui::FocusDirection::RIGHT, afterLeft);
 
         if (orient) {
             orient->setCustomNavigation(nxui::FocusDirection::LEFT,
                 lastLeft ? lastLeft : static_cast<nxui::Widget*>(lock));
-            nxui::Widget* orientRight = flip
+            nxui::Widget* orientRight = clock
+                ? static_cast<nxui::Widget*>(clock)
+                : (flip ? static_cast<nxui::Widget*>(flip)
+                        : (firstRight ? firstRight
+                                      : (battery ? static_cast<nxui::Widget*>(battery)
+                                                 : static_cast<nxui::Widget*>(orient))));
+            orient->setCustomNavigation(nxui::FocusDirection::RIGHT, orientRight);
+            if (!clock && !flip && firstRight)
+                firstRight->setCustomNavigation(nxui::FocusDirection::LEFT, orient);
+        }
+
+        if (clock) {
+            clock->setCustomNavigation(nxui::FocusDirection::LEFT,
+                orient ? static_cast<nxui::Widget*>(orient)
+                       : (lastLeft ? lastLeft : static_cast<nxui::Widget*>(lock)));
+            nxui::Widget* clockRight = flip
                 ? static_cast<nxui::Widget*>(flip)
                 : (firstRight ? firstRight
                               : (battery ? static_cast<nxui::Widget*>(battery)
-                                         : static_cast<nxui::Widget*>(orient)));
-            orient->setCustomNavigation(nxui::FocusDirection::RIGHT, orientRight);
-            if (!flip && firstRight)
-                firstRight->setCustomNavigation(nxui::FocusDirection::LEFT, orient);
+                                         : static_cast<nxui::Widget*>(clock)));
+            clock->setCustomNavigation(nxui::FocusDirection::RIGHT, clockRight);
         }
 
         if (flip) {
             flip->setCustomNavigation(nxui::FocusDirection::LEFT,
-                orient ? static_cast<nxui::Widget*>(orient)
-                       : (lastLeft ? lastLeft : static_cast<nxui::Widget*>(lock)));
+                clock ? static_cast<nxui::Widget*>(clock)
+                      : (orient ? static_cast<nxui::Widget*>(orient)
+                                : (lastLeft ? lastLeft : static_cast<nxui::Widget*>(lock))));
             nxui::Widget* flipRight = firstRight
                 ? firstRight
                 : (battery ? static_cast<nxui::Widget*>(battery)
@@ -2399,8 +2617,9 @@ void WiiUMenuApp::wireProfileLockNavigation() {
             nxui::Widget* batteryLeft = lastRight
                 ? lastRight
                 : (flip ? static_cast<nxui::Widget*>(flip)
-                        : (orient ? static_cast<nxui::Widget*>(orient)
-                                  : static_cast<nxui::Widget*>(lock)));
+                        : (clock ? static_cast<nxui::Widget*>(clock)
+                                 : (orient ? static_cast<nxui::Widget*>(orient)
+                                           : static_cast<nxui::Widget*>(lock))));
             battery->setCustomNavigation(nxui::FocusDirection::LEFT, batteryLeft);
             if (lastRight)
                 lastRight->setCustomNavigation(nxui::FocusDirection::RIGHT, battery);
@@ -2416,27 +2635,38 @@ void WiiUMenuApp::wireProfileLockNavigation() {
             m_grid->setDynamicLineUpTarget(chromeUp);
         m_sidebar.setDynamicLineUpTarget(nullptr);
     } else {
-        // Grid chrome: [profile] ↔ [orient?] ↔ [flip] ↔ [battery]
-        // (orient sits left of clock; flip stays right of clock.)
+        // Grid chrome: [profile] ↔ [orient?] ↔ [clock] ↔ [flip] ↔ [battery]
         // DOWN from profile → left column; DOWN from battery → right column.
         m_sidebar.setDynamicLineProfileTarget(nullptr);
         lock->setCustomNavigation(nxui::FocusDirection::RIGHT,
                                   orient ? static_cast<nxui::Widget*>(orient)
-                                         : (flip ? static_cast<nxui::Widget*>(flip)
-                                                 : (battery ? static_cast<nxui::Widget*>(battery)
-                                                            : nullptr)));
+                                         : (clock ? static_cast<nxui::Widget*>(clock)
+                                                  : (flip ? static_cast<nxui::Widget*>(flip)
+                                                          : (battery ? static_cast<nxui::Widget*>(battery)
+                                                                     : nullptr))));
         if (orient) {
             orient->setCustomNavigation(nxui::FocusDirection::LEFT,
                                         static_cast<nxui::Widget*>(lock));
             orient->setCustomNavigation(nxui::FocusDirection::RIGHT,
+                clock ? static_cast<nxui::Widget*>(clock)
+                      : (flip ? static_cast<nxui::Widget*>(flip)
+                              : (battery ? static_cast<nxui::Widget*>(battery)
+                                         : static_cast<nxui::Widget*>(orient))));
+        }
+        if (clock) {
+            clock->setCustomNavigation(nxui::FocusDirection::LEFT,
+                orient ? static_cast<nxui::Widget*>(orient)
+                       : static_cast<nxui::Widget*>(lock));
+            clock->setCustomNavigation(nxui::FocusDirection::RIGHT,
                 flip ? static_cast<nxui::Widget*>(flip)
                      : (battery ? static_cast<nxui::Widget*>(battery)
-                                : static_cast<nxui::Widget*>(orient)));
+                                : static_cast<nxui::Widget*>(clock)));
         }
         if (flip) {
             flip->setCustomNavigation(nxui::FocusDirection::LEFT,
-                orient ? static_cast<nxui::Widget*>(orient)
-                       : static_cast<nxui::Widget*>(lock));
+                clock ? static_cast<nxui::Widget*>(clock)
+                      : (orient ? static_cast<nxui::Widget*>(orient)
+                                : static_cast<nxui::Widget*>(lock)));
             flip->setCustomNavigation(nxui::FocusDirection::RIGHT,
                 battery ? static_cast<nxui::Widget*>(battery)
                         : static_cast<nxui::Widget*>(flip));
@@ -2444,8 +2674,9 @@ void WiiUMenuApp::wireProfileLockNavigation() {
         if (battery) {
             battery->setCustomNavigation(nxui::FocusDirection::LEFT,
                                          flip ? static_cast<nxui::Widget*>(flip)
-                                              : (orient ? static_cast<nxui::Widget*>(orient)
-                                                        : static_cast<nxui::Widget*>(lock)));
+                                              : (clock ? static_cast<nxui::Widget*>(clock)
+                                                       : (orient ? static_cast<nxui::Widget*>(orient)
+                                                                 : static_cast<nxui::Widget*>(lock))));
             if (firstRight) {
                 battery->setCustomNavigation(nxui::FocusDirection::DOWN, firstRight);
                 firstRight->setCustomNavigation(nxui::FocusDirection::UP, battery);
@@ -3822,6 +4053,7 @@ void WiiUMenuApp::completeDisplayModelApply(
     const bool inFolder = (m_openFolderId != 0);
     m_grid->setEdgePaging(inFolder && m_appLayoutMode == AppLayoutMode::Grid);
     m_grid->setSlideTransition(m_config.pageTransitionMode == 0);
+    m_grid->setLineWrap(m_config.infiniteScrollDynamicLine);
     m_grid->setLayoutMode(m_appLayoutMode, morphLayout);
     m_grid->setRect(homeGridRect());
     m_grid->setup(std::move(icons), columns, rows, metrics.cellW, metrics.cellH,
@@ -5281,10 +5513,15 @@ void WiiUMenuApp::flipPageFromEdge(int dir) {
     // Single-row scrolls by focus index; grid edge-paging must not run.
     if (m_appLayoutMode == AppLayoutMode::DynamicLine)
         return;
-    const int target = m_grid->currentPage() + dir;
-    if (target < 0 || target >= m_grid->totalPages()) {
-        m_grid->bumpEdge(dir);
-        return;
+    const int total = m_grid->totalPages();
+    int target = m_grid->currentPage() + dir;
+    if (target < 0 || target >= total) {
+        if (infiniteScrollActive() && total > 1)
+            target = (dir < 0) ? total - 1 : 0;
+        else {
+            m_grid->bumpEdge(dir);
+            return;
+        }
     }
 
     const int cols = std::max(1, m_grid->columns());
@@ -5292,7 +5529,7 @@ void WiiUMenuApp::flipPageFromEdge(int dir) {
     const int global = m_grid->focusedGlobalIndex();
     const int row = global >= 0 ? (global % perPage) / cols : 0;
 
-    m_grid->startPageTransition(target);
+    m_grid->startPageTransition(target, dir);
     kickPageArrow(dir);
 
     // Carry on along the same row, entering from the opposite edge.
@@ -5378,6 +5615,7 @@ void WiiUMenuApp::toggleAppLayoutMode() {
     if (m_lockViewActive
         || (m_dialog && m_dialog->isActive())
         || (m_contextMenu && m_contextMenu->isActive())
+        || (m_homeLayoutMenu && m_homeLayoutMenu->isActive())
         || (m_quickSettings && m_quickSettings->isActive())
         || (m_textEntry && m_textEntry->isActive())
         || (m_settings && m_settings->isActive())
@@ -5440,14 +5678,17 @@ void WiiUMenuApp::configureDynamicLineNavigation(bool animateSidebar) {
                 rightTargets.push_back(button.get());
         }
         m_grid->setGridSideTargets(std::move(leftTargets), std::move(rightTargets));
-        // Titles UP → Change View (folders keep clock + flip; no sidebars).
+        // Titles UP → clock (layout menu), then Change View / profile.
         nxui::Widget* chromeUp = nullptr;
-        if (m_layoutFlip && m_layoutFlip->isVisible())
+        if (m_clock && m_clock->isVisible())
+            chromeUp = m_clock.get();
+        else if (m_layoutFlip && m_layoutFlip->isVisible())
             chromeUp = m_layoutFlip.get();
         else if (!inFolder && m_profileLock)
             chromeUp = m_profileLock.get();
         m_grid->setDynamicLineUpTarget(chromeUp);
         m_grid->setDynamicLineDownTarget(nullptr);
+        m_grid->setLineWrap(m_config.infiniteScrollDynamicLine);
     }
 
     if (inFolder) {
@@ -5460,36 +5701,52 @@ void WiiUMenuApp::configureDynamicLineNavigation(bool animateSidebar) {
             ? m_orientationBtn.get() : nullptr;
         auto* lock = (m_profileLock && m_profileLock->isVisible())
             ? m_profileLock.get() : nullptr;
+        auto* clock = (m_clock && m_clock->isVisible())
+            ? m_clock.get() : nullptr;
         auto* battery = (m_battery && m_battery->isVisible())
             ? m_battery.get() : nullptr;
+        if (clock)
+            wireClockNavigation();
         if (flip) {
             wireLayoutFlipNavigation();
             flip->setCustomNavigation(nxui::FocusDirection::LEFT,
-                                      lock ? static_cast<nxui::Widget*>(lock)
-                                           : static_cast<nxui::Widget*>(flip));
+                                      clock ? static_cast<nxui::Widget*>(clock)
+                                            : (lock ? static_cast<nxui::Widget*>(lock)
+                                                    : static_cast<nxui::Widget*>(flip)));
             flip->setCustomNavigation(nxui::FocusDirection::RIGHT,
-                                      orient ? static_cast<nxui::Widget*>(orient)
-                                             : (battery ? static_cast<nxui::Widget*>(battery)
-                                                        : static_cast<nxui::Widget*>(flip)));
+                                      battery ? static_cast<nxui::Widget*>(battery)
+                                              : static_cast<nxui::Widget*>(flip));
+        }
+        if (clock) {
+            clock->setCustomNavigation(nxui::FocusDirection::LEFT,
+                lock ? static_cast<nxui::Widget*>(lock)
+                     : (orient ? static_cast<nxui::Widget*>(orient)
+                               : static_cast<nxui::Widget*>(clock)));
+            clock->setCustomNavigation(nxui::FocusDirection::RIGHT,
+                flip ? static_cast<nxui::Widget*>(flip)
+                     : (battery ? static_cast<nxui::Widget*>(battery)
+                                : static_cast<nxui::Widget*>(clock)));
         }
         if (orient) {
             wireOrientationButtonNavigation();
             orient->setCustomNavigation(nxui::FocusDirection::LEFT,
-                flip ? static_cast<nxui::Widget*>(flip)
-                     : (lock ? static_cast<nxui::Widget*>(lock)
-                             : static_cast<nxui::Widget*>(orient)));
+                lock ? static_cast<nxui::Widget*>(lock)
+                     : static_cast<nxui::Widget*>(orient));
             orient->setCustomNavigation(nxui::FocusDirection::RIGHT,
-                battery ? static_cast<nxui::Widget*>(battery)
-                        : static_cast<nxui::Widget*>(orient));
+                clock ? static_cast<nxui::Widget*>(clock)
+                      : (flip ? static_cast<nxui::Widget*>(flip)
+                              : (battery ? static_cast<nxui::Widget*>(battery)
+                                         : static_cast<nxui::Widget*>(orient))));
         }
         if (lock) {
             lock->setCustomNavigation(nxui::FocusDirection::LEFT, lock);
             lock->setCustomNavigation(nxui::FocusDirection::UP, lock);
             lock->setCustomNavigation(nxui::FocusDirection::RIGHT,
-                                      flip ? static_cast<nxui::Widget*>(flip)
-                                           : (orient ? static_cast<nxui::Widget*>(orient)
-                                                     : (battery ? static_cast<nxui::Widget*>(battery)
-                                                                : static_cast<nxui::Widget*>(lock))));
+                                      clock ? static_cast<nxui::Widget*>(clock)
+                                            : (flip ? static_cast<nxui::Widget*>(flip)
+                                                    : (orient ? static_cast<nxui::Widget*>(orient)
+                                                              : (battery ? static_cast<nxui::Widget*>(battery)
+                                                                         : static_cast<nxui::Widget*>(lock)))));
             lock->removeAction(static_cast<uint64_t>(nxui::Button::DDown));
             lock->removeAction(static_cast<uint64_t>(nxui::Button::LStickD));
             lock->removeAction(static_cast<uint64_t>(nxui::Button::RStickD));
@@ -5501,10 +5758,11 @@ void WiiUMenuApp::configureDynamicLineNavigation(bool animateSidebar) {
             battery->setCustomNavigation(nxui::FocusDirection::UP, battery);
             battery->setCustomNavigation(nxui::FocusDirection::RIGHT, battery);
             battery->setCustomNavigation(nxui::FocusDirection::LEFT,
-                                         orient ? static_cast<nxui::Widget*>(orient)
-                                                : (flip ? static_cast<nxui::Widget*>(flip)
-                                                        : (lock ? static_cast<nxui::Widget*>(lock)
-                                                                : static_cast<nxui::Widget*>(battery))));
+                                         flip ? static_cast<nxui::Widget*>(flip)
+                                              : (clock ? static_cast<nxui::Widget*>(clock)
+                                                       : (orient ? static_cast<nxui::Widget*>(orient)
+                                                                 : (lock ? static_cast<nxui::Widget*>(lock)
+                                                                         : static_cast<nxui::Widget*>(battery)))));
             battery->removeAction(static_cast<uint64_t>(nxui::Button::DDown));
             battery->removeAction(static_cast<uint64_t>(nxui::Button::LStickD));
             battery->removeAction(static_cast<uint64_t>(nxui::Button::RStickD));
@@ -5856,11 +6114,15 @@ bool WiiUMenuApp::tryCommitInPlaceLayoutMorph(std::uint64_t focused) {
     m_folderCoverFillDone.clear();
     applyFolderCoversToIcons(m_grid->focusedGlobalIndex(), kFolderCoverWarmRadius,
                              /*allowColdLoad=*/false);
+    m_pendingFolderCoverFill = true;
+    m_pendingFolderCoverNext = 0;
     m_pendingFolderCoverSkipRadius = 0;
     const long coversMs = morphStepMs();
-    DebugLog::log("[layout-prefetch] folder peeks borrowed=%u owned=%u",
+    DebugLog::log("[layout-prefetch] folder peeks borrowed=%u owned=%u composites=%u queued=%u",
                   static_cast<unsigned>(m_folderPeekBorrowed.size()),
-                  static_cast<unsigned>(m_folderPeekCache.size()));
+                  static_cast<unsigned>(m_folderPeekCache.size()),
+                  static_cast<unsigned>(m_folderPeekCompositeCache.size()),
+                  static_cast<unsigned>(m_folderPeekCompositeBakeQueued.size()));
 
     m_iconStreamer.installShadowPrefetch(m_grid->allIcons());
     // Keep neighbour poster decodes running through the morph (fit RAM hits are
@@ -6210,12 +6472,13 @@ void WiiUMenuApp::syncSingleRowPosterPresentation(bool forceReloadIcons) {
             m_pendingFolderCoverSkipRadius = 0;
         }
     } else {
-        applyFolderCoversToIcons(-1, -1, /*allowColdLoad=*/false);
-        // Cold art deferred from the sweep above arrives one folder per frame,
-        // outward from the focus.
+        // Grid / non-poster: cold-load every folder on the current page so
+        // multi-cell peeks and covers are not half-blank until focus.
+        // Off-page drips in via the outward fill.
+        warmFolderCoversOnCurrentPage(/*allowColdLoad=*/true);
         m_pendingFolderCoverFill = true;
         m_pendingFolderCoverNext = 0;
-        m_pendingFolderCoverSkipRadius = 0;
+        m_pendingFolderCoverSkipRadius = -1;
     }
 
     if (m_openFolderId != 0 && (artKindChanged || preferPoster != wasPoster)) {
@@ -6571,8 +6834,10 @@ void WiiUMenuApp::syncSteamGridDbLogoArea() {
         return;
     }
 
-    // Landscape single-row: left gutter only when the focused tile is a tall
-    // poster. Square icons keep the original centred logo band.
+    // Landscape single-row + posters: top-left gutter. Do not clamp to the
+    // focused cover's top — that tile rises toward the HUD, which collapsed
+    // the box to ~48px. Size against side tiles (still on the shelf) instead,
+    // slightly under the old 220px band so wordmarks miss the covers.
     if (presentationLayoutMode() == AppLayoutMode::DynamicLine && m_grid) {
         const int focusIdx = m_grid->focusedGlobalIndex();
         const auto& icons = m_grid->allIcons();
@@ -6583,15 +6848,30 @@ void WiiUMenuApp::syncSteamGridDbLogoArea() {
         if (posterFocus) {
             nxui::Rect focus = m_grid->focusedDisplayRect();
             if (focus.width < 8.f || focus.height < 8.f)
-                focus = {520.f, 200.f, 240.f, 360.f};
-            constexpr float kGap = 18.f;
+                focus = {520.f, 216.f, 240.f, 360.f};
+            constexpr float kGap = 20.f;
             constexpr float kEdge = 28.f;
             constexpr float kHudTop = 88.f;
-            constexpr float kQuadH = 220.f; // top-left quadrant band
-            const float left = kEdge;
-            const float right = focus.x - kGap;
-            m_steamGridDbBackdrop->setLogoArea(
-                {left, kHudTop, std::max(40.f, right - left), kQuadH});
+            constexpr float kMaxH = 200.f;
+            constexpr float kMinH = 160.f;
+            const float logoY = kHudTop;
+            const float logoW = std::max(80.f, focus.x - kGap - kEdge);
+            const float logoRight = kEdge + logoW;
+            float sideTop = 1.0e6f;
+            for (int i = 0; i < static_cast<int>(icons.size()); ++i) {
+                if (i == focusIdx)
+                    continue;
+                const nxui::Rect r = m_grid->displayRectForIndex(i);
+                if (r.width < 8.f || r.height < 8.f)
+                    continue;
+                if (r.x < logoRight && r.x + r.width > kEdge)
+                    sideTop = std::min(sideTop, r.y);
+            }
+            float logoH = kMaxH;
+            if (sideTop < 1.0e5f)
+                logoH = std::min(kMaxH, sideTop - kGap - logoY);
+            logoH = std::max(kMinH, logoH);
+            m_steamGridDbBackdrop->setLogoArea({kEdge, logoY, logoW, logoH});
             return;
         }
     }
@@ -6740,16 +7020,22 @@ void WiiUMenuApp::finishCloseFolder(std::uint32_t oldId, bool preserveEditMode) 
     applyDisplayModel(buildRootFolderModel(), folderTitleId(oldId), false, {}, true);
     configureDynamicLineNavigation();
     syncPageIndicator();
-    // Leaving Grid-default folders back to single-row HOME can clear poster
-    // peeks during the layout restore — re-warm nearby albums immediately so
-    // they are not blank until the user scrolls.
-    if (preferSingleRowPosters() && m_grid && !leaveSplashActive()) {
-        constexpr int kFolderCoverWarmRadius = 4;
-        applyFolderCoversToIcons(m_grid->focusedGlobalIndex(),
-                                kFolderCoverWarmRadius);
+    // Re-warm nearby folder faces after close. Grid peeks/covers can be
+    // drip-evicted while a folder is open; without this pass fill-done stays
+    // sticky and a rotating set of tiles go blank. Keep the same focus-radius
+    // budget as single-row — never a full-library sweep here.
+    if (m_grid && !leaveSplashActive()) {
+        if (m_appLayoutMode == AppLayoutMode::Grid && !preferSingleRowPosters()) {
+            warmFolderCoversOnCurrentPage(/*allowColdLoad=*/true);
+            m_pendingFolderCoverSkipRadius = -1;
+        } else {
+            constexpr int kFolderCoverWarmRadius = 4;
+            applyFolderCoversToIcons(m_grid->focusedGlobalIndex(),
+                                    kFolderCoverWarmRadius);
+            m_pendingFolderCoverSkipRadius = kFolderCoverWarmRadius;
+        }
         m_pendingFolderCoverFill = true;
         m_pendingFolderCoverNext = 0;
-        m_pendingFolderCoverSkipRadius = kFolderCoverWarmRadius;
         m_armFolderCoverFillAfterSplash = false;
     }
     // The folder title is gone again: put the single-row logo back in its
@@ -7252,7 +7538,8 @@ nxui::Texture* WiiUMenuApp::findResidentAppTexture(std::uint64_t titleId) const 
 }
 
 nxui::Texture* WiiUMenuApp::folderPeekTexture(std::uint64_t titleId,
-                                              bool allowBorrow) {
+                                              bool allowBorrow,
+                                              bool allowColdLoad) {
     if (m_frameTapLightActive)
         return nullptr;
     if (titleId == 0)
@@ -7272,6 +7559,9 @@ nxui::Texture* WiiUMenuApp::folderPeekTexture(std::uint64_t titleId,
             return resident;
         }
     }
+
+    if (!allowColdLoad)
+        return nullptr;
 
     auto tex = std::make_unique<nxui::Texture>();
     // Icons only — keep peeks cheap so multi-title stacks stay snappy.
@@ -7321,9 +7611,6 @@ bool WiiUMenuApp::folderTileNeedsArt(int index) const {
         return false;
     if (!m_model.at(index).isFolder())
         return false;
-    if (index < static_cast<int>(m_folderCoverFillDone.size())
-        && m_folderCoverFillDone[static_cast<std::size_t>(index)])
-        return false;
     const auto& icons = m_grid->allIcons();
     if (index >= static_cast<int>(icons.size()) || !icons[static_cast<std::size_t>(index)])
         return false;
@@ -7332,8 +7619,46 @@ bool WiiUMenuApp::folderTileNeedsArt(int index) const {
         return false;
     if (icon->folderPeekComposite() && icon->folderCoverTexture())
         return false;
-    if (icon->folderPeekCount() > 0)
+
+    const bool fillDone = index < static_cast<int>(m_folderCoverFillDone.size())
+        && m_folderCoverFillDone[static_cast<std::size_t>(index)];
+    const std::uint32_t folderId = m_model.at(index).folderId;
+
+    if (icon->folderPeekCount() > 0) {
+        // Partial stacks stay eligible until a cold fill marks them done —
+        // otherwise the outward walker can stick on one folder forever.
+        if (fillDone)
+            return false;
+        if (const auto* folder = m_folderStore.find(folderId)) {
+            int members = 0;
+            for (const std::uint64_t titleId : folder->titleIds) {
+                if (titleId != 0)
+                    ++members;
+            }
+            const int want = std::min(members,
+                icon->folderPeekColumns() * icon->folderPeekRows());
+            if (icon->folderPeekCount() < want)
+                return true;
+        }
         return false;
+    }
+
+    // Bake already running — wait for pump; do not re-queue every frame.
+    if (folderId != 0 && m_folderPeekCompositeBakeQueued.count(folderId))
+        return false;
+    if (const auto* folder = m_folderStore.find(folderId)) {
+        bool anyMember = false;
+        for (const std::uint64_t titleId : folder->titleIds) {
+            if (titleId != 0) {
+                anyMember = true;
+                break;
+            }
+        }
+        if (!anyMember)
+            return false;  // Empty folder — colour bar is the face.
+    }
+    // Blank face: still need art even when fill-done is stale (morph /
+    // streamer recycle / cancelled bake). Partial peeks trust fill-done above.
     return true;
 }
 
@@ -7592,6 +7917,34 @@ void WiiUMenuApp::warmFolderPeeksAroundFocus(int radius) {
     }
 }
 
+void WiiUMenuApp::warmFolderCoversOnCurrentPage(bool allowColdLoad) {
+    if (!m_grid || m_frameTapLightActive)
+        return;
+    if (m_grid->isLayoutMorphing() || leaveSplashActive())
+        return;
+
+    if (preferSingleRowPosters() && m_appLayoutMode == AppLayoutMode::DynamicLine) {
+        applyFolderCoversToIcons(m_grid->focusedGlobalIndex(), 4, allowColdLoad);
+        m_lastFolderCoverWarmPage = -1;
+        return;
+    }
+
+    const int perPage = std::max(1, m_grid->iconsPerPage());
+    const int page = m_grid->currentPage();
+    const int total = std::min(m_model.count(),
+                               static_cast<int>(m_grid->allIcons().size()));
+    const int start = std::max(0, page * perPage);
+    const int end = std::min(total, start + perPage);
+    for (int i = start; i < end; ++i) {
+        if (!m_model.at(i).isFolder())
+            continue;
+        // All spans (1×1 covers, multi-cell peeks, tall/wide custom faces)
+        // go through applyFolderCoversToIcons.
+        applyFolderCoversToIcons(i, 0, allowColdLoad);
+    }
+    m_lastFolderCoverWarmPage = page;
+}
+
 void WiiUMenuApp::warmFolderCompositesEarly() {
     if (!m_grid || !preferSingleRowPosters())
         return;
@@ -7645,6 +7998,64 @@ void WiiUMenuApp::trimFolderArtCachesDrip() {
         return std::abs(index - focus) > 6;
     };
 
+    // Dropping a cache entry without clearing tile aliases leaves blank faces
+    // while fill-done still says "done". Detach cheaply (no reload here).
+    auto detachTextureFromFolderTiles = [&](nxui::Texture* doomed) {
+        if (!doomed || !m_grid)
+            return;
+        const auto& icons = m_grid->allIcons();
+        const int total = std::min(m_model.count(), static_cast<int>(icons.size()));
+        for (int i = 0; i < total; ++i) {
+            if (!m_model.at(i).isFolder() || !icons[static_cast<std::size_t>(i)])
+                continue;
+            auto& icon = icons[static_cast<std::size_t>(i)];
+            bool hit = false;
+            if (icon->folderCoverTexture() == doomed) {
+                icon->setFolderCoverTexture(nullptr);
+                icon->setFolderCoverIsPoster(false);
+                icon->setFolderPeekComposite(false);
+                hit = true;
+            }
+            if (hit && i < static_cast<int>(m_folderCoverFillDone.size()))
+                m_folderCoverFillDone[static_cast<std::size_t>(i)] = 0;
+        }
+    };
+
+    auto detachPeekTitleFromFolderTiles = [&](std::uint64_t titleId, nxui::Texture* doomed) {
+        if (!m_grid || titleId == 0)
+            return;
+        const auto& icons = m_grid->allIcons();
+        const int total = std::min(m_model.count(), static_cast<int>(icons.size()));
+        for (int i = 0; i < total; ++i) {
+            if (!m_model.at(i).isFolder() || !icons[static_cast<std::size_t>(i)])
+                continue;
+            const std::uint32_t folderId = m_model.at(i).folderId;
+            const auto* folder = m_folderStore.find(folderId);
+            if (!folder)
+                continue;
+            bool member = false;
+            for (const std::uint64_t id : folder->titleIds) {
+                if (id == titleId) {
+                    member = true;
+                    break;
+                }
+            }
+            if (!member && icons[static_cast<std::size_t>(i)]->folderCoverTexture() != doomed)
+                continue;
+            auto& icon = icons[static_cast<std::size_t>(i)];
+            if (icon->folderPeekCount() > 0 || icon->folderCoverTexture() == doomed) {
+                icon->clearFolderPeeks();
+                if (icon->folderCoverTexture() == doomed) {
+                    icon->setFolderCoverTexture(nullptr);
+                    icon->setFolderCoverIsPoster(false);
+                    icon->setFolderPeekComposite(false);
+                }
+                if (i < static_cast<int>(m_folderCoverFillDone.size()))
+                    m_folderCoverFillDone[static_cast<std::size_t>(i)] = 0;
+            }
+        }
+    };
+
     // Drop at most one of each kind per tick (Texture retire waitIdle).
     if (m_folderPeekCache.size() > kMaxPeeks) {
         for (auto it = m_folderPeekCache.begin(); it != m_folderPeekCache.end(); ++it) {
@@ -7662,6 +8073,9 @@ void WiiUMenuApp::trimFolderArtCachesDrip() {
             // Skip if still borrowed by a visible folder peek stack.
             if (m_folderPeekBorrowed.count(it->first))
                 continue;
+            nxui::Texture* doomed = it->second ? it->second.get() : nullptr;
+            const std::uint64_t titleId = it->first;
+            detachPeekTitleFromFolderTiles(titleId, doomed);
             m_folderPeekCache.erase(it);
             break;
         }
@@ -7678,6 +8092,10 @@ void WiiUMenuApp::trimFolderArtCachesDrip() {
             }
             if (!farFromFocus(idx) && m_folderPeekCompositeCache.size() <= kMaxComposites + 4)
                 continue;
+            nxui::Texture* doomed = it->second ? it->second.get() : nullptr;
+            detachTextureFromFolderTiles(doomed);
+            if (idx >= 0 && idx < static_cast<int>(m_folderCoverFillDone.size()))
+                m_folderCoverFillDone[static_cast<std::size_t>(idx)] = 0;
             m_folderPeekCompositeCache.erase(it);
             break;
         }
@@ -7687,13 +8105,16 @@ void WiiUMenuApp::trimFolderArtCachesDrip() {
             int idx = -1;
             for (int i = 0; i < m_model.count(); ++i) {
                 if (m_model.at(i).folderCoverTitleId == it->first
-                    || (m_model.at(i).isApplication() && m_model.at(i).titleId == it->first)) {
+                    || (m_model.at(i).isApplication() && m_model.at(i).titleId == it->first)
+                    || (m_model.at(i).isFolder() && m_model.at(i).titleId == it->first)) {
                     idx = i;
                     break;
                 }
             }
             if (!farFromFocus(idx) && m_folderCoverCache.size() <= kMaxCovers + 4)
                 continue;
+            nxui::Texture* doomed = it->second.texture ? it->second.texture.get() : nullptr;
+            detachTextureFromFolderTiles(doomed);
             m_folderCoverCache.erase(it);
             break;
         }
@@ -7767,8 +8188,11 @@ void WiiUMenuApp::applyFolderCoversToIcons(int centerIndex, int radius,
             icon->setFolderCoverIsPoster(false);
             icon->setFolderCoverTexture(nullptr);
             icon->clearFolderPeeks();
-            // Mark done so outward fill can move on; pump attaches when baked.
-            markFolderCoverFilled(i);
+            // Only mark filled once a face exists, or when a bake is queued so
+            // outward fill can move on (folderTileNeedsArt skips in-flight).
+            // Marking blank+unqueued made morph/streamer misses sticky forever.
+            if (folderId != 0 && m_folderPeekCompositeBakeQueued.count(folderId))
+                markFolderCoverFilled(i);
             continue;
         }
 
@@ -7815,7 +8239,7 @@ void WiiUMenuApp::applyFolderCoversToIcons(int centerIndex, int radius,
                         continue;
                     if (peekCount >= want)
                         break;
-                    if (auto* tex = folderPeekTexture(titleId, true))
+                    if (auto* tex = folderPeekTexture(titleId, true, allowColdLoad))
                         peeks[static_cast<std::size_t>(peekCount++)] = tex;
                     else if (!allowColdLoad)
                         break;
@@ -7834,6 +8258,8 @@ void WiiUMenuApp::applyFolderCoversToIcons(int centerIndex, int radius,
                 }
                 return 0;
             }();
+            // Complete stacks, or a cold-load pass (even partial), mark done so
+            // the outward fill can move on. Focus/page warm retries partials.
             if (peekCount >= memberCap || allowColdLoad)
                 markFolderCoverFilled(i);
             continue;
@@ -8219,6 +8645,7 @@ void WiiUMenuApp::buildGrid() {
     // mode has to be applied here too: without it the first page changes after
     // boot ignored the Translate setting until a rebuild happened to fix it.
     m_grid->setSlideTransition(m_config.pageTransitionMode == 0);
+    m_grid->setLineWrap(m_config.infiniteScrollDynamicLine);
     m_grid->setup(std::move(icons),
                   activeGridColumns(),
                   activeGridRows(),
@@ -8232,7 +8659,7 @@ void WiiUMenuApp::buildGrid() {
     m_cursor->setInstantMotion(m_config.cursorMotionMode == 1);
 
     m_clock = std::make_shared<DateTimeWidget>();
-    m_clock->setSize(150, 62);
+    m_clock->setSize(kClockHudWidth, kProfileLockHeight);
     m_clock->setMarginTop(ui::kMargin);
     m_clock->setFont(&m_fontNormal);
     m_clock->setSmallFont(&m_fontSmall);
@@ -8241,6 +8668,16 @@ void WiiUMenuApp::buildGrid() {
     m_clock->setCornerRadius(m_theme.cellCornerRadius);
     m_clock->setForceLiquidGlass(true);
     m_clock->setBlurEnabled(false);
+    m_clock->setOnActivate([this]() {
+        if (m_editMode || leaveSplashActive())
+            return;
+        if (m_dialog && m_dialog->isActive())
+            return;
+        if (m_homeLayoutMenu && m_homeLayoutMenu->isActive())
+            return;
+        m_audio.playSfx(Sfx::ModalShow);
+        showHomeLayoutMenu();
+    });
 
     m_layoutFlip = std::make_shared<LayoutFlipButton>();
     m_layoutFlip->setTheme(&m_theme);
@@ -8284,7 +8721,7 @@ void WiiUMenuApp::buildGrid() {
     m_battery = std::make_shared<BatteryWidget>();
     m_battery->setMarginTop(ui::kMargin);
     m_battery->setMarginRight(ui::kMargin);
-    m_battery->setSize(150, 62);
+    m_battery->setSize(kBatteryHudWidth, kProfileLockHeight);
     m_battery->setFont(&m_fontSmall);
     m_battery->setCornerRadius(m_theme.cellCornerRadius);
     m_battery->setForceLiquidGlass(true);
@@ -8306,7 +8743,8 @@ void WiiUMenuApp::buildGrid() {
     m_profileLock->setCornerRadius(m_theme.cellCornerRadius);
     // The HUD row spreads its items evenly; balance the square tile against the
     // battery widget so the clock lands on the screen's centre line.
-    m_profileLock->setMarginRight((150.f + ui::kMargin) - (kProfileLockWidth + ui::kMargin));
+    m_profileLock->setMarginRight((kBatteryHudWidth + ui::kMargin)
+        - (kProfileLockWidth + ui::kMargin));
     m_profileLock->setTheme(&m_theme);
     m_profileLock->setOnActivate([this]() {
         m_audio.playSfx(Sfx::Activate);
@@ -8319,7 +8757,6 @@ void WiiUMenuApp::buildGrid() {
     m_titlePill->setPosition(0, 630.f);
     m_titlePill->setFont(&m_fontNormal);
     m_titlePill->setPadding(9.f, 22.f, 9.f, 22.f);
-    m_titlePill->setForceLiquidGlass(true);
     m_titlePill->setBlurEnabled(false);
 
     m_pageIndicator = std::make_shared<PageIndicator>();
@@ -8374,6 +8811,28 @@ void WiiUMenuApp::buildGrid() {
                                                            bool forceRepeat,
                                                            bool forceContext) {
         m_accessibility.announceStructuredFocus(context, position, summary, forceRepeat, forceContext);
+    });
+
+    m_homeLayoutMenu = std::make_shared<HomeLayoutMenu>();
+    m_homeLayoutMenu->setFont(&m_fontNormal);
+    m_homeLayoutMenu->setSmallFont(&m_fontSmall);
+    m_homeLayoutMenu->setTheme(&m_theme);
+    m_homeLayoutMenu->onNavigate([this]() { m_audio.playSfx(Sfx::Navigate); });
+    m_homeLayoutMenu->onActivate([this]() { m_audio.playSfx(Sfx::Activate); });
+    m_homeLayoutMenu->onClose([this]() {
+        m_audio.playSfx(Sfx::ModalHide);
+        nxui::Widget* ret = m_homeLayoutMenuReturnFocus;
+        m_homeLayoutMenuReturnFocus = nullptr;
+        if (m_dialog && m_dialog->isActive())
+            return;
+        m_suppressNextNavigateSfx = true;
+        if (isCurrentFocusableWidget(ret))
+            focusManager().setFocus(ret);
+        else if (m_clock && m_clock->isVisible() && m_clock->isFocusable())
+            focusManager().setFocus(m_clock.get());
+        else
+            focusHomeGridFallback();
+        snapCursorToFocus();
     });
 
     m_contextMenu = std::make_shared<ContextMenu>();
@@ -8755,9 +9214,12 @@ void WiiUMenuApp::buildGrid() {
     m_folderHeader = std::make_shared<nxui::GlassPanel>();
     m_folderHeader->setRect({410.f, 78.f, 460.f, 58.f});
     m_folderHeader->setCornerRadius(22.f);
-    m_folderHeader->setLiquidGlassEnabled(true);
-    m_folderHeader->setForceLiquidGlass(true);
+    m_folderHeader->setLiquidGlassEnabled(false);
+    m_folderHeader->setForceLiquidGlass(false);
+    m_folderHeader->setLiquidGlassShaderEnabled(false);
     m_folderHeader->setBlurEnabled(false);
+    m_folderHeader->setPanelOpacity(1.f);
+    m_folderHeader->setBackingEnabled(true);
     m_folderHeader->setVisible(false);
     m_folderHeaderLabel = std::make_shared<nxui::Label>("");
     // nxui child rectangles are screen-space; using {18, 6} placed this
@@ -8976,6 +9438,7 @@ void WiiUMenuApp::buildGrid() {
         handleLockAuthDone(action);
     });
 
+    m_overlayLayer->addChild(m_homeLayoutMenu);
     m_overlayLayer->addChild(m_contextMenu);
     m_overlayLayer->addChild(m_dialog);
     m_overlayLayer->addChild(m_progressDialog);
@@ -10806,6 +11269,7 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
         m_navigator.route() == switchu::navigation::Route::Home &&
         !m_editMode &&
         !(m_contextMenu && m_contextMenu->isActive()) &&
+        !(m_homeLayoutMenu && m_homeLayoutMenu->isActive()) &&
         !(m_dialog && m_dialog->isActive()) &&
         !(m_quickSettings && m_quickSettings->isActive()) &&
         !(m_textEntry && m_textEntry->isActive()) &&
@@ -10827,6 +11291,7 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
         m_navigator.route() == switchu::navigation::Route::Home &&
         !m_editMode &&
         !(m_contextMenu && m_contextMenu->isActive()) &&
+        !(m_homeLayoutMenu && m_homeLayoutMenu->isActive()) &&
         !(m_dialog && m_dialog->isActive()) &&
         !(m_quickSettings && m_quickSettings->isActive()) &&
         !(m_settings && m_settings->isActive()) &&
@@ -11027,17 +11492,18 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
                 warmFolderPeeksAroundFocus(1);
             }
         }
-        // Grid multi-cell folders: fill span-matched peeks as focus moves.
+        // Grid: page turns own the warm — not focus (focus used to cold-load
+        // radius 2 and made peeks "pop in" in bunches).
         if (m_grid && m_appLayoutMode == AppLayoutMode::Grid
             && !preferSingleRowPosters()
             && !leaveSplashActive()
             && !m_frameTapLightActive) {
-            const int focus = m_grid->focusedGlobalIndex();
-            if (focus != m_lastFolderPeekWarmFocus
-                && focus >= 0 && focus < m_model.count()
-                && m_model.at(focus).isFolder()) {
-                m_lastFolderPeekWarmFocus = focus;
-                applyFolderCoversToIcons(focus, 2, /*allowColdLoad=*/false);
+            const int page = m_grid->currentPage();
+            if (page != m_lastFolderCoverWarmPage) {
+                warmFolderCoversOnCurrentPage(/*allowColdLoad=*/true);
+                m_pendingFolderCoverFill = true;
+                m_pendingFolderCoverNext = 0;
+                m_pendingFolderCoverSkipRadius = -1;
             }
         }
     }
@@ -11109,6 +11575,17 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
         }
         m_iconStreamer.onPageChanged(page, pageSize, app().gpu(), app().renderer(),
                                      m_grid->allIcons());
+        // Streamer page churn can drop folder faces; re-warm the visible set.
+        if (preferSingleRowPosters()) {
+            applyFolderCoversToIcons(m_grid->focusedGlobalIndex(), 4,
+                                     /*allowColdLoad=*/false);
+            m_pendingFolderCoverFill = true;
+            m_pendingFolderCoverSkipRadius = 0;
+        } else {
+            warmFolderCoversOnCurrentPage(/*allowColdLoad=*/true);
+            m_pendingFolderCoverFill = true;
+            m_pendingFolderCoverSkipRadius = -1;
+        }
     }
 
     // Composites: disk/async — do not wait on soft-land / hero preload.
@@ -11120,21 +11597,20 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
             m_pendingFolderCoverFill = true;
             m_pendingFolderCoverNext = 0;
             ensureFolderCoverFillDoneSize();
-            const int focus = m_grid ? m_grid->focusedGlobalIndex() : -1;
-            const int skipRadius = m_pendingFolderCoverSkipRadius;
-            if (skipRadius >= 0 && focus >= 0) {
-                const int total = m_model.count();
-                for (int i = std::max(0, focus - skipRadius);
-                     i < std::min(total, focus + skipRadius + 1); ++i) {
-                    if (m_model.at(i).isFolder())
-                        markFolderCoverFilled(i);
-                }
-            }
+            // Do not fake-mark a skip radius as filled — that left blank peeks
+            // sticky until focus. Warm the visible page, then drip the rest.
+            if (m_appLayoutMode == AppLayoutMode::Grid && !preferSingleRowPosters())
+                warmFolderCoversOnCurrentPage(/*allowColdLoad=*/true);
+            else if (m_grid)
+                applyFolderCoversToIcons(m_grid->focusedGlobalIndex(), 4,
+                                         /*allowColdLoad=*/false);
             DebugLog::log("[leave] folder peek fill armed after delay (outward from focus)");
         }
     }
 
-    // One folder/frame from live focus; composites attach via pump when baked.
+    // Outward fill from live focus; composites attach via pump when baked.
+    // Grid peeks: up to 4 folders/frame so a busy page catches up without
+    // waiting on focus. Single-row composites stay at 1 (bake/pump heavy).
     if (m_pendingFolderCoverFill && m_grid
         && m_deferredInitialAssetFrames <= 0
         && m_folderCoverFillDelayFrames <= 0
@@ -11143,12 +11619,16 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
         // frames must stay cheap. The post-morph arm restarts the walk.
         && !m_grid->isLayoutMorphing()) {
         const int focus = m_grid->focusedGlobalIndex();
-        const int index = nextFolderCoverFillIndex(focus);
-        if (index < 0) {
-            m_pendingFolderCoverFill = false;
-        } else {
-            // Decode ahead on workers; this frame only uploads what's ready.
-            prefetchFolderCoverDecodes(focus, 2);
+        const int budget =
+            (m_appLayoutMode == AppLayoutMode::Grid && !preferSingleRowPosters())
+                ? 4 : 1;
+        prefetchFolderCoverDecodes(focus, 2);
+        for (int n = 0; n < budget; ++n) {
+            const int index = nextFolderCoverFillIndex(focus);
+            if (index < 0) {
+                m_pendingFolderCoverFill = false;
+                break;
+            }
             const std::uint64_t pseudoKey = m_model.at(index).titleId;
             const std::uint64_t coverKey = m_model.at(index).folderCoverTitleId;
             const auto stillDecoding = [this](std::uint64_t key) {
@@ -11160,14 +11640,12 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
                 || (coverKey != 0 && stillDecoding(coverKey));
             // Still decoding on a worker: look again next frame instead of
             // duplicating the work on the main thread.
-            if (!decoding) {
-                applyFolderCoversToIcons(index, 0);
-                // This tile has had its turn; a leftover prefetch (art kind
-                // the tile did not end up using) must not block later ones.
-                m_folderCoverPrefetch.erase(pseudoKey);
-                if (coverKey != 0)
-                    m_folderCoverPrefetch.erase(coverKey);
-            }
+            if (decoding)
+                break;
+            applyFolderCoversToIcons(index, 0);
+            m_folderCoverPrefetch.erase(pseudoKey);
+            if (coverKey != 0)
+                m_folderCoverPrefetch.erase(coverKey);
         }
     }
 
@@ -11212,9 +11690,12 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
         m_addPageMode = addPageAvailable();
         // Chevrons honor showPageArrows; add-page (+) still uses the right slot.
         // Snap show to 0 when hidden so a page-kick press cannot flash residue.
-        const bool showLeft = paging && page > 0 && m_config.showPageArrows;
+        const bool wrapPages = infiniteScrollActive() && total > 1;
+        const bool showLeft = paging && m_config.showPageArrows
+            && (page > 0 || wrapPages);
         const bool showRightChevron =
-            paging && page < total - 1 && m_config.showPageArrows;
+            paging && m_config.showPageArrows
+            && (page < total - 1 || wrapPages);
         step(m_arrowAnimLeft, showLeft);
         if (!showLeft)
             m_arrowAnimLeft.show = 0.f;
@@ -11258,7 +11739,8 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
         // press cannot flip layout under the modal.
         if (deletePageAvailable()
             && !(m_dialog && m_dialog->isActive())
-            && !(m_contextMenu && m_contextMenu->isActive())) {
+            && !(m_contextMenu && m_contextMenu->isActive())
+            && !(m_homeLayoutMenu && m_homeLayoutMenu->isActive())) {
             if (app().input().isDown(nxui::Button::Minus)
                 && !app().input().isDown(nxui::Button::Plus))
                 m_deletePageMinusArmed = true;
@@ -11939,6 +12421,7 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
         && !m_folderClosing
         && !m_lockViewActive
         && !(m_contextMenu && m_contextMenu->isActive())
+        && !(m_homeLayoutMenu && m_homeLayoutMenu->isActive())
         && !(m_dialog && m_dialog->isActive())
         && !(m_quickSettings && m_quickSettings->isActive())
         && !(m_textEntry && m_textEntry->isActive())
@@ -11956,6 +12439,9 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
 
     bool dialogActiveNow = (m_dialog && m_dialog->isActive());
     const bool textEntryActive = m_textEntry && m_textEntry->isActive();
+    if (!debugTouchBlocked && !textEntryActive &&
+        m_homeLayoutMenu && m_homeLayoutMenu->isActive())
+        m_homeLayoutMenu->handleTouch(app().input());
     if (!debugTouchBlocked && !textEntryActive &&
         m_contextMenu && m_contextMenu->isActive())
         m_contextMenu->handleTouch(app().input());
@@ -12212,6 +12698,11 @@ std::vector<WiiUMenuApp::ActionHint> WiiUMenuApp::buildScreenActionHints() {
         return hints;
     }
 
+    if (m_homeLayoutMenu && m_homeLayoutMenu->isActive()) {
+        add(buttonGlyph(nxui::Button::A), i18n.tr("hint.select", "Select"));
+        add(buttonGlyph(nxui::Button::B), i18n.tr("hint.back", "Back"));
+        return hints;
+    }
     if (m_contextMenu && m_contextMenu->isActive()) {
         add(buttonGlyph(nxui::Button::A), i18n.tr("hint.select", "Select"));
         add(buttonGlyph(nxui::Button::B), i18n.tr("hint.back", "Back"));
@@ -12991,9 +13482,13 @@ void WiiUMenuApp::renderActionHintPanel(nxui::Renderer& ren) {
 bool WiiUMenuApp::pagingAvailable() {
     if (m_appLayoutMode == AppLayoutMode::DynamicLine)
         return false;
-    return m_navigator.route() == switchu::navigation::Route::Home
-        && focusRoot() == &rootBox()
-        && m_grid && m_grid->totalPages() > 1;
+    if (m_navigator.route() != switchu::navigation::Route::Home)
+        return false;
+    // Clock layout menu steals focusRoot, but HOME arrows should stay so the
+    // Page arrows toggle can be seen live.
+    const bool homeFocus = focusRoot() == &rootBox()
+        || (m_homeLayoutMenu && m_homeLayoutMenu->isActive());
+    return homeFocus && m_grid && m_grid->totalPages() > 1;
 }
 
 nxui::Rect WiiUMenuApp::pageArrowRect(bool left) {
@@ -13407,6 +13902,7 @@ void WiiUMenuApp::renderRewrapHoldProgress(nxui::Renderer& ren) {
         return;
     if ((m_dialog && m_dialog->isActive())
         || (m_contextMenu && m_contextMenu->isActive())
+        || (m_homeLayoutMenu && m_homeLayoutMenu->isActive())
         || (m_gameOptions && m_gameOptions->isActive())
         || (m_folderOptions && m_folderOptions->isActive())
         || (m_settings && m_settings->isActive())
@@ -13827,6 +14323,8 @@ bool WiiUMenuApp::flipDynamicLinePage(int dir) {
             }
         }
     }
+    if (best < 0 && infiniteScrollActive() && !landmarks.empty())
+        best = (dir < 0) ? landmarks.back() : landmarks.front();
     if (best < 0 || best == focus)
         return false;
 
@@ -13917,10 +14415,15 @@ bool WiiUMenuApp::flipPage(int dir) {
     if (m_appLayoutMode == AppLayoutMode::DynamicLine)
         return flipDynamicLinePage(dir);
 
-    const int p = m_grid->currentPage() + dir;
-    if (p < 0 || p >= m_grid->totalPages()) {
-        // Already on first/last page: ZL → row start, ZR → row end.
-        return snapGridRowEdge(dir);
+    const int total = m_grid->totalPages();
+    int p = m_grid->currentPage() + dir;
+    if (p < 0 || p >= total) {
+        if (infiniteScrollActive() && total > 1)
+            p = (dir < 0) ? total - 1 : 0;
+        else {
+            // Already on first/last page: ZL → row start, ZR → row end.
+            return snapGridRowEdge(dir);
+        }
     }
     if (m_editMode && m_editTargetIndex >= 0) {
         const int perPage = std::max(1, m_grid->iconsPerPage());
@@ -13928,7 +14431,7 @@ bool WiiUMenuApp::flipPage(int dir) {
         if (m_editTargetIndex >= m_model.count())
             m_editTargetIndex = std::max(0, m_model.count() - 1);
     }
-    m_grid->startPageTransition(p);
+    m_grid->startPageTransition(p, dir);
     m_audio.playSfx(Sfx::PageChange);
     kickPageArrow(dir);
     return true;
@@ -14010,6 +14513,7 @@ void WiiUMenuApp::renderDeletePageButton(nxui::Renderer& ren) {
     if ((m_dialog && m_dialog->isActive()) ||
         (m_progressDialog && m_progressDialog->isActive()) ||
         (m_contextMenu && m_contextMenu->isActive()) ||
+        (m_homeLayoutMenu && m_homeLayoutMenu->isActive()) ||
         (m_textEntry && m_textEntry->isActive()) ||
         (m_userSelect && m_userSelect->isActive()) ||
         (m_settings && m_settings->isActive()) ||

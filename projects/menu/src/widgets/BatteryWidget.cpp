@@ -73,35 +73,37 @@ void BatteryWidget::onContentUpdate(float dt) {
 
 void BatteryWidget::onContentRender(nxui::Renderer& ren) {
     nxui::Rect cr = contentRect();
-    float bw = 46.f, bh = 22.f;
-    float boltSlotW = m_charging ? 22.f : 0.f;
-    float gap = m_charging ? 8.f : 0.f;
-    // Battery body + terminal (+ bolt when charging). Center this group in the pill.
-    float groupW = bw + 2.f + 4.8f + gap + boltSlotW;
-    float bx = cr.x + (cr.width - groupW) * 0.5f;
-    float textH = m_font ? m_font->measure("100%").y * kPercentScale : 14.f;
-    float contentH = bh + 6.f + textH;
-    float by = cr.y + (cr.height - contentH) * 0.5f;
-    float op = m_opacity;
+    constexpr float bw = 46.f, bh = 22.f;
+    constexpr float kNub = 4.8f;
+    constexpr float kNubGap = 2.f;
+    constexpr float kChevronCol = 16.f;
+    const float contentAreaW = std::max(8.f, cr.width - kChevronCol);
+    const float iconW = bw + kNubGap + kNub;
+    const float bx = cr.x + (contentAreaW - iconW) * 0.5f;
+    const float textH = m_font ? m_font->measure("100%").y * kPercentScale : 14.f;
+    const float contentH = bh + 6.f + textH;
+    const float by = cr.y + (cr.height - contentH) * 0.5f;
+    const float op = m_opacity;
 
     const bool known = m_level >= 0.f;
-    float level = known ? std::clamp(m_level, 0.f, 1.f) : 0.f;
+    const float level = known ? std::clamp(m_level, 0.f, 1.f) : 0.f;
 
     nxui::Rect body = {bx, by, bw, bh};
-    float radius = bh * 0.44f;
-    nxui::Color shell = m_textColor.withAlpha(0.20f * op);
-    nxui::Color shellTop = nxui::Color::white().withAlpha(0.16f * op);
-    nxui::Color shellEdge = m_textColor.withAlpha(0.52f * op);
-    nxui::Color terminal = m_textColor.withAlpha(0.38f * op);
+    const float radius = bh * 0.44f;
+    const nxui::Color shell = m_textColor.withAlpha(0.20f * op);
+    const nxui::Color shellTop = nxui::Color::white().withAlpha(0.16f * op);
+    const nxui::Color shellEdge = m_textColor.withAlpha(0.52f * op);
+    const nxui::Color terminal = m_textColor.withAlpha(0.38f * op);
 
     ren.drawRoundedRect(body, shell, radius);
     ren.drawRoundedRect({body.x + 2.f, body.y + 2.f, body.width - 4.f, body.height * 0.42f},
                         shellTop, radius * 0.72f);
     ren.drawRoundedRectOutline(body, shellEdge, radius, 1.35f);
-    ren.drawRoundedRect({body.right() + 2.f, body.y + bh * 0.32f, 4.8f, bh * 0.36f},
+    ren.drawRoundedRect({body.right() + kNubGap, body.y + bh * 0.32f, kNub, bh * 0.36f},
                         terminal, 2.4f);
 
-    float chargePulse = m_charging ? (0.74f + 0.26f * (0.5f + 0.5f * std::sin(m_chargeAnim * 5.2f))) : 1.f;
+    const float chargePulse = m_charging
+        ? (0.74f + 0.26f * (0.5f + 0.5f * std::sin(m_chargeAnim * 5.2f))) : 1.f;
     if (known) {
         nxui::Color fill = level > 0.20f
             ? nxui::Color(0.32f, 0.93f, 0.52f, op * chargePulse)
@@ -110,7 +112,7 @@ void BatteryWidget::onContentRender(nxui::Renderer& ren) {
             fill = nxui::Color(0.46f, 0.96f, 0.66f, op * chargePulse);
 
         nxui::Rect inner = body.shrunk(3.4f);
-        float innerW = std::max(0.f, inner.width * level);
+        const float innerW = std::max(0.f, inner.width * level);
         if (innerW > 0.5f) {
             nxui::Rect fillRect = {inner.x, inner.y, innerW, inner.height};
             ren.drawRoundedRect(fillRect, fill, std::min(radius * 0.68f, fillRect.width * 0.5f));
@@ -121,25 +123,23 @@ void BatteryWidget::onContentRender(nxui::Renderer& ren) {
         }
     }
 
-    float groupRight = body.right() + 2.f + 4.8f;
     if (m_charging) {
-        float boltPulse = 0.70f + 0.30f * (0.5f + 0.5f * std::sin(m_chargeAnim * 6.8f));
-        float boltH = 27.f + 1.6f * boltPulse;
-        float boltW = boltH * 0.78f;
-        // Sit the bolt just past the terminal nub.
-        float boltX = body.right() + 2.f + 4.8f + 4.f + (boltSlotW - boltW) * 0.5f;
-        float boltY = by + (bh - boltH) * 0.5f - 0.5f;
-        nxui::Rect boltRect = {boltX, boltY, boltW, boltH};
-        groupRight = std::max(groupRight, boltRect.right());
+        const float boltPulse = 0.70f + 0.30f * (0.5f + 0.5f * std::sin(m_chargeAnim * 6.8f));
+        const float boltH = 18.f + 1.2f * boltPulse;
+        const float boltW = boltH * 0.62f;
+        nxui::Rect boltRect = {
+            body.x + (body.width - boltW) * 0.5f,
+            body.y + (body.height - boltH) * 0.5f,
+            boltW, boltH};
 
-        nxui::Color glow = nxui::Color(1.f, 0.74f, 0.12f, 0.18f * op * boltPulse);
-        drawLightningBolt(ren, boltRect.expanded(2.8f), glow, glow.withAlpha(0.f), 0.f);
+        const nxui::Color glow = nxui::Color(1.f, 0.74f, 0.12f, 0.22f * op * boltPulse);
+        drawLightningBolt(ren, boltRect.expanded(2.2f), glow, glow.withAlpha(0.f), 0.f);
 
-        nxui::Color boltColor = nxui::Color(1.f, 0.86f, 0.18f, op * (0.88f + 0.12f * boltPulse));
-        nxui::Color boltEdge = nxui::Color(1.f, 0.64f, 0.08f, op * 0.72f);
-        drawLightningBolt(ren, boltRect, boltColor, boltEdge, 1.15f);
-        drawLightningBolt(ren, boltRect.shrunk(2.4f),
-                          nxui::Color::white().withAlpha(0.12f * op),
+        const nxui::Color boltColor = nxui::Color(1.f, 0.90f, 0.28f, op * (0.92f + 0.08f * boltPulse));
+        const nxui::Color boltEdge = nxui::Color(1.f, 0.64f, 0.08f, op * 0.78f);
+        drawLightningBolt(ren, boltRect, boltColor, boltEdge, 1.05f);
+        drawLightningBolt(ren, boltRect.shrunk(1.8f),
+                          nxui::Color::white().withAlpha(0.16f * op),
                           nxui::Color::white().withAlpha(0.f), 0.f);
     }
 
@@ -149,27 +149,24 @@ void BatteryWidget::onContentRender(nxui::Renderer& ren) {
             std::snprintf(buf, sizeof(buf), "%d%%", (int)(level * 100 + 0.5f));
         else
             std::snprintf(buf, sizeof(buf), "--%%");
-        nxui::Vec2 sz = m_font->measure(buf);
-        float tx = cr.x + (cr.width - sz.x * kPercentScale) * 0.5f;
-        float ty = by + bh + 6.f;
+        const nxui::Vec2 sz = m_font->measure(buf);
+        const float tx = bx + (iconW - sz.x * kPercentScale) * 0.5f;
+        const float ty = by + bh + 6.f;
         ren.drawText(buf, {tx, ty}, m_font, m_textColor.withAlpha(op), kPercentScale);
     }
 
-    // Chevron centered in the free space to the right of the battery group.
+    const float iconRight = bx + iconW;
     {
-        const float freeLeft = groupRight + 2.f;
-        const float freeRight = cr.right();
-        const float cx = (freeLeft + freeRight) * 0.5f;
+        const float cx = (iconRight + cr.right()) * 0.5f;
         const float cy = cr.y + cr.height * 0.5f;
-        const nxui::Color chev = m_textColor.withAlpha(0.42f * op);
-        ren.drawLine({cx - 3.5f, cy - 5.5f}, {cx + 2.5f, cy}, chev, 1.7f);
-        ren.drawLine({cx + 2.5f, cy}, {cx - 3.5f, cy + 5.5f}, chev, 1.7f);
+        const nxui::Color chev = m_textColor.withAlpha(0.78f * op);
+        ren.drawLine({cx - 4.6f, cy - 7.4f}, {cx + 3.4f, cy}, chev, 2.4f);
+        ren.drawLine({cx + 3.4f, cy}, {cx - 4.6f, cy + 7.4f}, chev, 2.4f);
     }
 }
 
 nxui::Vec2 BatteryWidget::computeContentSize() const {
-    float bw = 46.f, bh = 22.f;
-    float iconExtra = 8.f + 22.f;
-    float textH = m_font ? m_font->measure("100%").y * kPercentScale : 14.f;
-    return {bw + 4.f + iconExtra, bh + 6.f + textH};
+    constexpr float bw = 46.f, bh = 22.f;
+    const float textH = m_font ? m_font->measure("100%").y * kPercentScale : 14.f;
+    return {bw + 4.f + 16.f, bh + 6.f + textH};
 }
