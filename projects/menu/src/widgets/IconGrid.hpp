@@ -85,6 +85,7 @@ public:
 
     int hitTest(float screenX, float screenY) const;
     nxui::Rect focusedDisplayRect() const;
+    nxui::Rect displayRectForIndex(int index) const;
     nxui::Rect gridSpanRect(int globalIndex, int columns, int rows) const;
     // Bounds of the laid-out cell block (not the whole widget rect).
     nxui::Rect contentRect() const;
@@ -109,7 +110,9 @@ public:
     // where it was dropped, under the edit ghost.
     void animateDisplacedTile(int displacedPrevious, int displacedCurrent);
 
-    void startPageTransition(int targetPage);
+    void setLineWrap(bool enabled);
+    bool lineWrap() const { return m_lineWrap; }
+    void startPageTransition(int targetPage, int slideDir = 0);
     bool isTransitioning() const { return m_sliding; }
 
     void bumpEdge(int dir);
@@ -207,6 +210,7 @@ private:
     // never to the teleport cascade.
     bool  m_slideTransition = true;
     bool  m_edgePaging      = false;
+    bool  m_lineWrap        = false;
     bool  m_sliding         = false;
     int   m_slidePrevPage   = 0;
     int   m_slideDir        = 1;

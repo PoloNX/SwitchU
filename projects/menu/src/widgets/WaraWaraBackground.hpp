@@ -53,6 +53,8 @@ public:
         bool imageCover = true;
         float imageFocusX = 0.5f;
         float imageFocusY = 0.5f;
+        // User toggle (Settings → Display). Independent of lite/Frame Tap suppress.
+        bool shapesEnabled = true;
     };
 
     WaraWaraBackground();

@@ -162,6 +162,7 @@ SettingsScreen::Tab settings::tabs::DisplayTab::build(SettingsScreen& screen) {
 
     // UI Wireframe kept as a field/callback for debug builds; no Config
     // developer flag exists, so hide the setting from the Display list.
+    // Animated background shapes live in Theme Shop → Interface (+ clock menu).
 
     {
         SettingItem it;

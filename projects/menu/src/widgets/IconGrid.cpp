@@ -348,6 +348,14 @@ void IconGrid::setGridSideTargets(std::vector<nxui::Widget*> left,
         layoutPage();
 }
 
+void IconGrid::setLineWrap(bool enabled) {
+    if (m_lineWrap == enabled)
+        return;
+    m_lineWrap = enabled;
+    if (m_layoutMode == AppLayoutMode::DynamicLine)
+        layoutLine();
+}
+
 nxui::Rect IconGrid::gridSpanRect(int globalIndex, int columns, int rows) const {
     if (globalIndex < 0 || globalIndex >= static_cast<int>(m_allIcons.size()))
         return {};
@@ -388,6 +396,28 @@ void IconGrid::layoutLine() {
         w.removeAction(static_cast<uint64_t>(nxui::Button::RStickR));
     };
 
+    nxui::Widget* firstWrap = nullptr;
+    nxui::Widget* lastWrap = nullptr;
+    if (m_lineWrap) {
+        for (auto& icon : m_allIcons) {
+            if (icon && icon->isFocusable()) {
+                firstWrap = icon.get();
+                break;
+            }
+        }
+        for (int j = static_cast<int>(m_allIcons.size()) - 1; j >= 0; --j) {
+            if (m_allIcons[static_cast<std::size_t>(j)]
+                && m_allIcons[static_cast<std::size_t>(j)]->isFocusable()) {
+                lastWrap = m_allIcons[static_cast<std::size_t>(j)].get();
+                break;
+            }
+        }
+        if (firstWrap == lastWrap) {
+            firstWrap = nullptr;
+            lastWrap = nullptr;
+        }
+    }
+
     std::vector<nxui::Widget*> fItems;
     fItems.reserve(m_allIcons.size());
     for (size_t i = 0; i < m_allIcons.size(); ++i) {
@@ -407,14 +437,18 @@ void IconGrid::layoutLine() {
                 break;
             }
         }
-        // Dead-end at the strip ends (self). nullptr would fall through to
-        // spatial nav and yank focus into the left/right sidebar chrome.
-        icon->setCustomNavigation(nxui::FocusDirection::LEFT,
-                                  left >= 0 ? m_allIcons[(size_t)left].get()
-                                            : icon.get());
-        icon->setCustomNavigation(nxui::FocusDirection::RIGHT,
-                                  right >= 0 ? m_allIcons[(size_t)right].get()
-                                             : icon.get());
+        // Dead-end at the strip ends (self) unless infinite wrap is on.
+        // nullptr would fall through to spatial nav and yank focus into chrome.
+        nxui::Widget* leftW = left >= 0 ? m_allIcons[(size_t)left].get()
+                                        : icon.get();
+        nxui::Widget* rightW = right >= 0 ? m_allIcons[(size_t)right].get()
+                                          : icon.get();
+        if (m_lineWrap && left < 0 && lastWrap)
+            leftW = lastWrap;
+        if (m_lineWrap && right < 0 && firstWrap)
+            rightW = firstWrap;
+        icon->setCustomNavigation(nxui::FocusDirection::LEFT, leftW);
+        icon->setCustomNavigation(nxui::FocusDirection::RIGHT, rightW);
         icon->setCustomNavigation(nxui::FocusDirection::UP, m_lineUpTarget);
         icon->setCustomNavigation(nxui::FocusDirection::DOWN, nullptr);
         addChild(icon);
@@ -603,6 +637,18 @@ nxui::Rect IconGrid::focusedDisplayRect() const {
     return {};
 }
 
+nxui::Rect IconGrid::displayRectForIndex(int index) const {
+    if (index < 0 || index >= (int)m_allIcons.size())
+        return {};
+    if (m_layoutMorphing)
+        return morphBlend(index, gridSlotRect(index));
+    if (m_layoutMode == AppLayoutMode::DynamicLine)
+        return dynamicIconRect(index);
+    if (m_allIcons[(std::size_t)index])
+        return m_allIcons[(std::size_t)index]->rect();
+    return {};
+}
+
 bool IconGrid::focusGlobalIndex(int idx, bool instant, float durationSec) {
     if (idx < 0 || idx >= (int)m_allIcons.size())
         return false;
@@ -766,7 +812,7 @@ void IconGrid::startDisappearAnimation(const IconAppearOptions& opt, float dur) 
     }
 }
 
-void IconGrid::startPageTransition(int targetPage) {
+void IconGrid::startPageTransition(int targetPage, int slideDir) {
     if (m_layoutMode == AppLayoutMode::DynamicLine) return;
 
     targetPage = std::clamp(targetPage, 0, m_totalPages - 1);
@@ -822,7 +868,8 @@ void IconGrid::startPageTransition(int targetPage) {
     }
 
     m_slidePrevPage = fromPage;
-    m_slideDir = (targetPage > fromPage) ? 1 : -1;
+    m_slideDir = (slideDir < 0) ? -1 : ((slideDir > 0) ? 1
+        : ((targetPage > fromPage) ? 1 : -1));
     m_slideT = 0.f;
     m_sliding = true;
 
