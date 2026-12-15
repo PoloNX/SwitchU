@@ -58,9 +58,6 @@ public:
     void onRewrapGift(VoidCb cb) { m_rewrapGiftCb = std::move(cb); }
     void onLandscapeHomeChange(BoolCb cb) { m_landscapeHomeCb = std::move(cb); }
     void onPortraitHomeChange(BoolCb cb) { m_portraitHomeCb = std::move(cb); }
-    void onSeparatePortraitLayoutChange(BoolCb cb) {
-        m_separatePortraitLayoutCb = std::move(cb);
-    }
     void onFolderMembershipChange(std::function<void(std::uint32_t, bool)> cb) {
         m_folderMembershipCb = std::move(cb);
     }
@@ -94,7 +91,6 @@ private:
     VoidCb m_rewrapGiftCb;
     BoolCb m_landscapeHomeCb;
     BoolCb m_portraitHomeCb;
-    BoolCb m_separatePortraitLayoutCb;
     std::function<void(std::uint32_t, bool)> m_folderMembershipCb;
     IntCb m_folderSortCb;
     VoidCb m_closeSoftwareCb;

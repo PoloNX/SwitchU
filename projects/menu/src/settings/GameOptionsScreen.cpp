@@ -181,7 +181,7 @@ void GameOptionsScreen::buildTabs() {
     // Folders second-to-last (4/5 on HOME, 3/4 when Tile Size is hidden).
     {
         Tab foldersTab;
-        foldersTab.name = i18n.tr("game.folders", "Folders");
+        foldersTab.name = i18n.tr("game.folders.title", "Folders");
         foldersTab.glyph = TabGlyph::Folders;
 
         int activeMemberships = 0;
@@ -197,80 +197,51 @@ void GameOptionsScreen::buildTabs() {
             "game.folders.min_one_desc",
             "Required: software must stay in at least one location.");
 
+        // Membership only — Separate Portrait Layout lives in Settings → Display.
+        // Default: one HOME row. With separate layout on: Landscape | Portrait pair.
         {
-            SettingItem sec;
-            sec.type = ItemType::Section;
-            sec.label = i18n.tr("game.folders.home_section", "Home Screen");
-            foldersTab.items.push_back(std::move(sec));
-        }
-
-        {
-            const bool locked = m_game.onLandscapeHome && activeMemberships <= 1;
+            const bool separate = m_game.separatePortraitLayout;
+            const bool landLocked = m_game.onLandscapeHome && activeMemberships <= 1;
             SettingItem land;
-            land.label = m_game.separatePortraitLayout
-                ? i18n.tr("game.folders.landscape_home", "Landscape Home")
-                : i18n.tr("game.folders.home", "Home Screen");
-            land.description = locked
-                ? requiredDesc
-                : i18n.tr("game.folders.landscape_home_desc",
-                          "Show this software on the landscape HOME screen.");
             land.type = ItemType::Toggle;
+            land.compactRow = true;
+            land.halfWidth = separate;
+            land.label = separate
+                ? i18n.tr("game.folders.landscape_home", "Landscape HOME")
+                : i18n.tr("game.folders.home", "HOME");
+            land.description = landLocked
+                ? requiredDesc
+                : (separate
+                       ? std::string{}
+                       : i18n.tr("game.folders.home_desc",
+                                 "Show this software on HOME."));
             land.boolVal = m_game.onLandscapeHome;
             land.anim01 = land.boolVal ? 1.f : 0.f;
-            land.enabled = !locked;
+            land.enabled = !landLocked;
             land.onChange = [this](SettingItem& self) {
                 if (m_landscapeHomeCb)
                     m_landscapeHomeCb(self.boolVal);
             };
             foldersTab.items.push_back(std::move(land));
-        }
 
-        {
-            SettingItem sep;
-            sep.label = i18n.tr("settings.display.separate_portrait_layout",
-                                "Separate Portrait Layout");
-            sep.description = i18n.tr(
-                "settings.display.separate_portrait_layout_desc",
-                "Organize HOME tiles independently in portrait.");
-            sep.type = ItemType::Toggle;
-            sep.boolVal = m_game.separatePortraitLayout;
-            sep.anim01 = sep.boolVal ? 1.f : 0.f;
-            sep.onChange = [this](SettingItem& self) {
-                if (m_separatePortraitLayoutCb)
-                    m_separatePortraitLayoutCb(self.boolVal);
-            };
-            foldersTab.items.push_back(std::move(sep));
-        }
-
-        {
-            const bool portVal = m_game.separatePortraitLayout
-                ? m_game.onPortraitHome
-                : m_game.onLandscapeHome;
-            const bool locked = m_game.separatePortraitLayout
-                && m_game.onPortraitHome && activeMemberships <= 1;
-            SettingItem port;
-            port.label = i18n.tr("game.folders.portrait_home", "Portrait Home");
-            if (!m_game.separatePortraitLayout) {
-                port.description = i18n.tr(
-                    "game.folders.portrait_home_disabled_desc",
-                    "Enable Separate Portrait Layout to customize portrait HOME.");
-            } else if (locked) {
-                port.description = requiredDesc;
-            } else {
-                port.description = i18n.tr(
-                    "game.folders.portrait_home_desc",
-                    "Show this software on the portrait HOME screen.");
+            if (separate) {
+                const bool portLocked =
+                    m_game.onPortraitHome && activeMemberships <= 1;
+                SettingItem port;
+                port.type = ItemType::Toggle;
+                port.compactRow = true;
+                port.halfWidth = true;
+                port.label = i18n.tr("game.folders.portrait_home", "Portrait HOME");
+                port.description = portLocked ? requiredDesc : std::string{};
+                port.boolVal = m_game.onPortraitHome;
+                port.anim01 = port.boolVal ? 1.f : 0.f;
+                port.enabled = !portLocked;
+                port.onChange = [this](SettingItem& self) {
+                    if (m_portraitHomeCb)
+                        m_portraitHomeCb(self.boolVal);
+                };
+                foldersTab.items.push_back(std::move(port));
             }
-            port.type = ItemType::Toggle;
-            port.indentLevel = 1;
-            port.boolVal = portVal;
-            port.anim01 = port.boolVal ? 1.f : 0.f;
-            port.enabled = m_game.separatePortraitLayout && !locked;
-            port.onChange = [this](SettingItem& self) {
-                if (m_portraitHomeCb)
-                    m_portraitHomeCb(self.boolVal);
-            };
-            foldersTab.items.push_back(std::move(port));
         }
 
         {

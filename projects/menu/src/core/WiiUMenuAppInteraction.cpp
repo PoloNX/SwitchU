@@ -2963,11 +2963,7 @@ void WiiUMenuApp::showGameContextMenu(GlossyIcon* icon) {
         m_gameOptionsMembershipChanged = true;
         pushFolderState();
     });
-    m_gameOptions->onSeparatePortraitLayoutChange([this, pushFolderState](bool enabled) {
-        setSeparatePortraitLayout(enabled);
-        m_gameOptionsMembershipChanged = true;
-        pushFolderState();
-    });
+    // Separate Portrait Layout is Display-only; Folders tab just reads the flag.
     m_gameOptions->onFolderSortChange([this](int sort) {
         m_config.folderListSort = std::clamp(sort, 0, 5);
         m_config.save();
