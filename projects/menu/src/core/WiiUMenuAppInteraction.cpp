@@ -2486,6 +2486,9 @@ void WiiUMenuApp::tickHomeChordShortcutGuards(float dt) {
         m_rewrapHold = 0.f;
         m_rewrapPressSec = 0.f;
         m_rewrapHoldTitleId = 0;
+        m_pageEdgeHoldSec = 0.f;
+        m_pageEdgeHoldDir = 0;
+        m_pageEdgeHoldFired = false;
         return;
     }
 
@@ -2572,6 +2575,35 @@ void WiiUMenuApp::tickHomeChordShortcutGuards(float dt) {
         // Tap flips page; long ZR hold still drives add-page in onUpdateAwake.
         flipPage(+1);
     });
+    // Hold ZL/ZR past the tap threshold → first / last page (Elfer15).
+    // On the last page, ZR hold stays with add-page — jumpToPageEdge no-ops there.
+    {
+        const bool zl = input.isHeld(nxui::Button::ZL)
+            && !homeChordHasCompanions(input, nxui::Button::ZL);
+        const bool zr = input.isHeld(nxui::Button::ZR)
+            && !homeChordHasCompanions(input, nxui::Button::ZR);
+        const int dir = (zl && !zr) ? -1 : ((zr && !zl) ? 1 : 0);
+        if (dir == 0
+            || m_navigator.route() != switchu::navigation::Route::Home
+            || focusRoot() != &rootBox()
+            || m_editMode) {
+            m_pageEdgeHoldSec = 0.f;
+            m_pageEdgeHoldDir = 0;
+            m_pageEdgeHoldFired = false;
+        } else {
+            if (dir != m_pageEdgeHoldDir) {
+                m_pageEdgeHoldDir = dir;
+                m_pageEdgeHoldSec = 0.f;
+                m_pageEdgeHoldFired = false;
+            }
+            m_pageEdgeHoldSec += dt;
+            if (!m_pageEdgeHoldFired
+                && m_pageEdgeHoldSec >= kHomeChordTapMaxSec) {
+                m_pageEdgeHoldFired = true;
+                jumpToPageEdge(dir);
+            }
+        }
+    }
     settleTapOnly(HomeChordShortcut::Properties, nxui::Button::Plus, [this]() {
 #ifdef SWITCHU_HOMEBREW
         if (m_navigator.route() == switchu::navigation::Route::ControllerTest)

@@ -150,6 +150,8 @@ void appendArtworkItems(std::vector<Item>& items, const State& state,
         row.recessedWell = true;
         applyChips(row, canEdit, canClear);
         bindTarget(row, target, callbacks);
+        // Well keeps normal padding; Icon/Poster/Hero/Logo stay compact below.
+        row.compactRow = false;
         // Wide Select writes gridwide; Edit crops via the 2x1 slot (hero fallback OK).
         if (family == ArtFamily::Wide) {
             row.onTertiary = [adjust = callbacks.adjust](Item&) {

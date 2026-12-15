@@ -427,6 +427,9 @@ private:
     nxui::Rect deletePageButtonRect() const;
     void kickPageArrow(int dir);
     bool flipPage(int dir);
+    // Hold ZL/ZR: first / last page (or shelf ends in single-row).
+    // Skips last-page ZR when add-page owns that hold.
+    bool jumpToPageEdge(int dir);
     // Single-row: jump by grid page size (same local cell when possible).
     bool flipDynamicLinePage(int dir);
     bool addPageAvailable();
@@ -439,6 +442,10 @@ private:
     float m_addPageHold = 0.f;
     bool  m_addPageMode = false;
     bool  m_addPageTouchHold = false;
+    // Hold ZL/ZR past tap threshold → first/last page (fires once per press).
+    float m_pageEdgeHoldSec = 0.f;
+    int   m_pageEdgeHoldDir = 0; // -1 ZL, +1 ZR, 0 idle
+    bool  m_pageEdgeHoldFired = false;
     // Hold Plus (Start) on an unwrapped title → rewrap with Add Page-style ring.
     // m_rewrapPressSec tracks raw Plus time; ring progress starts only after
     // kHomeChordTapMaxSec so a tap that opens options never paints the gift ring.

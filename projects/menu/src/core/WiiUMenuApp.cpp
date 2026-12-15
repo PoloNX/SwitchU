@@ -8604,11 +8604,11 @@ std::shared_ptr<GlossyIcon> WiiUMenuApp::makeIcon(const AppEntry& entry) {
     } else if (m_config.giftWrapNewInstalls) {
         icon->setAccessibilityHint(i18n.tr(
             "accessibility.hints.game_launchable_rewrap",
-            "A to launch. Plus for options. Hold Plus to rewrap as a gift. Y to move. ZL or ZR to change page."));
+            "A to launch. Plus for options. Hold Plus to rewrap as a gift. Y to move. ZL or ZR to change page. Hold ZL or ZR for first or last page."));
     } else {
         icon->setAccessibilityHint(i18n.tr(
             "accessibility.hints.game_launchable",
-            "A to launch. Plus for options. Y to move. ZL or ZR to change page."));
+            "A to launch. Plus for options. Y to move. ZL or ZR to change page. Hold ZL or ZR for first or last page."));
     }
     // Texture is set by IconStreamer::onPageChanged() — not here.
     icon->setCornerRadius(m_theme.iconCornerRadius);
@@ -13890,9 +13890,9 @@ void WiiUMenuApp::finishUnwrapGift(std::uint64_t titleId, GlossyIcon* icon) {
         icon->setAccessibilityRole(i18n.tr("accessibility.roles.game", "game"));
         icon->setAccessibilityHint(m_config.giftWrapNewInstalls
             ? i18n.tr("accessibility.hints.game_launchable_rewrap",
-                      "A to launch. Plus for options. Hold Plus to rewrap as a gift. Y to move. ZL or ZR to change page.")
+                      "A to launch. Plus for options. Hold Plus to rewrap as a gift. Y to move. ZL or ZR to change page. Hold ZL or ZR for first or last page.")
             : i18n.tr("accessibility.hints.game_launchable",
-                      "A to launch. Plus for options. Y to move. ZL or ZR to change page."));
+                      "A to launch. Plus for options. Y to move. ZL or ZR to change page. Hold ZL or ZR for first or last page."));
         {
             const int cols = icon->gridSpanColumns();
             const int rows = icon->gridSpanRows();
@@ -14517,6 +14517,78 @@ bool WiiUMenuApp::flipPage(int dir) {
             m_editTargetIndex = std::max(0, m_model.count() - 1);
     }
     m_grid->startPageTransition(p, dir);
+    m_audio.playSfx(Sfx::PageChange);
+    kickPageArrow(dir);
+    return true;
+}
+
+bool WiiUMenuApp::jumpToPageEdge(int dir) {
+    if (!m_grid || dir == 0 || m_grid->isTransitioning())
+        return false;
+    if (m_layoutTransition.kind != LayoutTransitionKind::Idle)
+        return false;
+    if (m_navigator.route() != switchu::navigation::Route::Home
+        || focusRoot() != &rootBox())
+        return false;
+
+    // Last-page ZR hold is owned by add-page — do not steal it.
+    if (dir > 0 && addPageAvailable())
+        return false;
+
+    if (m_appLayoutMode == AppLayoutMode::DynamicLine) {
+        const auto& icons = m_grid->allIcons();
+        const int totalIcons = static_cast<int>(icons.size());
+        if (totalIcons <= 0)
+            return false;
+        int target = -1;
+        if (dir < 0) {
+            for (int i = 0; i < totalIcons; ++i) {
+                if (icons[static_cast<std::size_t>(i)]
+                    && icons[static_cast<std::size_t>(i)]->isFocusable()) {
+                    target = i;
+                    break;
+                }
+            }
+        } else {
+            for (int i = totalIcons - 1; i >= 0; --i) {
+                if (icons[static_cast<std::size_t>(i)]
+                    && icons[static_cast<std::size_t>(i)]->isFocusable()) {
+                    target = i;
+                    break;
+                }
+            }
+        }
+        if (target < 0 || target == m_grid->focusedGlobalIndex())
+            return false;
+        constexpr float kJumpDur = 0.48f;
+        if (!m_grid->focusGlobalIndex(target, false, kJumpDur))
+            return false;
+        if (auto* focused = m_grid->focusManager().current())
+            focusManager().setFocus(focused);
+        m_iconStreamer.onPageChanged(target, 1, app().gpu(), app().renderer(),
+                                     m_grid->allIcons());
+        m_audio.playSfx(Sfx::PageChange);
+        kickPageArrow(dir);
+        updateCursor();
+        syncSteamGridDbLogoArea();
+        showFocusedSteamGridDbArtwork(false);
+        return true;
+    }
+
+    const int total = m_grid->totalPages();
+    if (total <= 1)
+        return false;
+    const int target = (dir < 0) ? 0 : total - 1;
+    const int cur = m_grid->currentPage();
+    if (target == cur)
+        return false;
+    if (m_editMode && m_editTargetIndex >= 0) {
+        const int perPage = std::max(1, m_grid->iconsPerPage());
+        m_editTargetIndex = target * perPage + (m_editTargetIndex % perPage);
+        if (m_editTargetIndex >= m_model.count())
+            m_editTargetIndex = std::max(0, m_model.count() - 1);
+    }
+    m_grid->startPageTransition(target, dir < 0 ? -1 : 1);
     m_audio.playSfx(Sfx::PageChange);
     kickPageArrow(dir);
     return true;

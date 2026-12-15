@@ -257,7 +257,6 @@ void GameOptionsScreen::buildTabs() {
                 SettingItem sortRow;
                 sortRow.type = ItemType::Selector;
                 sortRow.recessedWell = true;
-                sortRow.compactRow = true;
                 sortRow.label = i18n.tr("game.folders.sort", "Sort folders");
                 sortRow.description = i18n.tr(
                     "game.folders.sort_desc",
