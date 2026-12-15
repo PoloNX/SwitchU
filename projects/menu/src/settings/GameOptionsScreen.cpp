@@ -244,13 +244,6 @@ void GameOptionsScreen::buildTabs() {
             }
         }
 
-        {
-            SettingItem sec;
-            sec.type = ItemType::Section;
-            sec.label = i18n.tr("game.folders.list_section", "Folders");
-            foldersTab.items.push_back(std::move(sec));
-        }
-
         if (m_game.folders.empty()) {
             SettingItem empty;
             empty.type = ItemType::Info;
@@ -263,6 +256,8 @@ void GameOptionsScreen::buildTabs() {
             if (m_game.folders.size() > 1) {
                 SettingItem sortRow;
                 sortRow.type = ItemType::Selector;
+                sortRow.recessedWell = true;
+                sortRow.compactRow = true;
                 sortRow.label = i18n.tr("game.folders.sort", "Sort folders");
                 sortRow.description = i18n.tr(
                     "game.folders.sort_desc",
