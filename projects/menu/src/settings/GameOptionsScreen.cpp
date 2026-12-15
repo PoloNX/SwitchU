@@ -258,9 +258,10 @@ void GameOptionsScreen::buildTabs() {
                 sortRow.type = ItemType::Selector;
                 sortRow.recessedWell = true;
                 sortRow.label = i18n.tr("game.folders.sort", "Sort folders");
+                // One short line — two-line fit overflowed the well.
                 sortRow.description = i18n.tr(
                     "game.folders.sort_desc",
-                    "Change how folders are ordered in this list.");
+                    "Order of the list below.");
                 sortRow.options = {
                     i18n.tr("game.folders.sort_az", "A - Z"),
                     i18n.tr("game.folders.sort_za", "Z - A"),

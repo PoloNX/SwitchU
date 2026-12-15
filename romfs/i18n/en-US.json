@@ -672,7 +672,7 @@
       "list_section": "Folders",
       "min_one_desc": "Required: software must stay in at least one location.",
       "sort": "Sort folders",
-      "sort_desc": "Change how folders are ordered in this list.",
+      "sort_desc": "Order of the list below.",
       "sort_az": "A - Z",
       "sort_za": "Z - A",
       "sort_selected": "Selected first",

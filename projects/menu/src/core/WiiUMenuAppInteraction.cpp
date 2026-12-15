@@ -3063,8 +3063,7 @@ void WiiUMenuApp::showGameContextMenu(GlossyIcon* icon) {
         normalizeWidgetPlacements();
         m_layoutDirty = true;
         saveMenuLayout();
-        if (m_gameOptions) m_gameOptions->hide();
-        m_navigator.resetToHome();
+        // Keep Tile Size open so users can try several sizes before backing out.
         if (m_openFolderId == 0)
             applyDisplayModel(buildRootFolderModel(), titleId, false);
         // Always re-decode after resize: 2x3 ↔ icon sizes must not keep the
@@ -3074,6 +3073,12 @@ void WiiUMenuApp::showGameContextMenu(GlossyIcon* icon) {
                                        m_grid->iconsPerPage(),
                                        app().gpu(), app().renderer(),
                                        m_grid->allIcons());
+        }
+        if (m_gameOptions && m_gameOptions->isActive()) {
+            // Artwork "Custom" row tracks the live tile size.
+            m_gameOptions->refreshArtwork(
+                buildArtworkState(titleId, sizeIndex));
+            focusManager().setFocus(m_gameOptions.get());
         }
     });
     m_gameOptions->onCloseSoftware([this]() {
