@@ -615,6 +615,8 @@
     "tile_size_nonstandard": "Non-standard",
     "tile_size_nonstandard_note": "Art is cropped to fit these sizes. Use Edit in the Artwork tab to reposition it.",
     "tile_size_columns_hint": "Landscape left · Portrait right",
+    "tile_size.preview": "Preview",
+    "tile_size.preview_desc": "Peek HOME while browsing sizes.",
     "artwork_tab": "Artwork",
     "artwork": {
       "icon": "Icon",
@@ -926,6 +928,8 @@
       "sort_large_tiles_desc": "Include large tiles in A-Z and Recent sorts.",
       "gift_wrap": "Gift wrap new installs",
       "gift_wrap_desc": "New software appears as a gift on HOME.",
+      "remember_menu_position": "Remember position in menus",
+      "remember_menu_position_desc": "Reopen Settings, Theme Shop, and title or folder options on the last tab.",
       "background_shapes": "Animated Background Shapes",
       "background_shapes_desc": "Show or hide the moving shapes over your background image.",
       "hint_panel": "Panel",

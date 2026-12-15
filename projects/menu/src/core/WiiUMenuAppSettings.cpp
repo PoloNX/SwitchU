@@ -785,6 +785,13 @@ void WiiUMenuApp::createSettings() {
                 });
             focusManager().setFocus(m_dialog.get());
         });
+    m_settings->onTabRemember([this](int tab) {
+        if (!m_config.rememberMenuPosition)
+            return;
+        if (m_config.rememberedSettingsTab == tab)
+            return;
+        m_config.rememberedSettingsTab = std::max(0, tab);
+    });
     m_settings->onClosed([this]() {
         m_navigator.routeDidClose(switchu::navigation::Route::Settings);
         if (m_configSaveFuture.valid())
@@ -2277,6 +2284,14 @@ void WiiUMenuApp::createGameOptions() {
                const std::string& summary, bool forceRepeat, bool forceContext) {
             m_accessibility.announceStructuredFocus(context, position, summary, forceRepeat, forceContext);
         });
+    m_gameOptions->onTabRemember([this](int tab) {
+        if (!m_config.rememberMenuPosition)
+            return;
+        if (m_config.rememberedGameOptionsTab == tab)
+            return;
+        m_config.rememberedGameOptionsTab = std::max(0, tab);
+        m_config.save();
+    });
     m_gameOptions->onClosed([this]() {
         m_navigator.routeDidClose(switchu::navigation::Route::GameOptions);
         if (m_gameOptionsMembershipChanged) {
@@ -2337,6 +2352,14 @@ void WiiUMenuApp::createFolderOptions() {
             m_accessibility.announceStructuredFocus(context, position, summary,
                                                     forceRepeat, forceContext);
         });
+    m_folderOptions->onTabRemember([this](int tab) {
+        if (!m_config.rememberMenuPosition)
+            return;
+        if (m_config.rememberedFolderOptionsTab == tab)
+            return;
+        m_config.rememberedFolderOptionsTab = std::max(0, tab);
+        m_config.save();
+    });
     m_folderOptions->onClosed([this]() {
         m_navigator.routeDidClose(switchu::navigation::Route::FolderOptions);
         paceShelfAfterOverlayClose();
@@ -2702,6 +2725,7 @@ void WiiUMenuApp::createThemeShop() {
     m_themeShop->setInfiniteScrollGridState(m_config.infiniteScrollGrid);
     m_themeShop->setInfiniteScrollDynamicLineState(m_config.infiniteScrollDynamicLine);
     m_themeShop->setGiftWrapNewInstallsState(m_config.giftWrapNewInstalls);
+    m_themeShop->setRememberMenuPositionState(m_config.rememberMenuPosition);
     m_themeShop->setBackgroundShapesState(m_config.backgroundShapesEnabled);
     m_themeShop->setPageTransitionModeState(m_config.pageTransitionMode);
     m_themeShop->setAccessibilityVoiceEnabled(m_config.accessibilityEnabled);
@@ -2840,6 +2864,12 @@ void WiiUMenuApp::createThemeShop() {
     });
     m_themeShop->onGiftWrapNewInstallsChange([this](bool enabled) {
         setGiftWrapNewInstalls(enabled);
+    });
+    m_themeShop->onRememberMenuPositionChange([this](bool enabled) {
+        if (m_config.rememberMenuPosition == enabled)
+            return;
+        m_config.rememberMenuPosition = enabled;
+        m_config.save();
     });
     m_themeShop->onBackgroundShapesChange([this](bool enabled) {
         if (m_config.backgroundShapesEnabled == enabled)
@@ -3102,6 +3132,13 @@ void WiiUMenuApp::createThemeShop() {
             m_dialogReturnFocus = focusManager().current();
         m_dialog->show(title, msg, std::move(dlgButtons));
         focusManager().setFocus(m_dialog.get());
+    });
+    m_themeShop->onTabRemember([this](int tab) {
+        if (!m_config.rememberMenuPosition)
+            return;
+        if (m_config.rememberedThemeShopTab == tab)
+            return;
+        m_config.rememberedThemeShopTab = std::max(0, tab);
     });
     m_themeShop->onClosed([this, clearCompletedThemeTransferState]() {
         m_navigator.routeDidClose(switchu::navigation::Route::ThemeShop);
@@ -4061,6 +4098,7 @@ void WiiUMenuApp::refreshThemeShopState(bool rebuildTab, bool forceEntries) {
     m_themeShop->setInfiniteScrollGridState(m_config.infiniteScrollGrid);
     m_themeShop->setInfiniteScrollDynamicLineState(m_config.infiniteScrollDynamicLine);
     m_themeShop->setGiftWrapNewInstallsState(m_config.giftWrapNewInstalls);
+    m_themeShop->setRememberMenuPositionState(m_config.rememberMenuPosition);
     m_themeShop->setBackgroundShapesState(m_config.backgroundShapesEnabled);
     m_themeShop->setPageTransitionModeState(m_config.pageTransitionMode);
     m_themeShop->setThemeMatchAccent(m_activeColors.accentH,

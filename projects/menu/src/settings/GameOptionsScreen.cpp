@@ -149,9 +149,15 @@ void GameOptionsScreen::buildTabs() {
         tile.name = i18n.tr("game.tile_size", "Tile Size");
         tile.glyph = TabGlyph::TileSize;
         settings::artwork::appendTileSizeItems(
-            tile.items, m_game.sizeIndex, [this](int index) {
+            tile.items, m_game.sizeIndex,
+            [this](int index) {
                 m_game.sizeIndex = index;
                 if (m_resizeCb) m_resizeCb(m_game.sizeIndex);
+            },
+            m_tileSizePreview,
+            [this](bool enabled) {
+                m_tileSizePreview = enabled;
+                rebuildTabsPreservingFocus();
             });
         m_tabs.push_back(std::move(tile));
     }

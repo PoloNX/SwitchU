@@ -112,6 +112,15 @@ bool AppConfig::load() {
     readJsonOpt(j, "infiniteScrollGrid", infiniteScrollGrid);
     readJsonOpt(j, "infiniteScrollDynamicLine", infiniteScrollDynamicLine);
     readJsonOpt(j, "giftWrapNewInstalls", giftWrapNewInstalls);
+    readJsonOpt(j, "rememberMenuPosition", rememberMenuPosition);
+    readJsonOpt(j, "rememberedSettingsTab", rememberedSettingsTab);
+    readJsonOpt(j, "rememberedThemeShopTab", rememberedThemeShopTab);
+    readJsonOpt(j, "rememberedGameOptionsTab", rememberedGameOptionsTab);
+    readJsonOpt(j, "rememberedFolderOptionsTab", rememberedFolderOptionsTab);
+    rememberedSettingsTab = std::max(0, rememberedSettingsTab);
+    rememberedThemeShopTab = std::max(0, rememberedThemeShopTab);
+    rememberedGameOptionsTab = std::max(0, rememberedGameOptionsTab);
+    rememberedFolderOptionsTab = std::max(0, rememberedFolderOptionsTab);
     readJsonOpt(j, "webClockSyncEnabled", webClockSyncEnabled);
     readJsonOpt(j, "checkForUpdatesEnabled", checkForUpdatesEnabled);
     readJsonOpt(j, "dismissedUpdateVersion", dismissedUpdateVersion);
@@ -359,6 +368,11 @@ bool AppConfig::save() const {
     j["infiniteScrollGrid"] = infiniteScrollGrid;
     j["infiniteScrollDynamicLine"] = infiniteScrollDynamicLine;
     j["giftWrapNewInstalls"] = giftWrapNewInstalls;
+    j["rememberMenuPosition"] = rememberMenuPosition;
+    j["rememberedSettingsTab"] = std::max(0, rememberedSettingsTab);
+    j["rememberedThemeShopTab"] = std::max(0, rememberedThemeShopTab);
+    j["rememberedGameOptionsTab"] = std::max(0, rememberedGameOptionsTab);
+    j["rememberedFolderOptionsTab"] = std::max(0, rememberedFolderOptionsTab);
     j["webClockSyncEnabled"] = webClockSyncEnabled;
     j["checkForUpdatesEnabled"] = checkForUpdatesEnabled;
     j["dismissedUpdateVersion"] = dismissedUpdateVersion;

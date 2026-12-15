@@ -49,10 +49,12 @@ struct Callbacks {
 void appendArtworkItems(std::vector<TabbedOverlayScreen::SettingItem>& items,
                         const State& state, const Callbacks& callbacks);
 
-/// Tile Size tab: 2-column halfWidth grid (landscape | portrait), small→large.
-/// intVal = canonical size index into kGameTileSizes.
+/// Tile Size tab: optional Preview toggle + 2-column size grid (small→large).
+/// intVal on choices = canonical size index into kGameTileSizes.
 void appendTileSizeItems(std::vector<TabbedOverlayScreen::SettingItem>& items,
-                         int selectedIndex, std::function<void(int)> onSelect);
+                         int selectedIndex, std::function<void(int)> onSelect,
+                         bool previewEnabled = false,
+                         std::function<void(bool)> onPreviewChange = {});
 
 /// Map Current-row target for adjust (wide crop key 2x1; tall 2x3).
 ArtTarget adjustTargetForCurrent(int sizeIndex);

@@ -921,6 +921,8 @@ void TabbedOverlayScreen::show() {
     m_animT     = 0.f;
     m_focusArea  = FocusArea::Tabs;
     m_tabIndex   = 0;
+    if (m_preferredTabIndex >= 0 && !m_tabs.empty())
+        m_tabIndex = std::clamp(m_preferredTabIndex, 0, (int)m_tabs.size() - 1);
     m_contentIdx = 0;
     m_scrollY    = 0.f;
     m_scrollTarget = 0.f;
@@ -957,6 +959,8 @@ void TabbedOverlayScreen::show() {
 void TabbedOverlayScreen::hide() {
     if (!m_active) return;
     DebugLog::log("[settings] hide()");
+    if (m_tabRememberCb)
+        m_tabRememberCb(m_tabIndex);
     if (m_closeSfxCb) m_closeSfxCb();
     closeDropdown(false);
     m_trackToastAnim.setImmediate(0.f);
@@ -1692,8 +1696,13 @@ void TabbedOverlayScreen::drawContent(nxui::Renderer& ren, const nxui::Rect& pan
 
         itemRect.y += (1.f - rowEase) * 18.f * (float)m_tabSwitchDir;
         float rowOpacity = reveal * rowEase;
-        if (!selected)
-            rowOpacity *= chrome;
+        if (!selected) {
+            // Tile Size preview keeps the size grid readable while chrome peeks.
+            if (peek > 0.01f && items[i].peekRetainSiblings)
+                rowOpacity *= (0.42f + 0.58f * chrome);
+            else
+                rowOpacity *= chrome;
+        }
 
         itemChildren[i]->setRect(itemRect);
         itemChildren[i]->setOpacity(rowOpacity);

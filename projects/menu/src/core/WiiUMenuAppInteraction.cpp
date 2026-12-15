@@ -3130,6 +3130,8 @@ void WiiUMenuApp::showGameContextMenu(GlossyIcon* icon) {
     m_audio.playSfx(Sfx::ModalShow);
     m_gameOptionsTitleId = titleId;
     m_navigator.navigate(switchu::navigation::Route::GameOptions);
+    m_gameOptions->setPreferredTabIndex(
+        m_config.rememberMenuPosition ? m_config.rememberedGameOptionsTab : -1);
     m_gameOptions->show();
     focusManager().setFocus(m_gameOptions.get());
 }
@@ -3189,8 +3191,7 @@ void WiiUMenuApp::showFolderContextMenu(std::uint32_t folderId) {
         normalizeWidgetPlacements();
         m_layoutDirty = true;
         saveMenuLayout();
-        if (m_folderOptions) m_folderOptions->hide();
-        m_navigator.resetToHome();
+        // Keep Tile Size open so Preview can compare sizes on HOME.
         if (m_openFolderId == 0)
             applyDisplayModel(buildRootFolderModel(), pseudo, false);
         if (m_grid) {
@@ -3201,6 +3202,8 @@ void WiiUMenuApp::showFolderContextMenu(std::uint32_t folderId) {
         }
         applyFolderCoversToIcons();
         showFocusedSteamGridDbArtwork(true);
+        if (m_folderOptions && m_folderOptions->isActive())
+            focusManager().setFocus(m_folderOptions.get());
     });
     m_folderOptions->onStyleChange([this](int styleIndex) {
         const int clamped = std::clamp(styleIndex, 0, switchu::folders::kFolderStyleCount - 1);
@@ -3319,6 +3322,8 @@ void WiiUMenuApp::showFolderContextMenu(std::uint32_t folderId) {
     m_audio.playSfx(Sfx::ModalShow);
     m_folderOptionsId = folderId;
     m_navigator.navigate(switchu::navigation::Route::FolderOptions);
+    m_folderOptions->setPreferredTabIndex(
+        m_config.rememberMenuPosition ? m_config.rememberedFolderOptionsTab : -1);
     m_folderOptions->show();
     focusManager().setFocus(m_folderOptions.get());
 }

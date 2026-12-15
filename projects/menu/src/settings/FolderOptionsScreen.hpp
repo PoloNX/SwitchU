@@ -59,7 +59,10 @@ protected:
                            float opacity) override;
 
 private:
+    void rebuildTabsPreservingFocus();
+
     FolderInfo m_folder;
+    bool m_tileSizePreview = false;
     VoidCb m_openCb;
     VoidCb m_renameCb;
     VoidCb m_deleteCb;

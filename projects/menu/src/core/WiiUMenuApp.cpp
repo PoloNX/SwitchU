@@ -9211,6 +9211,8 @@ void WiiUMenuApp::buildGrid() {
                 m_themeShop->hide();
             m_settings->setGridLayoutState(m_config.gridColumns, m_config.gridRows);
             m_settings->rebuildCurrentTab();
+            m_settings->setPreferredTabIndex(
+                m_config.rememberMenuPosition ? m_config.rememberedSettingsTab : -1);
             m_settings->show();
             focusManager().setFocus(m_settings.get());
         }
@@ -9278,6 +9280,8 @@ void WiiUMenuApp::buildGrid() {
             PerfProbe probeOpen("themeshop.open (refresh+show)", 15);
             refreshThemeShopState(true, /*forceEntries=*/false);
             m_themeShop->setCanvasSize(m_homeLayout.logicalW(), m_homeLayout.logicalH());
+            m_themeShop->setPreferredTabIndex(
+                m_config.rememberMenuPosition ? m_config.rememberedThemeShopTab : -1);
             PerfProbe probeShow("themeshop.open show()", 8);
             m_themeShop->show();
         }

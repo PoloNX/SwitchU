@@ -220,10 +220,29 @@ void appendArtworkItems(std::vector<Item>& items, const State& state,
 }
 
 void appendTileSizeItems(std::vector<Item>& items, int selectedIndex,
-                         std::function<void(int)> onSelect) {
+                         std::function<void(int)> onSelect,
+                         bool previewEnabled,
+                         std::function<void(bool)> onPreviewChange) {
     auto& i18n = nxui::I18n::instance();
     using namespace steamgriddb::slots;
     const int selected = std::clamp(selectedIndex, 0, kGameTileSizeCount - 1);
+
+    if (onPreviewChange) {
+        Item preview;
+        preview.type = TabbedOverlayScreen::ItemType::Toggle;
+        preview.recessedWell = true;
+        preview.label = i18n.tr("game.tile_size.preview", "Preview");
+        preview.description = i18n.tr(
+            "game.tile_size.preview_desc",
+            "Peek HOME while browsing sizes.");
+        preview.boolVal = previewEnabled;
+        preview.anim01 = preview.boolVal ? 1.f : 0.f;
+        preview.onChange = [onPreviewChange](Item& self) {
+            if (onPreviewChange)
+                onPreviewChange(self.boolVal);
+        };
+        items.push_back(std::move(preview));
+    }
 
     // Two columns like the Folders tab: landscape/square on the left,
     // portrait on the right — each column small → large by cell count.
@@ -260,6 +279,8 @@ void appendTileSizeItems(std::vector<Item>& items, int selectedIndex,
         choice.previewSpanRows = span.rows;
         choice.previewGridCols = 4;
         choice.previewGridRows = 3;
+        choice.peekBackground = previewEnabled;
+        choice.peekRetainSiblings = previewEnabled;
         choice.onChange = [onSelect](Item& self) {
             if (onSelect) onSelect(self.intVal);
         };

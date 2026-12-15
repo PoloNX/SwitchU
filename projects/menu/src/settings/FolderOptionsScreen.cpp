@@ -41,6 +41,20 @@ void FolderOptionsScreen::setFolder(const FolderInfo& info) {
     warmup();
 }
 
+void FolderOptionsScreen::rebuildTabsPreservingFocus() {
+    const int tab = m_tabIndex;
+    const int content = m_contentIdx;
+    const FocusArea area = m_focusArea;
+    buildTabs();
+    if (tab >= 0 && tab < (int)m_tabs.size())
+        m_tabIndex = tab;
+    ensureTabLoaded(m_tabIndex);
+    rebuildContentItems();
+    const int focusables = focusableCount();
+    m_contentIdx = focusables > 0 ? std::clamp(content, 0, focusables - 1) : 0;
+    m_focusArea = area;
+}
+
 void FolderOptionsScreen::buildTabs() {
     auto& i18n = nxui::I18n::instance();
     m_tabs.clear();
@@ -182,9 +196,15 @@ void FolderOptionsScreen::buildTabs() {
     tile.name = i18n.tr("folder.tile_size", "Tile Size");
     tile.glyph = TabGlyph::TileSize;
     settings::artwork::appendTileSizeItems(
-        tile.items, m_folder.tileSizeIndex, [this](int index) {
+        tile.items, m_folder.tileSizeIndex,
+        [this](int index) {
             m_folder.tileSizeIndex = index;
             if (m_tileSizeCb) m_tileSizeCb(m_folder.tileSizeIndex);
+        },
+        m_tileSizePreview,
+        [this](bool enabled) {
+            m_tileSizePreview = enabled;
+            rebuildTabsPreservingFocus();
         });
     m_tabs.push_back(std::move(tile));
 

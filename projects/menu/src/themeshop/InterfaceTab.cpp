@@ -255,6 +255,24 @@ ThemeShopScreen::Tab themeshop::tabs::InterfaceTab::build(ThemeShopScreen& scree
 
     {
         SettingItem it;
+        it.label = i18n.tr("themeshop.options.remember_menu_position",
+                           "Remember position in menus");
+        it.description = i18n.tr(
+            "themeshop.options.remember_menu_position_desc",
+            "Reopen Settings, Theme Shop, and title or folder options on the last tab.");
+        it.type = ItemType::Toggle;
+        it.boolVal = screen.m_rememberMenuPosition;
+        it.anim01 = it.boolVal ? 1.f : 0.f;
+        it.onChange = [&screen](SettingItem& self) {
+            screen.m_rememberMenuPosition = self.boolVal;
+            if (screen.m_rememberMenuPositionCb)
+                screen.m_rememberMenuPositionCb(self.boolVal);
+        };
+        t.items.push_back(std::move(it));
+    }
+
+    {
+        SettingItem it;
         it.label = i18n.tr("themeshop.options.background_shapes", "Animated Background Shapes");
         it.description = i18n.tr(
             "themeshop.options.background_shapes_desc",

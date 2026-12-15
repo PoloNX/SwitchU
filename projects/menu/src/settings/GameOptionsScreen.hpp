@@ -85,6 +85,7 @@ private:
     void rebuildTabsPreservingFocus();
 
     GameInfo m_game;
+    bool m_tileSizePreview = false;
     VoidCb m_moveCb;
     IntCb m_resizeCb;
     BoolCb m_giftWrapNewInstallsCb;

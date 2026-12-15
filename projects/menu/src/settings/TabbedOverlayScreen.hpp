@@ -93,6 +93,11 @@ public:
     virtual void show();
     void hide();
     bool isActive() const { return m_active || m_animating; }
+    /// Applied on the next show() (clamped to tab count). -1 = start at tab 0.
+    void setPreferredTabIndex(int index) { m_preferredTabIndex = index; }
+    int currentTabIndex() const { return m_tabIndex; }
+    /// Fired from hide() with the last active tab (for remember-position).
+    void onTabRemember(std::function<void(int)> cb) { m_tabRememberCb = std::move(cb); }
     /// Content-column band for the in-window legend (~chip height + air).
     virtual float overlayFooterHeight() const { return 36.f; }
     /// Animated panel footer band (legend lives here).
@@ -281,6 +286,8 @@ public:
         // Fade the rest of the panel so HOME (e.g. a hero) shows through
         // while this row is focused. Used by the hero blur slider.
         bool peekBackground = false;
+        // With peekBackground: keep sibling rows faintly visible (Tile Size preview).
+        bool peekRetainSiblings = false;
 
         // Filled by ActionRowWidget for touch hit-testing.
         nxui::Rect primaryHit{};
@@ -465,6 +472,8 @@ protected:
     enum class FocusArea { Tabs, Content };
     FocusArea m_focusArea   = FocusArea::Tabs;
     int       m_tabIndex    = 0;
+    int       m_preferredTabIndex = -1;
+    std::function<void(int)> m_tabRememberCb;
     int       m_contentIdx  = 0;
     float     m_scrollY     = 0.f;
     float     m_scrollTarget = 0.f;

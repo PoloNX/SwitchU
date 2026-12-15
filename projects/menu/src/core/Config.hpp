@@ -58,6 +58,13 @@ struct AppConfig {
     // Theme Shop → Interface: wrap newly installed titles as 3DS-style gifts.
     // On by default; only titles seen after the first catalog seed are wrapped.
     bool  giftWrapNewInstalls = true;
+    // Theme Shop → Interface: reopen Settings / Theme Shop / title / folder
+    // options on the last tab used (shared per menu type, not per title).
+    bool  rememberMenuPosition = false;
+    int   rememberedSettingsTab = 0;
+    int   rememberedThemeShopTab = 0;
+    int   rememberedGameOptionsTab = 0;
+    int   rememberedFolderOptionsTab = 0;
     // Alternate to Nintendo auto clock correction: HTTPS Date sync on boot.
     bool  webClockSyncEnabled = false;
     // Quiet GitHub release check on boot + About → Check for updates.
