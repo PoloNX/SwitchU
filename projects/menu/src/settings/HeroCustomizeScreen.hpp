@@ -12,7 +12,7 @@
 #include <functional>
 #include <string>
 
-/// Per-title hero crop editor (landscape + portrait slots).
+/// Crop editor: hero backdrop (landscape + portrait slots) or one tile-size slot.
 class HeroCustomizeScreen final : public nxui::GlassWidget {
 public:
     using Presentation = SteamGridDbManager::HeroPresentation;
@@ -25,6 +25,12 @@ public:
     void setCanvasSize(float width, float height);
 
     void show(std::uint64_t titleId, const std::string& title);
+    /// Adjust the crop of one tile size (override or parent art). False when no art.
+    bool showForSlot(std::uint64_t titleId, const std::string& title, int cols, int rows);
+    /// Crop a parent asset (Icon / Poster / GridWide). Source is always that file;
+    /// presentation is stored on the family's crop key. False when the file is missing.
+    bool showForParent(std::uint64_t titleId, const std::string& title,
+                       SteamGridDbManager::ArtworkKind kind);
     void hide();
     bool isActive() const { return m_active; }
     bool isAdjusting() const { return m_adjusting; }
@@ -33,7 +39,11 @@ public:
     nxui::Rect legendFooterRect() const;
 
     void onClosed(std::function<void()> cb) { m_closedCb = std::move(cb); }
-    void onSaved(std::function<void(std::uint64_t)> cb) { m_savedCb = std::move(cb); }
+    /// Second arg is true when the saved crop is single-row Poster presentation
+    /// (not a tall/wide tile slot or hero backdrop).
+    void onSaved(std::function<void(std::uint64_t, bool posterPresentation)> cb) {
+        m_savedCb = std::move(cb);
+    }
 
     /// Touch + adjust-mode analog (left pan, right zoom). Call every frame while active.
     void handleFrame(nxui::Input& input);
@@ -47,6 +57,8 @@ private:
 
     Presentation& activeSlot();
     const Presentation& activeSlot() const;
+    enum class Mode { Hero, Slot };
+
     void loadSourceTexture();
     void enterAdjust();
     void endAdjustKeep();
@@ -78,6 +90,13 @@ private:
     nxui::Font* m_smallFont = nullptr;
     const nxui::Theme* m_theme = nullptr;
 
+    Mode m_mode = Mode::Hero;
+    int m_slotCols = 0;
+    int m_slotRows = 0;
+    /// When set, UI label + save target for parent crops (e.g. "Poster").
+    std::string m_slotLabel;
+    bool m_savePosterPresentation = false;
+    std::string m_sourcePath;
     bool m_active = false;
     bool m_portraitSlot = false;
     bool m_adjusting = false;
@@ -100,5 +119,5 @@ private:
     float m_pinchLastDist = 0.f;
 
     std::function<void()> m_closedCb;
-    std::function<void(std::uint64_t)> m_savedCb;
+    std::function<void(std::uint64_t, bool)> m_savedCb;
 };

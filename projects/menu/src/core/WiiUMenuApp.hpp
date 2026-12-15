@@ -35,6 +35,7 @@
 #include "widgets/FolderZoom.hpp"
 #include "steamgriddb/SteamGridDbManager.hpp"
 #include "steamgriddb/ArtworkCache.hpp"
+#include "steamgriddb/ArtworkSlots.hpp"
 #include "settings/SettingsScreen.hpp"
 #include "settings/GameOptionsScreen.hpp"
 #include "settings/SteamGridDbPickerScreen.hpp"
@@ -326,16 +327,32 @@ private:
     void confirmSteamGridDbClearDecodeCaches();
     void confirmSteamGridDbClearUnused();
     void confirmSteamGridDbClearAll();
-    void openSteamGridDbPicker(GameOptionsScreen::ArtworkKind kind,
+    using ArtTarget = settings::artwork::ArtTarget;
+    void openSteamGridDbPicker(const ArtTarget& target,
                                const std::string& query = std::string());
     void openSteamGridDbPickerForTitle(std::uint64_t titleId,
                                        const std::string& title,
-                                       GameOptionsScreen::ArtworkKind kind,
+                                       const ArtTarget& target,
                                        const std::string& query = std::string());
+    void startSteamGridDbBrowse(SteamGridDbManager::ArtworkKind kind);
     void openHeroCustomize(std::uint64_t titleId = 0,
                            const std::string& titleName = {});
-    void clearSteamGridDbArtwork(std::uint64_t titleId,
-                                 GameOptionsScreen::ArtworkKind kind);
+    void openSlotCustomize(std::uint64_t titleId, int cols, int rows);
+    void openParentCustomize(std::uint64_t titleId, SteamGridDbManager::ArtworkKind kind);
+    void raiseHeroCustomizeOverlay();
+    void clearSteamGridDbArtwork(std::uint64_t titleId, const ArtTarget& target);
+    // Confirms first when clearing a family parent that still has size children.
+    void requestClearSteamGridDbArtwork(std::uint64_t titleId, const ArtTarget& target);
+    void applyLocalArtwork(const std::string& path);
+    settings::artwork::State buildArtworkState(std::uint64_t titleId, int sizeIndex);
+    void fillFolderOptionsInfo(FolderOptionsScreen::FolderInfo& info,
+                               const switchu::folders::Folder& folder,
+                               std::uint64_t pseudo);
+    // Re-push artwork rows to whichever options screen shows this title / folder.
+    void refreshArtworkOptions(std::uint64_t titleId);
+    void onArtworkCropSaved(std::uint64_t titleId, bool posterPresentation = false);
+    void showArtworkToast(const std::string& msg, float seconds = 2.6f);
+    std::string artworkTitleFor(std::uint64_t titleId, const std::string& hint) const;
     void editSteamGridDbPickerQuery();
     void applySteamGridDbCandidate(const SteamGridDbManager::BrowseResult& browse,
                                    const SteamGridDbManager::Candidate& candidate);
@@ -423,7 +440,10 @@ private:
     bool  m_addPageMode = false;
     bool  m_addPageTouchHold = false;
     // Hold Plus (Start) on an unwrapped title → rewrap with Add Page-style ring.
+    // m_rewrapPressSec tracks raw Plus time; ring progress starts only after
+    // kHomeChordTapMaxSec so a tap that opens options never paints the gift ring.
     float m_rewrapHold = 0.f;
+    float m_rewrapPressSec = 0.f;
     std::uint64_t m_rewrapHoldTitleId = 0;
     float m_deletePageShow = 0.f;
     float m_deletePageHold = 0.f;
@@ -798,6 +818,7 @@ private:
     std::shared_ptr<SettingsScreen>    m_settings;
     std::shared_ptr<ThemeShopScreen>   m_themeShop;
     std::shared_ptr<GameOptionsScreen> m_gameOptions;
+    std::vector<std::unique_ptr<nxui::Texture>> m_artworkThumbs;
     std::shared_ptr<SteamGridDbPickerScreen> m_steamGridDbPicker;
     std::shared_ptr<HeroCustomizeScreen> m_heroCustomize;
     std::shared_ptr<FolderOptionsScreen> m_folderOptions;

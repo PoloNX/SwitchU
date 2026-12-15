@@ -170,6 +170,7 @@
     "music": "Music"
   },
   "hint": {
+    "source": "Source",
     "repeat": "Repeat",
     "voice": "Voice",
     "options": "Options",
@@ -606,6 +607,34 @@
     "tile_size_4x2_desc": "Large wide · Poster wide",
     "tile_size_2x2_desc": "Large square · icon or cover",
     "tile_size_2x3_desc": "Tall · Poster",
+    "tile_size_4x1_desc": "Wide strip · Poster wide, crop may be needed",
+    "tile_size_1x2_desc": "Narrow tall · Poster, crop may be needed",
+    "tile_size_1x3_desc": "Very tall · Poster, crop may be needed",
+    "tile_size_3x2_desc": "Wide block · Poster wide, crop may be needed",
+    "tile_size_standard": "Standard",
+    "tile_size_nonstandard": "Non-standard",
+    "tile_size_nonstandard_note": "Art is cropped to fit these sizes. Use Edit in the Artwork tab to reposition it.",
+    "tile_size_columns_hint": "Landscape left · Portrait right",
+    "artwork_tab": "Artwork",
+    "artwork": {
+      "icon": "Icon",
+      "custom_size": "Custom {size}",
+      "standard_section": "Always shown",
+      "hero_desc": "HOME backdrop behind this title.",
+      "logo_desc": "Logo overlaid on the hero.",
+      "icon_desc": "1x1 tile and lock screen.",
+      "poster_row_desc": "Single-row view and tall-tile default.",
+      "current_wide_desc": "Shared across all wide tiles.",
+      "current_tall_desc": "Inherits Poster until customized.",
+      "current_tall_custom_desc": "Override for this tall size.",
+      "current_2x2_desc": "Inherits Icon until customized.",
+      "current_2x2_custom_desc": "Override for 2x2 (lock screen stays 1x1).",
+      "adjust_title": "Adjust Artwork",
+      "no_source": "No artwork to adjust.",
+      "crop_saved": "Crop saved.",
+      "local_title": "Applying artwork",
+      "local_applying": "Applying local file..."
+    },
     "options": "Software Options",
     "data_management": "Data Management",
     "information": "Information",
@@ -614,7 +643,7 @@
     "move_desc": "Move software grid position.",
     "move_prefix": "Move: ",
     "rewrap_gift": "Rewrap gift",
-    "rewrap_gift_desc": "Wrap this software as a gift on HOME again.",
+    "rewrap_gift_desc": "Wrap as a gift on HOME. Hold Plus to rewrap.",
     "rewrap_gift_shortcut": "Shortcut: Hold Plus to rewrap.",
     "version": "Version",
     "version_unknown": "Unknown",
@@ -654,8 +683,8 @@
       "poster_desc": "Tall art in single-row and 2x3.",
       "poster_wide": "Poster wide",
       "poster_wide_desc": "Landscape grid art for 2x1 / 4x2 tiles.",
-      "icon": "Replacement icon",
-      "icon_desc": "Applies to 1x1 and 2x2.",
+      "icon": "Icon",
+      "icon_desc": "1x1 tile and lock screen.",
       "square_cover": "Square cover",
       "square_cover_desc": "Applies to 1x1 and 2x2.",
       "clear_desc": "Remove the SteamGridDB override and restore the default.",
@@ -717,7 +746,6 @@
     "style_ring": "Ring",
     "style_manila": "Manila",
     "style_label": "Label",
-    "style_none": "None",
     "show_cover": "Show cover",
     "show_cover_desc": "Show first apps icon on folders.",
     "custom_icon": "Custom cover icon",
@@ -829,6 +857,7 @@
     "cannot_launch": "This game cannot be launched."
   },
   "button": {
+    "edit": "Edit",
     "ok": "OK",
     "cancel": "Cancel",
     "save": "Save",
@@ -1095,7 +1124,20 @@
     "style_glass": "Glass keyboard",
     "symbols": "#+="
   },
-    "clock": {
+  "picker": {
+    "source": {
+      "sgdb": "SteamGridDB",
+      "icon": "SteamGridDB · Icon",
+      "square": "SteamGridDB · 1×1",
+      "files": "Files"
+    },
+    "files": {
+      "count": "files",
+      "empty": "No images found in sdmc:/config/SwitchU/artwork",
+      "formats": "Copy JPG, PNG or WebP files there (max 12 MiB, 3840x2160)."
+    }
+  },
+  "clock": {
     "label": "Clock",
     "hint": "A to open layout settings.",
     "menu_grid": "Grid view",

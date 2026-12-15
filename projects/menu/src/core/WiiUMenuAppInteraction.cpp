@@ -250,33 +250,11 @@ nxui::Texture* WiiUMenuApp::adoptEditGhostTexture(GlossyIcon* sourceIcon) {
         const int rows = sourceIcon->gridSpanRows();
         auto owned = std::make_unique<nxui::Texture>();
         if (switchu::widgets::isTallPosterGameTile(cols, rows)
-            && SteamGridDbManager::hasPoster(sourceIcon->titleId())) {
-            auto decoded = steamgriddb::artwork::decode(
-                SteamGridDbManager::posterPath(sourceIcon->titleId()),
-                400, 600, true);
-            if (!decoded.rgba.empty()
-                && owned->loadFromPixels(app().gpu(), app().renderer(),
-                                         decoded.rgba.data(),
-                                         decoded.width, decoded.height)) {
-                m_editGhostTexture = std::move(owned);
-                return m_editGhostTexture.get();
-            }
-        } else if (switchu::widgets::isLandscapeWideGameTile(cols, rows)) {
-            if (SteamGridDbManager::hasGridWide(sourceIcon->titleId())) {
-                auto decoded = steamgriddb::artwork::decode(
-                    SteamGridDbManager::gridWidePath(sourceIcon->titleId()),
-                    460, 215, true);
-                if (!decoded.rgba.empty()
-                    && owned->loadFromPixels(app().gpu(), app().renderer(),
-                                             decoded.rgba.data(),
-                                             decoded.width, decoded.height)) {
-                    m_editGhostTexture = std::move(owned);
-                    return m_editGhostTexture.get();
-                }
-            } else if (SteamGridDbManager::hasArtwork(sourceIcon->titleId())) {
-                auto decoded = steamgriddb::artwork::decode(
-                    SteamGridDbManager::heroPath(sourceIcon->titleId()),
-                    640, 360, true);
+            || switchu::widgets::isLandscapeWideGameTile(cols, rows)) {
+            const auto face = steamgriddb::slots::resolveSlotFace(
+                sourceIcon->titleId(), cols, rows);
+            if (!face.path.empty()) {
+                auto decoded = steamgriddb::slots::decodeSlotFace(face);
                 if (!decoded.rgba.empty()
                     && owned->loadFromPixels(app().gpu(), app().renderer(),
                                              decoded.rgba.data(),
@@ -289,7 +267,9 @@ nxui::Texture* WiiUMenuApp::adoptEditGhostTexture(GlossyIcon* sourceIcon) {
     }
     const bool preferPoster = sourceIcon->entryKind() == GridEntryKind::Application
         && preferPosterIconData(sourceIcon->titleId());
-    const auto bytes = AppListLoader::loadIconData(sourceIcon->titleId(), preferPoster);
+    const auto bytes = AppListLoader::loadIconData(
+        sourceIcon->titleId(), preferPoster,
+        sourceIcon->gridSpanColumns(), sourceIcon->gridSpanRows());
     if (!bytes.empty()) {
         auto owned = std::make_unique<nxui::Texture>();
         if (owned->loadFromMemory(app().gpu(), app().renderer(),
@@ -2504,6 +2484,7 @@ void WiiUMenuApp::tickHomeChordShortcutGuards(float dt) {
             m_pendingHomeChordSec[i] = -1.f;
         }
         m_rewrapHold = 0.f;
+        m_rewrapPressSec = 0.f;
         m_rewrapHoldTitleId = 0;
         return;
     }
@@ -2603,8 +2584,9 @@ void WiiUMenuApp::tickHomeChordShortcutGuards(float dt) {
         openFocusedSelectionProperties();
     });
 
-    // Hold Plus (Start) on an unwrapped title: same 1s ring as Add Page → rewrap.
-    // Short Plus tap still opens options via settleTapOnly above.
+    // Hold Plus on an unwrapped title → rewrap (same 1s ring as Add Page).
+    // Short Plus tap still opens options via settleTapOnly above — do not
+    // start the ring until past the tap threshold, or a settings open flashes it.
     {
         constexpr float kRewrapHoldDur = 1.0f;
         const bool holdingPlus = input.isHeld(nxui::Button::Plus)
@@ -2614,18 +2596,29 @@ void WiiUMenuApp::tickHomeChordShortcutGuards(float dt) {
         if (eligible != 0) {
             if (m_rewrapHoldTitleId != 0 && m_rewrapHoldTitleId != eligible) {
                 m_rewrapHold = 0.f;
+                m_rewrapPressSec = 0.f;
             }
             m_rewrapHoldTitleId = eligible;
-            m_rewrapHold = std::min(1.f, m_rewrapHold + dt / kRewrapHoldDur);
-            if (m_rewrapHold >= 1.f) {
-                const std::uint64_t titleId = m_rewrapHoldTitleId;
+            m_rewrapPressSec += dt;
+            if (m_rewrapPressSec < kHomeChordTapMaxSec) {
                 m_rewrapHold = 0.f;
-                m_rewrapHoldTitleId = 0;
-                rewrapGift(titleId);
+            } else {
+                m_rewrapHold = std::min(
+                    1.f,
+                    (m_rewrapPressSec - kHomeChordTapMaxSec) / kRewrapHoldDur);
+                if (m_rewrapHold >= 1.f) {
+                    const std::uint64_t titleId = m_rewrapHoldTitleId;
+                    m_rewrapHold = 0.f;
+                    m_rewrapPressSec = 0.f;
+                    m_rewrapHoldTitleId = 0;
+                    rewrapGift(titleId);
+                }
             }
-        } else if (m_rewrapHold > 0.f || m_rewrapHoldTitleId != 0) {
+        } else if (m_rewrapHold > 0.f || m_rewrapHoldTitleId != 0
+                   || m_rewrapPressSec > 0.f) {
             m_rewrapHold = std::max(
                 0.f, m_rewrapHold - dt / (kRewrapHoldDur * 0.4f));
+            m_rewrapPressSec = 0.f;
             if (m_rewrapHold <= 0.002f) {
                 m_rewrapHold = 0.f;
                 m_rewrapHoldTitleId = 0;
@@ -2899,29 +2892,9 @@ void WiiUMenuApp::showGameContextMenu(GlossyIcon* icon) {
     game.giftWrapNewInstalls = m_config.giftWrapNewInstalls;
     game.canRewrapTitle = !m_giftStore.isGifted(titleId);
     const auto currentSize = gameGridSize(titleId, AppLayoutMode::Grid);
-    if (currentSize == switchu::widgets::WidgetSize{2, 1})
-        game.sizeIndex = 1;
-    else if (currentSize == switchu::widgets::WidgetSize{4, 2})
-        game.sizeIndex = 2;
-    else if (currentSize == switchu::widgets::WidgetSize{2, 2})
-        game.sizeIndex = 3;
-    else if (currentSize == switchu::widgets::WidgetSize{2, 3})
-        game.sizeIndex = 4;
-    else
-        game.sizeIndex = 0;
-    {
-        std::error_code ec;
-        game.hasHeroArt = std::filesystem::exists(
-            SteamGridDbManager::heroPath(titleId), ec);
-        ec.clear();
-        game.hasLogoArt = std::filesystem::exists(
-            SteamGridDbManager::logoPath(titleId), ec);
-        game.hasIconArt = SteamGridDbManager::hasIcon(titleId);
-        game.hasPosterArt = SteamGridDbManager::hasPoster(titleId);
-        game.hasPosterWideArt = SteamGridDbManager::hasGridWide(titleId);
-        game.hasSquareCoverArt = SteamGridDbManager::hasGridSquare(titleId);
-        game.hasHeroPresentation = SteamGridDbManager::hasHeroPresentation(titleId);
-    }
+    game.sizeIndex = steamgriddb::slots::sizeIndexForSpan(currentSize.columns,
+                                                          currentSize.rows);
+    game.art = buildArtworkState(titleId, game.sizeIndex);
 
     auto buildFolderEntries = [this, titleId]() {
         std::vector<GameOptionsScreen::FolderEntry> entries;
@@ -3049,14 +3022,8 @@ void WiiUMenuApp::showGameContextMenu(GlossyIcon* icon) {
         rewrapGift(titleId);
     });
     m_gameOptions->onResize([this, titleId](int sizeIndex) {
-        switchu::widgets::WidgetSize requested{1, 1};
-        switch (sizeIndex) {
-            case 1: requested = {2, 1}; break;
-            case 2: requested = {4, 2}; break;
-            case 3: requested = {2, 2}; break;
-            case 4: requested = {2, 3}; break;
-            default: break;
-        }
+        const auto span = steamgriddb::slots::spanForSizeIndex(sizeIndex);
+        const switchu::widgets::WidgetSize requested{span.cols, span.rows};
         m_gameSizes[titleId] = requested;
         if (switchu::widgets::isLandscapeWideGameTile(requested)
             || switchu::widgets::isTallPosterGameTile(requested)) {
@@ -3109,37 +3076,23 @@ void WiiUMenuApp::showGameContextMenu(GlossyIcon* icon) {
             }, 0, {});
         focusManager().setFocus(m_dialog.get());
     });
-    m_gameOptions->onSelectArtwork([this](GameOptionsScreen::ArtworkKind kind) {
-        openSteamGridDbPicker(kind);
+    m_gameOptions->onSelectArtwork([this](const ArtTarget& target) {
+        openSteamGridDbPicker(target);
     });
-    m_gameOptions->onClearArtwork([this, titleId](GameOptionsScreen::ArtworkKind kind) {
-        clearSteamGridDbArtwork(titleId, kind);
+    m_gameOptions->onAdjustArtwork([this, titleId](const ArtTarget& target) {
+        using Kind = SteamGridDbManager::ArtworkKind;
+        if (target.kind == Kind::Hero)
+            openHeroCustomize(titleId);
+        else if (target.kind == Kind::Logo)
+            return;
+        else if (target.slot())
+            openSlotCustomize(titleId, target.cols, target.rows);
+        else if (target.kind == Kind::GridWide || target.kind == Kind::Poster
+                 || target.kind == Kind::Icon || target.kind == Kind::GridSquare)
+            openParentCustomize(titleId, target.kind);
     });
-    m_gameOptions->onCustomizeHero([this]() { openHeroCustomize(); });
-    m_gameOptions->onClearHeroPresentation([this, titleId]() {
-        SteamGridDbManager::clearHeroPresentation(titleId);
-        SteamGridDbManager::clearHeroDecodeCaches(titleId);
-        if (m_steamGridDbBackdrop)
-            m_steamGridDbBackdrop->invalidateArtworkCaches();
-        showFocusedSteamGridDbArtwork(true);
-        m_audio.playSfx(Sfx::ConfirmPositive);
-        if (m_gameOptions && m_gameOptions->isActive()) {
-            std::error_code ec;
-            const bool hasHero = std::filesystem::exists(
-                SteamGridDbManager::heroPath(titleId), ec);
-            ec.clear();
-            const bool hasLogo = std::filesystem::exists(
-                SteamGridDbManager::logoPath(titleId), ec);
-            m_gameOptions->refreshArtworkPresence(
-                hasHero, hasLogo, SteamGridDbManager::hasIcon(titleId),
-                SteamGridDbManager::hasPoster(titleId),
-                SteamGridDbManager::hasGridWide(titleId),
-                false,
-                SteamGridDbManager::hasGridSquare(titleId));
-            m_gameOptions->requestToast(nxui::I18n::instance().tr(
-                "game.steamgriddb.hero_presentation_cleared",
-                "Hero crop reset to default."), 2.6f);
-        }
+    m_gameOptions->onClearArtwork([this, titleId](const ArtTarget& target) {
+        requestClearSteamGridDbArtwork(titleId, target);
     });
     m_audio.playSfx(Sfx::ModalShow);
     m_gameOptionsTitleId = titleId;
@@ -3154,41 +3107,6 @@ void WiiUMenuApp::showFolderContextMenu(std::uint32_t folderId) {
 
     const std::string name = folder->name;
     const std::uint64_t folderPseudo = folderTitleId(folderId);
-    auto fillFolderOptionsInfo = [this](FolderOptionsScreen::FolderInfo& info,
-                                        const switchu::folders::Folder& folder,
-                                        std::uint64_t pseudo) {
-        info.id = folder.id;
-        info.name = folder.name;
-        info.itemCount = static_cast<int>(folder.titleCount());
-        info.colorIndex = folder.colorIndex;
-        info.sizeIndex = folder.sizeIndex;
-        info.styleIndex = m_config.folderStyle;
-        info.defaultViewIndex = std::clamp(m_config.folderDefaultView, 0, 2);
-        info.showCover = m_config.folderShowCover;
-        const auto tile = gameGridSize(pseudo, AppLayoutMode::Grid);
-        if (tile.columns == 2 && tile.rows == 1) info.tileSizeIndex = 1;
-        else if (tile.columns == 4 && tile.rows == 2) info.tileSizeIndex = 2;
-        else if (tile.columns == 2 && tile.rows == 2) info.tileSizeIndex = 3;
-        else if (tile.columns == 2 && tile.rows == 3) info.tileSizeIndex = 4;
-        else info.tileSizeIndex = 0;
-        info.hasCustomIcon = SteamGridDbManager::hasIcon(pseudo);
-        info.hasCustomSquareCover = SteamGridDbManager::hasGridSquare(pseudo);
-        info.hasCustomPoster = SteamGridDbManager::hasPoster(pseudo);
-        info.hasCustomPosterWide = SteamGridDbManager::hasGridWide(pseudo);
-        {
-            std::error_code ec;
-            info.hasCustomLogo = std::filesystem::exists(
-                SteamGridDbManager::logoPath(pseudo), ec);
-            ec.clear();
-            info.hasCustomHero = std::filesystem::exists(
-                SteamGridDbManager::heroPath(pseudo), ec);
-        }
-        info.hasHeroPresentation = SteamGridDbManager::hasHeroPresentation(pseudo);
-        info.overrideTitleHeroes = folder.overrideTitleHeroes && info.hasCustomHero;
-        const std::uint64_t coverTitleId = resolveFolderCoverTitleId(
-            folder, preferSingleRowPosters());
-        info.cover = folderCoverTexture(coverTitleId, preferSingleRowPosters());
-    };
     FolderOptionsScreen::FolderInfo info;
     fillFolderOptionsInfo(info, *folder, folderPseudo);
     m_folderOptions->setFolder(info);
@@ -3225,14 +3143,8 @@ void WiiUMenuApp::showFolderContextMenu(std::uint32_t folderId) {
     });
     m_folderOptions->onTileSizeChange([this, folderId](int sizeIndex) {
         const std::uint64_t pseudo = folderTitleId(folderId);
-        switchu::widgets::WidgetSize requested{1, 1};
-        switch (sizeIndex) {
-            case 1: requested = {2, 1}; break;
-            case 2: requested = {4, 2}; break;
-            case 3: requested = {2, 2}; break;
-            case 4: requested = {2, 3}; break;
-            default: break;
-        }
+        const auto span = steamgriddb::slots::spanForSizeIndex(sizeIndex);
+        const switchu::widgets::WidgetSize requested{span.cols, span.rows};
         m_gameSizes[pseudo] = requested;
         if (switchu::widgets::isLandscapeWideGameTile(requested)
             || switchu::widgets::isTallPosterGameTile(requested)) {
@@ -3299,19 +3211,9 @@ void WiiUMenuApp::showFolderContextMenu(std::uint32_t folderId) {
         });
         applyFolderCoversToIcons();
     });
-    m_folderOptions->onCustomIconSelect([this, folderId, name]() {
+    auto refreshFolderOptionsAfterArt = [this, folderId]() {
         const std::uint64_t pseudo = folderTitleId(folderId);
-        openSteamGridDbPickerForTitle(pseudo, name,
-                                      GameOptionsScreen::ArtworkKind::Icon, name);
-    });
-    auto refreshFolderOptionsAfterArt = [this, folderId, fillFolderOptionsInfo]() {
-        if (!m_folderOptions) return;
-        if (const auto* folder = m_folderStore.find(folderId)) {
-            FolderOptionsScreen::FolderInfo info = {};
-            fillFolderOptionsInfo(info, *folder, folderTitleId(folderId));
-            m_folderOptions->setFolder(info);
-        }
-        const std::uint64_t pseudo = folderTitleId(folderId);
+        refreshArtworkOptions(pseudo);
         if (m_openFolderId == 0)
             applyDisplayModel(buildRootFolderModel(), pseudo, false);
         else
@@ -3324,74 +3226,25 @@ void WiiUMenuApp::showFolderContextMenu(std::uint32_t folderId) {
         }
         showFocusedSteamGridDbArtwork(true);
     };
-    m_folderOptions->onCustomIconClear([this, folderId, refreshFolderOptionsAfterArt]() {
-        clearSteamGridDbArtwork(folderTitleId(folderId),
-                                GameOptionsScreen::ArtworkKind::Icon);
-        refreshFolderOptionsAfterArt();
+    m_folderOptions->onSelectArtwork([this, folderId, name](const ArtTarget& target) {
+        openSteamGridDbPickerForTitle(folderTitleId(folderId), name, target, name);
     });
-    m_folderOptions->onCustomSquareCoverSelect([this, folderId, name]() {
-        openSteamGridDbPickerForTitle(folderTitleId(folderId), name,
-                                      GameOptionsScreen::ArtworkKind::SquareCover, name);
-    });
-    m_folderOptions->onCustomSquareCoverClear(
-        [this, folderId, refreshFolderOptionsAfterArt]() {
-            clearSteamGridDbArtwork(folderTitleId(folderId),
-                                    GameOptionsScreen::ArtworkKind::SquareCover);
-            refreshFolderOptionsAfterArt();
-        });
-    m_folderOptions->onCustomPosterSelect([this, folderId, name]() {
-        openSteamGridDbPickerForTitle(folderTitleId(folderId), name,
-                                      GameOptionsScreen::ArtworkKind::Poster, name);
-    });
-    m_folderOptions->onCustomPosterClear([this, folderId, refreshFolderOptionsAfterArt]() {
-        clearSteamGridDbArtwork(folderTitleId(folderId),
-                                GameOptionsScreen::ArtworkKind::Poster);
-        refreshFolderOptionsAfterArt();
-    });
-    m_folderOptions->onCustomPosterWideSelect([this, folderId, name]() {
-        openSteamGridDbPickerForTitle(folderTitleId(folderId), name,
-                                      GameOptionsScreen::ArtworkKind::PosterWide, name);
-    });
-    m_folderOptions->onCustomPosterWideClear(
-        [this, folderId, refreshFolderOptionsAfterArt]() {
-            clearSteamGridDbArtwork(folderTitleId(folderId),
-                                    GameOptionsScreen::ArtworkKind::PosterWide);
-            refreshFolderOptionsAfterArt();
-        });
-    m_folderOptions->onCustomLogoSelect([this, folderId, name]() {
-        openSteamGridDbPickerForTitle(folderTitleId(folderId), name,
-                                      GameOptionsScreen::ArtworkKind::Logo, name);
-    });
-    m_folderOptions->onCustomLogoClear([this, folderId, refreshFolderOptionsAfterArt]() {
-        clearSteamGridDbArtwork(folderTitleId(folderId),
-                                GameOptionsScreen::ArtworkKind::Logo);
-        refreshFolderOptionsAfterArt();
-    });
-    m_folderOptions->onCustomHeroSelect([this, folderId, name]() {
-        openSteamGridDbPickerForTitle(folderTitleId(folderId), name,
-                                      GameOptionsScreen::ArtworkKind::Hero, name);
-    });
-    m_folderOptions->onCustomHeroClear([this, folderId, refreshFolderOptionsAfterArt]() {
+    m_folderOptions->onAdjustArtwork([this, folderId, name](const ArtTarget& target) {
         const std::uint64_t pseudo = folderTitleId(folderId);
-        clearSteamGridDbArtwork(pseudo, GameOptionsScreen::ArtworkKind::Hero);
-        SteamGridDbManager::clearHeroPresentation(pseudo);
-        if (m_folderStore.setOverrideTitleHeroes(folderId, false))
-            saveFoldersOrReport("folder_hero_clear");
-        refreshFolderOptionsAfterArt();
+        using Kind = SteamGridDbManager::ArtworkKind;
+        if (target.kind == Kind::Hero)
+            openHeroCustomize(pseudo, name);
+        else if (target.kind == Kind::Logo)
+            return;
+        else if (target.slot())
+            openSlotCustomize(pseudo, target.cols, target.rows);
+        else if (target.kind == Kind::GridWide || target.kind == Kind::Poster
+                 || target.kind == Kind::Icon || target.kind == Kind::GridSquare)
+            openParentCustomize(pseudo, target.kind);
     });
-    m_folderOptions->onCustomizeHero([this, folderId, name]() {
-        openHeroCustomize(folderTitleId(folderId), name);
+    m_folderOptions->onClearArtwork([this, folderId](const ArtTarget& target) {
+        requestClearSteamGridDbArtwork(folderTitleId(folderId), target);
     });
-    m_folderOptions->onClearHeroPresentation(
-        [this, folderId, refreshFolderOptionsAfterArt]() {
-            SteamGridDbManager::clearHeroPresentation(folderTitleId(folderId));
-            SteamGridDbManager::clearHeroDecodeCaches(folderTitleId(folderId));
-            refreshFolderOptionsAfterArt();
-            if (m_folderOptions)
-                m_folderOptions->requestToast(nxui::I18n::instance().tr(
-                    "game.steamgriddb.hero_presentation_cleared",
-                    "Hero crop reset to default."), 2.6f);
-        });
     m_folderOptions->onOverrideTitleHeroesChange(
         [this, folderId, refreshFolderOptionsAfterArt](bool enabled) {
             if (!m_folderStore.setOverrideTitleHeroes(folderId, enabled)

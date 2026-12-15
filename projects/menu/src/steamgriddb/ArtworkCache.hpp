@@ -17,7 +17,7 @@ struct DecodedImage {
 // zoom >= 1 multiplies the fill/fit scale (1 = normal).
 DecodedImage decode(const std::string& source, int outputWidth, int outputHeight,
                     bool fill, float focusX = 0.5f, float focusY = 0.5f,
-                    float zoom = 1.f);
+                    float zoom = 1.f, bool writeCache = true);
 bool prepare(const std::string& source, int outputWidth, int outputHeight, bool fill,
              float focusX = 0.5f, float focusY = 0.5f, float zoom = 1.f);
 void remove(const std::string& source, int outputWidth, int outputHeight);

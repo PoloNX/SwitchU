@@ -60,6 +60,21 @@ int main() {
     assert((switchu::widgets::demoteGameTileToFit({2, 3}, 3, 2) == WidgetSize{2, 2}));
     assert((switchu::widgets::demoteGameTileToFit({2, 3}, 1, 1) == WidgetSize{1, 1}));
     assert((switchu::widgets::demoteGameTileToFit({2, 1}, 1, 5) == WidgetSize{1, 1}));
+    assert((switchu::widgets::demoteGameTileToFit({4, 1}, 3, 5) == WidgetSize{2, 1}));
+    assert((switchu::widgets::demoteGameTileToFit({4, 1}, 1, 5) == WidgetSize{1, 1}));
+    assert((switchu::widgets::demoteGameTileToFit({3, 2}, 3, 2) == WidgetSize{3, 2}));
+    assert((switchu::widgets::demoteGameTileToFit({3, 2}, 2, 2) == WidgetSize{2, 2}));
+    assert((switchu::widgets::demoteGameTileToFit({3, 2}, 2, 1) == WidgetSize{2, 1}));
+    assert((switchu::widgets::demoteGameTileToFit({1, 3}, 5, 3) == WidgetSize{1, 3}));
+    assert((switchu::widgets::demoteGameTileToFit({1, 3}, 5, 2) == WidgetSize{1, 2}));
+    assert((switchu::widgets::demoteGameTileToFit({1, 3}, 5, 1) == WidgetSize{1, 1}));
+    assert((switchu::widgets::demoteGameTileToFit({1, 2}, 5, 1) == WidgetSize{1, 1}));
+    assert(switchu::widgets::isLandscapeWideGameTile(4, 1));
+    assert(switchu::widgets::isLandscapeWideGameTile(3, 2));
+    assert(switchu::widgets::isTallPosterGameTile(1, 3));
+    assert(switchu::widgets::isSquareGameTile(2, 2));
+    assert(switchu::widgets::isNonStandardGameTile(1, 3));
+    assert(!switchu::widgets::isNonStandardGameTile(2, 3));
     assert((switchu::widgets::demoteWidgetTileToFit(
                 WidgetType::Batteries, {2, 2}, AppLayoutMode::Grid, 3, 5) ==
             WidgetSize{2, 2}));

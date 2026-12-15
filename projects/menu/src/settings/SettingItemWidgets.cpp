@@ -1,6 +1,7 @@
 #include "SettingItemWidgets.hpp"
 #include "widgets/ActionButton.hpp"
 #include "widgets/LoadingCube.hpp"
+#include "widgets/MaterialIcon.hpp"
 
 #include <nxui/core/Renderer.hpp>
 #include <nxui/widgets/Label.hpp>
@@ -313,6 +314,16 @@ protected:
         const float indent = std::max(0, m_item.indentLevel) * kIndentStep;
         float innerX = row.x + hInset + indent;
         float innerW = std::max(0.f, row.width - hInset * 2.f - indent);
+        m_thumbRect = {};
+        if (m_item.showPreviewThumb && m_item.previewThumbSize > 0.f) {
+            const float thumb = std::min(m_item.previewThumbSize,
+                                         std::max(0.f, row.height - 8.f));
+            if (thumb > 8.f && thumb + colGap < innerW) {
+                m_thumbRect = {innerX, row.y + (row.height - thumb) * 0.5f, thumb, thumb};
+                innerX += thumb + colGap;
+                innerW -= thumb + colGap;
+            }
+        }
         // Keep the selector pill at a normal width even when a preview sits beside it.
         float rightW = m_right->isVisible()
             ? std::clamp(preferredRightWidth(row.width), 0.f, innerW)
@@ -357,7 +368,8 @@ protected:
         m_left->setRect(leftRect);
         m_right->setRect(rightRect);
 
-        const bool singleLineDesc = (m_item.indentLevel > 0 || m_item.halfWidth);
+        const bool singleLineDesc = (m_item.indentLevel > 0 || m_item.halfWidth
+                                     || m_item.compactRow);
         if (m_cachedShowDesc && smallFont()) {
             // Indented tree children & half-width cards stay one line so more options fit on screen.
             const std::string fitted = singleLineDesc
@@ -489,6 +501,7 @@ protected:
     std::shared_ptr<nxui::Label> m_label;
     std::shared_ptr<nxui::Label> m_desc;
     std::shared_ptr<nxui::Label> m_preview;
+    nxui::Rect m_thumbRect{};
 
 private:
     static constexpr float kHorizontalInset = 14.f;
@@ -520,6 +533,27 @@ public:
 protected:
     void syncRight(const nxui::Rect&) override {
         m_right->setVisible(false);
+    }
+
+    void onRender(nxui::Renderer& ren) override {
+        // Empty label = hairline divider (Artwork "standard art" break).
+        if (m_item.label.empty()) {
+            prepareLayout();
+            m_label->setVisible(false);
+            m_desc->setVisible(false);
+            const nxui::Rect row = rect();
+            constexpr float kInset = 14.f;
+            const float y = row.y + row.height * 0.5f - 0.75f;
+            const float a = contentOpacity();
+            const nxui::Theme* rowTheme = theme();
+            const nxui::Color line = rowTheme
+                ? rowTheme->textSecondary.withAlpha(0.38f * a)
+                : nxui::Color(1.f, 1.f, 1.f, 0.28f * a);
+            ren.drawRect({row.x + kInset, y,
+                          std::max(0.f, row.width - kInset * 2.f), 1.5f}, line);
+            return;
+        }
+        SettingRowBase::onRender(ren);
     }
 };
 
@@ -1288,46 +1322,127 @@ public:
         : SettingRowBase(item, ctx) {
         // Match Theme Shop Refresh / Newest / Search chips (46h, r16).
         constexpr float kChipRadius = 16.f;
-        m_secondaryBtn = std::make_shared<ActionButton>();
-        m_secondaryBtn->setCornerRadius(kChipRadius);
-        m_secondaryLabel = std::make_shared<nxui::Label>(item.secondaryButtonLabel);
-        m_secondaryLabel->setScale(0.78f);
-        m_secondaryLabel->setHAlign(nxui::Label::HAlign::Center);
-        m_secondaryLabel->setVAlign(nxui::Label::VAlign::Center);
-        m_secondaryLabel->setGrow(1.f);
-        m_secondaryBtn->addChild(m_secondaryLabel);
-        m_right->addChild(m_secondaryBtn);
-
-        m_btn = std::make_shared<ActionButton>();
-        m_btn->setCornerRadius(kChipRadius);
-        m_btnLabel = std::make_shared<nxui::Label>(item.effectiveButtonLabel());
-        m_btnLabel->setScale(0.78f);
-        m_btnLabel->setHAlign(nxui::Label::HAlign::Center);
-        m_btnLabel->setVAlign(nxui::Label::VAlign::Center);
-        m_btnLabel->setGrow(1.f);
-        m_btn->addChild(m_btnLabel);
-        m_right->addChild(m_btn);
+        auto makeChip = [&](std::shared_ptr<ActionButton>& btn,
+                            std::shared_ptr<nxui::Label>& label, const std::string& text) {
+            btn = std::make_shared<ActionButton>();
+            btn->setCornerRadius(kChipRadius);
+            label = std::make_shared<nxui::Label>(text);
+            label->setScale(0.78f);
+            label->setHAlign(nxui::Label::HAlign::Center);
+            label->setVAlign(nxui::Label::VAlign::Center);
+            label->setGrow(1.f);
+            btn->addChild(label);
+            m_right->addChild(btn);
+        };
+        // Visual order: [Select][Edit][×]
+        makeChip(m_btn, m_btnLabel, item.effectiveButtonLabel());
+        makeChip(m_tertiaryBtn, m_tertiaryLabel, item.tertiaryButtonLabel);
+        makeChip(m_secondaryBtn, m_secondaryLabel, item.secondaryButtonLabel);
     }
 protected:
-    float preferredRightWidth(float rowWidth) const override {
-        if (!m_item.secondaryButtonLabel.empty())
-            return std::max(180.f, std::min(220.f, rowWidth * 0.40f));
-        // Room for the chip label + Theme Shop-style horizontal padding.
+    // Box::render draws onRender then children (ActionButton chrome). Icons must
+    // paint after that chrome or they sit under a translucent fill and look dim.
+    void render(nxui::Renderer& ren) override {
+        nxui::Box::render(ren);
+        drawChipIcons(ren);
+    }
+
+    void onRender(nxui::Renderer& ren) override {
+        SettingRowBase::onRender(ren);
+        drawThumb(ren);
+    }
+
+    nxui::Font* iconFont() const {
+        return (m_ctx.iconFont && *m_ctx.iconFont && (*m_ctx.iconFont)->valid())
+            ? *m_ctx.iconFont : nullptr;
+    }
+
+    // Hide chip text whenever a glyph is requested — even if the icon font is
+    // briefly unavailable (otherwise Select/Edit/Clear paints over the icon).
+    bool iconMode(std::uint32_t cp) const { return cp != 0; }
+
+    void drawChipIcons(nxui::Renderer& ren) {
+        nxui::Font* icons = iconFont();
+        if (!icons) return;
+        const float alpha = contentOpacity();
+        auto drawIcon = [&](std::uint32_t cp, const nxui::Rect& hit, bool chipEnabled) {
+            if (cp == 0 || hit.width < 4.f) return;
+            // Near-white when active; dim when reserved-but-disabled for rhythm.
+            const float a = alpha * (chipEnabled ? 1.f : 0.34f);
+            const nxui::Color color{1.f, 1.f, 1.f, a};
+            switchu::material::drawCentered(
+                ren, icons, cp, {hit.x + hit.width * 0.5f, hit.y + hit.height * 0.5f},
+                color, 28.f);
+        };
+        drawIcon(m_item.primaryIconCp, m_item.primaryHit, true);
+        drawIcon(m_item.tertiaryIconCp, m_item.tertiaryHit, m_item.tertiaryEnabled);
+        drawIcon(m_item.secondaryIconCp, m_item.secondaryHit, m_item.secondaryEnabled);
+    }
+
+    void drawThumb(nxui::Renderer& ren) {
+        if (m_thumbRect.width < 1.f) return;
+        const float alpha = contentOpacity();
+        const nxui::Texture* tex = m_item.previewThumb;
+        if (!tex || !tex->valid() || tex->width() <= 0 || tex->height() <= 0)
+            return;
+        // Fit (contain) so poster/hero keep real proportions — no crop, no frame.
+        const float scale = std::min(m_thumbRect.width / static_cast<float>(tex->width()),
+                                     m_thumbRect.height / static_cast<float>(tex->height()));
+        const float w = static_cast<float>(tex->width()) * scale;
+        const float h = static_cast<float>(tex->height()) * scale;
+        const nxui::Rect dest = {m_thumbRect.x + (m_thumbRect.width - w) * 0.5f,
+                                 m_thumbRect.y + (m_thumbRect.height - h) * 0.5f, w, h};
+        ren.drawTextureRounded(tex, dest, 8.f, nxui::Color::white().withAlpha(alpha));
+    }
+
+    float extraChipWidth(std::uint32_t cp, const std::string& text) const {
+        constexpr float kIconChipW = 46.f;
+        if (iconMode(cp)) return kIconChipW;
+        float w = 44.f;
+        if (nxui::Font* f = smallFont())
+            w = f->measure(text).x * 0.78f + 16.f;
+        return std::clamp(w, 44.f, 72.f);
+    }
+
+    float primaryChipWidth(float rowWidth, float cap) const {
+        constexpr float kIconChipW = 46.f;
+        if (iconMode(m_item.primaryIconCp)) return kIconChipW;
         constexpr float kLabelPadX = 12.f;
-        constexpr float kBtnMinW = 100.f;
+        constexpr float kBtnMinW = 88.f;
         constexpr float kBtnMaxW = 220.f;
-        float textW = 96.f;
+        float textW = kBtnMinW - kLabelPadX * 2.f;
         if (nxui::Font* f = smallFont())
             textW = f->measure(m_item.effectiveButtonLabel()).x * 0.78f;
         return std::clamp(textW + kLabelPadX * 2.f, kBtnMinW,
-                          std::min(kBtnMaxW, std::max(kBtnMinW, rowWidth * 0.42f)));
+                          std::min(kBtnMaxW, std::max(kBtnMinW, cap > 0.f ? cap : rowWidth * 0.42f)));
+    }
+
+    float preferredRightWidth(float rowWidth) const override {
+        constexpr float kGap = 8.f;
+        const bool hasSecondary = m_item.showsSecondaryChip();
+        const bool hasTertiary = m_item.showsTertiaryChip();
+        const bool anyIcon = iconMode(m_item.primaryIconCp) || iconMode(m_item.tertiaryIconCp)
+            || iconMode(m_item.secondaryIconCp);
+        if (hasTertiary || (hasSecondary && anyIcon)) {
+            float w = primaryChipWidth(rowWidth, 0.f);
+            if (hasTertiary)
+                w += kGap + extraChipWidth(m_item.tertiaryIconCp, m_item.tertiaryButtonLabel);
+            if (hasSecondary)
+                w += kGap + extraChipWidth(m_item.secondaryIconCp, m_item.secondaryButtonLabel);
+            return w;
+        }
+        if (hasSecondary)
+            return std::max(180.f, std::min(220.f, rowWidth * 0.40f));
+        return primaryChipWidth(rowWidth, 0.f);
     }
 
     void syncRight(const nxui::Rect& rightRect) override {
         nxui::Font* rowSmallFont = smallFont();
         const nxui::Theme* rowTheme = theme();
         const float alpha = contentOpacity();
-        const bool hasSecondary = !m_item.secondaryButtonLabel.empty();
+        const bool hasSecondary = m_item.showsSecondaryChip();
+        const bool hasTertiary = m_item.showsTertiaryChip();
+        const bool hasExtra = hasSecondary || hasTertiary;
         const bool destructive = m_item.destructive;
 
         if (rowSmallFont != m_cachedLabelFont) {
@@ -1335,70 +1450,94 @@ protected:
             if (rowSmallFont) {
                 m_btnLabel->setFont(rowSmallFont);
                 m_secondaryLabel->setFont(rowSmallFont);
+                m_tertiaryLabel->setFont(rowSmallFont);
             }
         }
-        const std::string& buttonText = m_item.effectiveButtonLabel();
+
+        // Icon chips draw their glyph from onRender; the label stays empty.
+        const std::string buttonText = iconMode(m_item.primaryIconCp)
+            ? std::string() : m_item.effectiveButtonLabel();
         if (m_cachedButtonText != buttonText) {
             m_cachedButtonText = buttonText;
             m_btnLabel->setText(m_cachedButtonText);
         }
-        if (m_cachedSecondaryText != m_item.secondaryButtonLabel) {
-            m_cachedSecondaryText = m_item.secondaryButtonLabel;
+        const std::string secondaryText = iconMode(m_item.secondaryIconCp)
+            ? std::string() : m_item.secondaryButtonLabel;
+        if (m_cachedSecondaryText != secondaryText) {
+            m_cachedSecondaryText = secondaryText;
             m_secondaryLabel->setText(m_cachedSecondaryText);
+        }
+        const std::string tertiaryText = iconMode(m_item.tertiaryIconCp)
+            ? std::string() : m_item.tertiaryButtonLabel;
+        if (m_cachedTertiaryText != tertiaryText) {
+            m_cachedTertiaryText = tertiaryText;
+            m_tertiaryLabel->setText(m_cachedTertiaryText);
         }
 
         m_secondaryBtn->setVisible(hasSecondary);
         m_secondaryLabel->setVisible(hasSecondary);
+        m_tertiaryBtn->setVisible(hasTertiary);
+        m_tertiaryLabel->setVisible(hasTertiary);
 
         // Cap height to Theme Shop chips — never grow with two-line descriptions.
         // Width follows the label (+ padding) so long chips like Automatic Theme fit.
         constexpr float kBtnH = 46.f;
-        constexpr float kLabelPadX = 12.f;
-        constexpr float kBtnMinW = 88.f;
-        constexpr float kBtnMaxW = 220.f;
-        float btnH = kBtnH;
-        float textW = kBtnMinW - kLabelPadX * 2.f;
-        if (rowSmallFont)
-            textW = rowSmallFont->measure(buttonText).x * 0.78f;
-        float primaryW = std::clamp(textW + kLabelPadX * 2.f, kBtnMinW,
-            std::min(kBtnMaxW, rightRect.width * (hasSecondary ? 0.58f : 1.f)));
-        float secondaryW = hasSecondary ? std::max(44.f, std::min(56.f, rightRect.width * 0.20f)) : 0.f;
         constexpr float kBtnGap = 8.f;
-        float totalW = primaryW + (hasSecondary ? secondaryW + kBtnGap : 0.f);
+        const float btnH = kBtnH;
+        const bool legacyPair = hasSecondary && !hasTertiary
+            && !iconMode(m_item.primaryIconCp) && !iconMode(m_item.secondaryIconCp);
+        float primaryW = primaryChipWidth(rightRect.width,
+            rightRect.width * (hasExtra ? 0.58f : 1.f));
+        float tertiaryW = hasTertiary
+            ? extraChipWidth(m_item.tertiaryIconCp, m_item.tertiaryButtonLabel) : 0.f;
+        float secondaryW = 0.f;
+        if (hasSecondary) {
+            secondaryW = legacyPair
+                ? std::max(44.f, std::min(56.f, rightRect.width * 0.20f))
+                : extraChipWidth(m_item.secondaryIconCp, m_item.secondaryButtonLabel);
+        }
+        int gaps = (hasTertiary ? 1 : 0) + (hasSecondary ? 1 : 0);
+        float totalW = primaryW + tertiaryW + secondaryW + kBtnGap * static_cast<float>(gaps);
         if (totalW > rightRect.width) {
             const float scale = rightRect.width / std::max(1.f, totalW);
             primaryW *= scale;
+            tertiaryW *= scale;
             secondaryW *= scale;
             totalW = rightRect.width;
         }
 
-        // Select on the left, × on the right of the pair.
-        nxui::Rect secondaryRect = {
-            rightRect.right() - secondaryW,
-            rightRect.y + (rightRect.height - btnH) * 0.5f,
-            secondaryW,
-            btnH
-        };
-        nxui::Rect primaryRect = {
-            hasSecondary ? secondaryRect.x - kBtnGap - primaryW
-                         : rightRect.right() - primaryW,
-            rightRect.y + (rightRect.height - btnH) * 0.5f,
-            primaryW,
-            btnH
-        };
+        // [Select][Edit][×] packed to the right edge.
+        const float rowY = rightRect.y + (rightRect.height - btnH) * 0.5f;
+        float cursor = rightRect.right();
+        nxui::Rect secondaryRect{};
+        nxui::Rect tertiaryRect{};
+        if (hasSecondary) {
+            cursor -= secondaryW;
+            secondaryRect = {cursor, rowY, secondaryW, btnH};
+            cursor -= kBtnGap;
+        }
+        if (hasTertiary) {
+            cursor -= tertiaryW;
+            tertiaryRect = {cursor, rowY, tertiaryW, btnH};
+            cursor -= kBtnGap;
+        }
+        nxui::Rect primaryRect = {hasExtra ? cursor - primaryW : rightRect.right() - primaryW,
+                                  rowY, primaryW, btnH};
 
         // Single-button rows keep the normal full-row focus treatment (card +
-        // cursor). Dual-button rows light only the focused Select/× control.
-        const bool primaryFocused = hasSecondary && m_item.contentFocused
+        // cursor). Multi-button rows light only the focused chip.
+        const bool primaryFocused = hasExtra && m_item.contentFocused
             && m_item.actionButtonFocus == 0;
         const bool secondaryFocused = hasSecondary && m_item.contentFocused
             && m_item.actionButtonFocus == 1;
+        const bool tertiaryFocused = hasTertiary && m_item.contentFocused
+            && m_item.actionButtonFocus == 2;
 
         m_btn->setTheme(rowTheme);
         m_btn->setDanger(destructive);
         m_btn->setVisualState(alpha, primaryFocused ? 1.f : 0.f, 1.f);
         m_btn->setRect(primaryRect);
-        m_btnLabel->setOpacity(alpha);
+        m_btnLabel->setOpacity(iconMode(m_item.primaryIconCp) ? 0.f : alpha);
         // Destructive uses red chrome; keep white/primary label like normal buttons.
         if (rowTheme)
             m_btnLabel->setTextColor(rowTheme->textPrimary);
@@ -1407,33 +1546,46 @@ protected:
                              primaryRect.height});
         m_item.primaryHit = primaryRect;
 
-        if (hasSecondary) {
-            m_secondaryBtn->setTheme(rowTheme);
-            m_secondaryBtn->setVisualState(alpha, secondaryFocused ? 1.f : 0.f, 1.f);
-            m_secondaryBtn->setRect(secondaryRect);
-            m_secondaryLabel->setOpacity(alpha);
+        auto syncExtra = [&](std::shared_ptr<ActionButton>& btn,
+                             std::shared_ptr<nxui::Label>& label,
+                             const nxui::Rect& rect, bool focused, bool present,
+                             bool chipEnabled, nxui::Rect& hit, std::uint32_t iconCp) {
+            if (!present) {
+                hit = {};
+                return;
+            }
+            const float chipA = alpha * (chipEnabled ? 1.f : 0.42f);
+            btn->setTheme(rowTheme);
+            btn->setVisualState(chipA, (focused && chipEnabled) ? 1.f : 0.f,
+                                chipEnabled ? 1.f : 0.f);
+            btn->setRect(rect);
+            label->setOpacity(iconMode(iconCp) ? 0.f : chipA);
             if (rowTheme)
-                m_secondaryLabel->setTextColor(rowTheme->textPrimary);
-            m_secondaryLabel->setRect({secondaryRect.x + 4.f, secondaryRect.y,
-                                       std::max(0.f, secondaryRect.width - 8.f),
-                                       secondaryRect.height});
-            m_item.secondaryHit = secondaryRect;
-        } else {
-            m_item.secondaryHit = {};
-        }
+                label->setTextColor(rowTheme->textPrimary);
+            label->setRect({rect.x + 4.f, rect.y, std::max(0.f, rect.width - 8.f),
+                            rect.height});
+            hit = rect;
+        };
+        syncExtra(m_tertiaryBtn, m_tertiaryLabel, tertiaryRect, tertiaryFocused, hasTertiary,
+                  m_item.tertiaryEnabled, m_item.tertiaryHit, m_item.tertiaryIconCp);
+        syncExtra(m_secondaryBtn, m_secondaryLabel, secondaryRect, secondaryFocused,
+                  hasSecondary, m_item.secondaryEnabled, m_item.secondaryHit,
+                  m_item.secondaryIconCp);
     }
 private:
     std::shared_ptr<ActionButton> m_btn;
     std::shared_ptr<nxui::Label> m_btnLabel;
+    std::shared_ptr<ActionButton> m_tertiaryBtn;
+    std::shared_ptr<nxui::Label> m_tertiaryLabel;
     std::shared_ptr<ActionButton> m_secondaryBtn;
     std::shared_ptr<nxui::Label> m_secondaryLabel;
     nxui::Font* m_cachedLabelFont = nullptr;
     std::string m_cachedButtonText;
     std::string m_cachedSecondaryText;
+    std::string m_cachedTertiaryText;
 };
 
 }
-
 std::shared_ptr<nxui::Box> createSettingItemWidget(SettingsScreen::SettingItem& item,
                                                     const SettingWidgetContext& ctx) {
     using IT = SettingsScreen::ItemType;

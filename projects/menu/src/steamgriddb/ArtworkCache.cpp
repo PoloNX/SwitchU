@@ -359,7 +359,7 @@ void save(const std::string& source, int width, int height,
 namespace steamgriddb::artwork {
 
 DecodedImage decode(const std::string& source, int outputWidth, int outputHeight,
-                    bool fill, float focusX, float focusY, float zoom) {
+                    bool fill, float focusX, float focusY, float zoom, bool writeCache) {
     DecodedImage out;
     out.width = std::max(1, outputWidth);
     out.height = std::max(1, outputHeight);
@@ -380,7 +380,8 @@ DecodedImage decode(const std::string& source, int outputWidth, int outputHeight
     if (width == out.width && height == out.height && zoom <= 1.001f) {
         out.rgba.assign(raw, raw + static_cast<std::size_t>(width) * height * 4);
         stbi_image_free(raw);
-        save(source, out.width, out.height, out.rgba, focusX, focusY, fill, zoom);
+        if (writeCache)
+            save(source, out.width, out.height, out.rgba, focusX, focusY, fill, zoom);
         DebugLog::log("[steamgriddb-ui] image path=%s source=%dx%d load=%ldms scale=0ms",
                       source.c_str(), width, height,
                       std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -428,7 +429,8 @@ DecodedImage decode(const std::string& source, int outputWidth, int outputHeight
     }
     const auto scaledAt = std::chrono::steady_clock::now();
     stbi_image_free(raw);
-    save(source, out.width, out.height, out.rgba, focusX, focusY, fill, zoom);
+    if (writeCache)
+        save(source, out.width, out.height, out.rgba, focusX, focusY, fill, zoom);
     DebugLog::log("[steamgriddb-ui] image path=%s source=%dx%d load=%ldms scale=%ldms",
                   source.c_str(), width, height,
                   std::chrono::duration_cast<std::chrono::milliseconds>(

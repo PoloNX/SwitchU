@@ -1,0 +1,277 @@
+#include "ArtworkTabItems.hpp"
+
+#include <nxui/core/I18n.hpp>
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <string>
+
+namespace settings::artwork {
+namespace {
+
+using Item = TabbedOverlayScreen::SettingItem;
+using steamgriddb::slots::ArtFamily;
+
+constexpr std::uint32_t kIconImage = 0xE3F4;
+constexpr std::uint32_t kIconEdit = 0xE3C9;
+constexpr std::uint32_t kIconDelete = 0xE872;
+constexpr float kThumbSize = 64.f;
+
+void applyChips(Item& row, bool canEdit, bool canClear, bool showEditClear = true) {
+    // Keep non-empty labels so focus/hit helpers treat chips as present; ActionRow
+    // hides the text whenever an icon codepoint is set.
+    row.primaryIconCp = kIconImage;
+    row.buttonLabel = "Select";
+    if (showEditClear) {
+        // Always reserve Edit + Clear for a steady rhythm; dim when invalid.
+        row.tertiaryIconCp = kIconEdit;
+        row.tertiaryButtonLabel = "Edit";
+        row.tertiaryEnabled = canEdit;
+        row.secondaryIconCp = kIconDelete;
+        row.secondaryButtonLabel = "Clear";
+        row.secondaryEnabled = canClear;
+    }
+}
+
+void bindTarget(Item& row, const ArtTarget& target, const Callbacks& callbacks) {
+    row.type = TabbedOverlayScreen::ItemType::Action;
+    row.showPreviewThumb = true;
+    row.previewThumbSize = kThumbSize;
+    row.compactRow = true;
+    row.onChange = [select = callbacks.select, target](Item&) {
+        if (select) select(target);
+    };
+    if (!row.tertiaryButtonLabel.empty())
+        row.onTertiary = [adjust = callbacks.adjust, target](Item&) {
+            if (adjust) adjust(target);
+        };
+    if (!row.secondaryButtonLabel.empty())
+        row.onSecondary = [clear = callbacks.clear, target](Item&) {
+            if (clear) clear(target);
+        };
+}
+
+ArtTarget currentFaceTarget(int sizeIndex) {
+    using namespace steamgriddb::slots;
+    const TileSpan span = spanForSizeIndex(sizeIndex);
+    switch (familyForSpan(span.cols, span.rows)) {
+    case ArtFamily::Wide:
+        return {ArtworkKind::GridWide, 0, 0};
+    case ArtFamily::Tall:
+        return {ArtworkKind::Poster, 2, 3}; // shared tall override key
+    case ArtFamily::Square:
+    default:
+        return {ArtworkKind::GridSquare, 2, 2};
+    }
+}
+
+} // namespace
+
+ArtTarget adjustTargetForCurrent(int sizeIndex) {
+    using namespace steamgriddb::slots;
+    const TileSpan span = spanForSizeIndex(sizeIndex);
+    switch (familyForSpan(span.cols, span.rows)) {
+    case ArtFamily::Wide:
+        // Shared wide crop lives on the 2x1 presentation key.
+        return {ArtworkKind::GridWide, 2, 1};
+    case ArtFamily::Tall:
+        return {ArtworkKind::Poster, 2, 3};
+    case ArtFamily::Square:
+    default:
+        return {ArtworkKind::GridSquare, 2, 2};
+    }
+}
+
+void appendArtworkItems(std::vector<Item>& items, const State& state,
+                        const Callbacks& callbacks) {
+    auto& i18n = nxui::I18n::instance();
+    using namespace steamgriddb::slots;
+
+    const TileSpan current = spanForSizeIndex(state.currentSizeIndex);
+    const ArtFamily family = familyForSpan(current.cols, current.rows);
+    const bool hideCurrent = (current.cols == 1 && current.rows == 1);
+
+    if (!hideCurrent) {
+        Item row;
+        const std::string sizeLabel = spanKey(current.cols, current.rows);
+        {
+            std::string t = i18n.tr("game.artwork.custom_size", "Custom {size}");
+            const auto pos = t.find("{size}");
+            row.label = (pos != std::string::npos)
+                ? t.replace(pos, 6, sizeLabel)
+                : ("Custom " + sizeLabel);
+        }
+        ArtTarget target = currentFaceTarget(state.currentSizeIndex);
+        bool hasArt = false;
+        bool canEdit = false;
+        bool canClear = false;
+        nxui::Texture* thumb = nullptr;
+
+        if (family == ArtFamily::Wide) {
+            row.description = i18n.tr(
+                "game.artwork.current_wide_desc",
+                "Shared across all wide tiles.");
+            hasArt = state.hasGridWide || state.hasHero;
+            thumb = state.wideThumb ? state.wideThumb : state.heroThumb;
+            canEdit = hasArt;
+            canClear = state.hasGridWide;
+            target = {ArtworkKind::GridWide, 0, 0};
+        } else if (family == ArtFamily::Tall) {
+            row.description = state.hasTallOverride
+                ? i18n.tr("game.artwork.current_tall_custom_desc",
+                          "Override for this tall size.")
+                : i18n.tr("game.artwork.current_tall_desc",
+                          "Inherits Poster until customized.");
+            hasArt = state.hasTallOverride || state.hasPoster;
+            // tallOverrideThumb is the effective tall face (override or poster+crop).
+            thumb = state.tallOverrideThumb ? state.tallOverrideThumb
+                                            : state.posterThumb;
+            canEdit = hasArt;
+            canClear = state.hasTallOverride;
+            target = {ArtworkKind::Poster, 2, 3};
+        } else {
+            row.description = state.hasSquare2x2
+                ? i18n.tr("game.artwork.current_2x2_custom_desc",
+                          "Override for 2x2 (lock screen stays 1x1).")
+                : i18n.tr("game.artwork.current_2x2_desc",
+                          "Inherits Icon until customized.");
+            hasArt = state.hasSquare2x2 || state.hasGridSquare || state.hasIcon
+                || state.systemIconThumb;
+            thumb = state.hasSquare2x2 ? state.square2x2Thumb
+                : (state.squareThumb ? state.squareThumb : state.systemIconThumb);
+            canEdit = state.hasSquare2x2 || state.hasGridSquare || state.hasIcon;
+            canClear = state.hasSquare2x2;
+            target = {ArtworkKind::GridSquare, 2, 2};
+        }
+
+        row.previewThumb = thumb;
+        row.extraHeight = 4.f;
+        row.recessedWell = true;
+        applyChips(row, canEdit, canClear);
+        bindTarget(row, target, callbacks);
+        // Wide Select writes gridwide; Edit crops via the 2x1 slot (hero fallback OK).
+        if (family == ArtFamily::Wide) {
+            row.onTertiary = [adjust = callbacks.adjust](Item&) {
+                if (adjust)
+                    adjust({ArtworkKind::GridWide, 2, 1});
+            };
+        }
+        items.push_back(std::move(row));
+    }
+
+    {
+        Item icon;
+        icon.label = i18n.tr("game.artwork.icon", "Icon");
+        icon.description = i18n.tr(
+            "game.artwork.icon_desc",
+            "1x1 tile and lock screen.");
+        // Prefer custom square/icon; otherwise show the installed title icon.
+        icon.previewThumb = state.squareThumb ? state.squareThumb : state.systemIconThumb;
+        const bool hasCustom = state.hasGridSquare || state.hasIcon;
+        icon.extraHeight = 4.f;
+        applyChips(icon, hasCustom, hasCustom);
+        bindTarget(icon, {ArtworkKind::Icon, 0, 0}, callbacks);
+        // Clear on {Icon,0,0} also drops gridsquare.img (see clearSteamGridDbArtwork).
+        items.push_back(std::move(icon));
+    }
+
+    {
+        Item poster;
+        poster.label = i18n.tr("game.steamgriddb.poster", "Poster");
+        poster.description = i18n.tr(
+            "game.artwork.poster_row_desc",
+            "Single-row view and tall-tile default.");
+        poster.previewThumb = state.posterThumb;
+        poster.extraHeight = 4.f;
+        applyChips(poster, state.hasPoster, state.hasPoster);
+        bindTarget(poster, {ArtworkKind::Poster, 0, 0}, callbacks);
+        items.push_back(std::move(poster));
+    }
+
+    {
+        Item hero;
+        hero.label = i18n.tr("game.steamgriddb.hero", "Hero");
+        hero.description = i18n.tr(
+            "game.artwork.hero_desc",
+            "HOME backdrop behind this title.");
+        hero.previewThumb = state.heroThumb;
+        hero.extraHeight = 4.f;
+        applyChips(hero, state.hasHero, state.hasHero);
+        bindTarget(hero, {ArtworkKind::Hero, 0, 0}, callbacks);
+        items.push_back(std::move(hero));
+    }
+
+    {
+        Item logo;
+        logo.label = i18n.tr("game.steamgriddb.logo", "Logo");
+        logo.description = i18n.tr(
+            "game.artwork.logo_desc",
+            "Logo overlaid on the hero.");
+        logo.previewThumb = state.logoThumb;
+        logo.extraHeight = 4.f;
+        // Logos: Select only — no Edit / Clear chips.
+        applyChips(logo, false, false, false);
+        bindTarget(logo, {ArtworkKind::Logo, 0, 0}, callbacks);
+        items.push_back(std::move(logo));
+    }
+}
+
+void appendTileSizeItems(std::vector<Item>& items, int selectedIndex,
+                         std::function<void(int)> onSelect) {
+    auto& i18n = nxui::I18n::instance();
+    using namespace steamgriddb::slots;
+    const int selected = std::clamp(selectedIndex, 0, kGameTileSizeCount - 1);
+
+    // Two columns like the Folders tab: landscape/square on the left,
+    // portrait on the right — each column small → large by cell count.
+    // Interleave so halfWidth pairs land side-by-side.
+    static constexpr TileSpan kLandscape[] = {
+        {1, 1}, {2, 1}, {2, 2}, {4, 1}, {3, 2}, {4, 2},
+    };
+    static constexpr TileSpan kPortrait[] = {
+        {1, 2}, {1, 3}, {2, 3},
+    };
+    constexpr int kLeftN = static_cast<int>(std::size(kLandscape));
+    constexpr int kRightN = static_cast<int>(std::size(kPortrait));
+    const int rows = std::max(kLeftN, kRightN);
+
+    Item hint;
+    hint.type = TabbedOverlayScreen::ItemType::Info;
+    hint.label = i18n.tr(
+        "game.tile_size.columns_hint",
+        "Landscape left · Portrait right");
+    items.push_back(std::move(hint));
+
+    auto pushChoice = [&](TileSpan span) {
+        const int index = sizeIndexForSpan(span.cols, span.rows);
+        Item choice;
+        choice.type = TabbedOverlayScreen::ItemType::Choice;
+        choice.choiceGroup = "tile_size";
+        choice.halfWidth = true;
+        choice.compactRow = true;
+        choice.label = spanKey(span.cols, span.rows);
+        choice.intVal = index;
+        choice.boolVal = (index == selected);
+        choice.anim01 = choice.boolVal ? 1.f : 0.f;
+        choice.previewSpanCols = span.cols;
+        choice.previewSpanRows = span.rows;
+        choice.previewGridCols = 4;
+        choice.previewGridRows = 3;
+        choice.onChange = [onSelect](Item& self) {
+            if (onSelect) onSelect(self.intVal);
+        };
+        items.push_back(std::move(choice));
+    };
+
+    for (int r = 0; r < rows; ++r) {
+        // Emit left then right so halfWidth pairing keeps landscape | portrait.
+        // Extra landscape rows after portrait ends land as solo left cells.
+        if (r < kLeftN)
+            pushChoice(kLandscape[static_cast<std::size_t>(r)]);
+        if (r < kRightN)
+            pushChoice(kPortrait[static_cast<std::size_t>(r)]);
+    }
+}
+
+} // namespace settings::artwork

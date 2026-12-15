@@ -1,6 +1,7 @@
 #pragma once
 #include <nxui/core/Types.hpp>
 #include <nxui/core/Font.hpp>
+#include <nxui/core/Texture.hpp>
 #include <nxui/core/Input.hpp>
 #include <nxui/Theme.hpp>
 #include <nxui/core/Animation.hpp>
@@ -207,6 +208,16 @@ public:
         std::string buttonLabel;
         // Optional second action drawn beside the primary button (e.g. Select + ×).
         std::string secondaryButtonLabel;
+        // Optional third action between Select and × (e.g. Edit / pencil).
+        std::string tertiaryButtonLabel;
+        // Optional Material Icons codepoints for the three chips (0 = text label).
+        std::uint32_t primaryIconCp = 0;
+        std::uint32_t secondaryIconCp = 0;
+        std::uint32_t tertiaryIconCp = 0;
+        // When a chip label is set but this is false, the chip stays visible and dimmed
+        // (Artwork rhythm) but is skipped for focus / activation.
+        bool secondaryEnabled = true;
+        bool tertiaryEnabled = true;
         ItemType    type = ItemType::Info;
         std::string description;
         // Compact status grid (System / Storage / Internet). Non-focusable.
@@ -250,8 +261,20 @@ public:
 
         std::function<void(SettingItem&)> onChange;
         std::function<void(SettingItem&)> onSecondary;
+        std::function<void(SettingItem&)> onTertiary;
 
-        // 0 = primary (Select), 1 = secondary (×). Used for controller focus.
+        // Optional square preview on the left of Action rows (non-owning texture).
+        nxui::Texture* previewThumb = nullptr;
+        float previewThumbSize = 56.f;
+        // Reserve the thumb slot (placeholder drawn) even without a texture.
+        bool showPreviewThumb = false;
+        // Recessed well chrome (InfoDeck-like) for a highlighted group row.
+        bool recessedWell = false;
+        // Tighter row height / card insets (Artwork list density).
+        bool compactRow = false;
+
+        // 0 = primary (Select), 1 = secondary (×), 2 = tertiary (Edit).
+        // Visual order is primary, tertiary, secondary.
         int actionButtonFocus = 0;
         // Set each frame by the overlay when this row owns content focus.
         bool contentFocused = false;
@@ -262,6 +285,7 @@ public:
         // Filled by ActionRowWidget for touch hit-testing.
         nxui::Rect primaryHit{};
         nxui::Rect secondaryHit{};
+        nxui::Rect tertiaryHit{};
 
         const std::string& effectiveButtonLabel() const {
             return buttonLabel.empty() ? label : buttonLabel;
@@ -276,7 +300,52 @@ public:
         }
 
         bool hasSecondaryAction() const {
-            return enabled && onSecondary && !secondaryButtonLabel.empty();
+            return enabled && secondaryEnabled && onSecondary
+                && !secondaryButtonLabel.empty();
+        }
+
+        bool hasTertiaryAction() const {
+            return enabled && tertiaryEnabled && onTertiary
+                && !tertiaryButtonLabel.empty();
+        }
+
+        bool showsSecondaryChip() const {
+            return !secondaryButtonLabel.empty();
+        }
+
+        bool showsTertiaryChip() const {
+            return !tertiaryButtonLabel.empty();
+        }
+
+        bool hasExtraActions() const {
+            return hasSecondaryAction() || hasTertiaryAction();
+        }
+
+        bool hasActionFocus(int focus) const {
+            if (focus == 1) return hasSecondaryAction();
+            if (focus == 2) return hasTertiaryAction();
+            return focus == 0;
+        }
+
+        // Which extra chip a touch landed on (1 = ×, 2 = Edit); 0 = primary / none.
+        int actionFocusAtPoint(float x, float y) const {
+            if (hasTertiaryAction() && tertiaryHit.contains(x, y)) return 2;
+            if (hasSecondaryAction() && secondaryHit.contains(x, y)) return 1;
+            return 0;
+        }
+
+        // dir < 0 = left, dir > 0 = right; returns the same focus at the ends.
+        int stepActionFocus(int dir) const {
+            int order[3];
+            int count = 0;
+            order[count++] = 0;
+            if (hasTertiaryAction()) order[count++] = 2;
+            if (hasSecondaryAction()) order[count++] = 1;
+            int at = 0;
+            for (int i = 0; i < count; ++i)
+                if (order[i] == actionButtonFocus) at = i;
+            at = std::clamp(at + (dir < 0 ? -1 : 1), 0, count - 1);
+            return order[at];
         }
     };
 

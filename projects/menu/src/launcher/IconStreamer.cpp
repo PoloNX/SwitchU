@@ -1,6 +1,7 @@
 #include "IconStreamer.hpp"
 #include "widgets/GlossyIcon.hpp"
 #include "core/DebugLog.hpp"
+#include "launcher/AppListLoader.hpp"
 #include "steamgriddb/ArtworkCache.hpp"
 #include "steamgriddb/SteamGridDbManager.hpp"
 #include <nxui/third_party/stb/stb_image.h>
@@ -20,8 +21,18 @@ IconStreamer::DecodedIcon decodePosterFromCache(std::uint64_t titleId) {
     IconStreamer::DecodedIcon out{};
     if (titleId == 0 || !SteamGridDbManager::hasPoster(titleId))
         return out;
-    auto decoded = steamgriddb::artwork::decodeFit(
-        SteamGridDbManager::posterPath(titleId), kPosterFitMaxW, kPosterFitMaxH);
+    const std::string path = SteamGridDbManager::posterPath(titleId);
+    // Uncropped posters keep the legacy letterbox fit. Once the user saves a
+    // Poster crop, bake that presentation into the single-row card.
+    steamgriddb::artwork::DecodedImage decoded;
+    if (SteamGridDbManager::hasPosterPresentation(titleId)) {
+        const auto presentation = SteamGridDbManager::posterPresentation(titleId);
+        decoded = steamgriddb::artwork::decode(
+            path, kPosterFitMaxW, kPosterFitMaxH, presentation.fill,
+            presentation.focusX, presentation.focusY, presentation.activeZoom());
+    } else {
+        decoded = steamgriddb::artwork::decodeFit(path, kPosterFitMaxW, kPosterFitMaxH);
+    }
     if (decoded.rgba.empty())
         return out;
     out.rgba = std::move(decoded.rgba);
@@ -698,10 +709,24 @@ void IconStreamer::onPageChanged(int currentPage, int iconsPerPage,
         PreferPosterQuery preferQuery = m_preferPosterQuery;
         const bool preferPoster = m_preferPosterArt
             || (preferQuery && preferQuery(titleId));
-        auto work = [state, titleId, loader, preferPoster,
+        // 2x2 tiles honour the optional 2x2 override; every other span (and the
+        // lock screen) keeps the shared 1x1 face.
+        const bool largeSquare = !preferPoster && appIndex < (int)allIcons.size()
+            && allIcons[(size_t)appIndex]
+            && allIcons[(size_t)appIndex]->gridSpanColumns() == 2
+            && allIcons[(size_t)appIndex]->gridSpanRows() == 2;
+        auto work = [state, titleId, loader, preferPoster, largeSquare,
                      compressed = std::move(compressed)]() mutable {
             if (state->cancelled.load())
                 return;
+            if (largeSquare) {
+                compressed = AppListLoader::loadIconData(titleId, false, 2, 2);
+                if (!compressed.empty()) {
+                    state->decoded = IconStreamer::decodeIconData(compressed);
+                    state->failed = state->decoded.rgba.empty();
+                    return;
+                }
+            }
             if (preferPoster) {
                 state->decoded = decodePosterFromCache(titleId);
                 if (!state->decoded.rgba.empty())
@@ -818,7 +843,8 @@ void IconStreamer::startShadowPrefetch(bool preferPoster,
             if (titlePreferPoster) {
                 state->decoded = decodePosterFromCache(titleId);
                 if (!state->decoded.rgba.empty()) {
-                    source = "fit-cache";
+                    source = SteamGridDbManager::hasPosterPresentation(titleId)
+                        ? "poster-crop" : "fit-cache";
                     DebugLog::log("[layout-prefetch] shadow decode title=%016lX "
                                   "source=%s %dx%d in %ldms",
                                   static_cast<unsigned long>(titleId), source,

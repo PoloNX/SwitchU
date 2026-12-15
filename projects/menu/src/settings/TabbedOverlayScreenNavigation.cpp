@@ -82,7 +82,7 @@ std::string itemActionText(const TabbedOverlayScreen::SettingItem& item) {
         case TabbedOverlayScreen::ItemType::Selector:
             return i18n.tr("accessibility.settings.selector_actions", "A or right to open the list. B to return to tabs.");
         case TabbedOverlayScreen::ItemType::Action:
-            if (item.hasSecondaryAction())
+            if (item.hasExtraActions())
                 return i18n.tr("accessibility.settings.action_secondary_actions",
                                "Left and right choose Select or clear. A to activate. B to return to tabs.");
             return i18n.tr("accessibility.settings.action_actions", "A to run the action. B to return to tabs.");
@@ -365,6 +365,8 @@ void TabbedOverlayScreen::onPressA() {
     } else if (item.type == ItemType::Action) {
         if (item.actionButtonFocus == 1 && item.hasSecondaryAction()) {
             item.onSecondary(item);
+        } else if (item.actionButtonFocus == 2 && item.hasTertiaryAction()) {
+            item.onTertiary(item);
         } else if (item.onChange) {
             item.onChange(item);
         }
@@ -500,7 +502,7 @@ void TabbedOverlayScreen::onNavUp() {
             if (raw >= 0 && raw < (int)m_tabs[m_tabIndex].items.size()) {
                 auto& next = m_tabs[m_tabIndex].items[raw];
                 next.actionButtonFocus =
-                    (prevFocus == 1 && next.hasSecondaryAction()) ? 1 : 0;
+                    next.hasActionFocus(prevFocus) ? prevFocus : 0;
             }
         }
         if (m_navSfxCb) m_navSfxCb();
@@ -615,7 +617,7 @@ void TabbedOverlayScreen::onNavDown() {
                 if (raw >= 0 && raw < (int)m_tabs[m_tabIndex].items.size()) {
                     auto& next = m_tabs[m_tabIndex].items[raw];
                     next.actionButtonFocus =
-                        (prevFocus == 1 && next.hasSecondaryAction()) ? 1 : 0;
+                        next.hasActionFocus(prevFocus) ? prevFocus : 0;
                 }
             }
             if (m_navSfxCb) m_navSfxCb();
@@ -679,9 +681,9 @@ void TabbedOverlayScreen::onNavLeft() {
         if (item.onChange) item.onChange(item);
         if (m_sliderSfxCb) m_sliderSfxCb(false);
         announceCurrentValue();
-    } else if (item.type == ItemType::Action && item.hasSecondaryAction()
-               && item.actionButtonFocus == 1) {
-        item.actionButtonFocus = 0;
+    } else if (item.type == ItemType::Action && item.hasExtraActions()
+               && item.actionButtonFocus != 0) {
+        item.actionButtonFocus = item.stepActionFocus(-1);
         if (m_navSfxCb) m_navSfxCb();
         announceCurrentFocus();
     } else if (item.halfWidth) {
@@ -777,10 +779,13 @@ void TabbedOverlayScreen::onNavRight() {
         // Right only moves between the row's buttons. Opening a selector or
         // running an action is A's job: doing it here made a held stick open
         // and close dropdowns (or fire the action) over and over.
-        if (item.hasSecondaryAction() && item.actionButtonFocus == 0) {
-            item.actionButtonFocus = 1;
-            if (m_navSfxCb) m_navSfxCb();
-            announceCurrentFocus();
+        if (item.hasExtraActions()) {
+            const int nextFocus = item.stepActionFocus(1);
+            if (nextFocus != item.actionButtonFocus) {
+                item.actionButtonFocus = nextFocus;
+                if (m_navSfxCb) m_navSfxCb();
+                announceCurrentFocus();
+            }
         }
     } else if (item.halfWidth) {
         std::vector<ContentItemLayout> layout;
@@ -1351,10 +1356,12 @@ void TabbedOverlayScreen::handleTouch(nxui::Input& input) {
                                    || item.type == ItemType::Selector) {
                             onPressA();
                         } else if (item.type == ItemType::Action) {
-                            if (item.hasSecondaryAction()
-                                && item.secondaryHit.contains(input.touchX(), input.touchY())) {
-                                item.actionButtonFocus = 1;
-                                item.onSecondary(item);
+                            const int hitFocus = item.actionFocusAtPoint(
+                                input.touchX(), input.touchY());
+                            if (hitFocus != 0) {
+                                item.actionButtonFocus = hitFocus;
+                                if (hitFocus == 2) item.onTertiary(item);
+                                else item.onSecondary(item);
                                 if (m_activateSfxCb) m_activateSfxCb();
                             } else {
                                 item.actionButtonFocus = 0;
@@ -1364,10 +1371,12 @@ void TabbedOverlayScreen::handleTouch(nxui::Input& input) {
                     } else if (m_touchOnSelected) {
                         int rawIdx = rawIndexFromFocusable(m_touchHitIndex);
                         auto& item = m_tabs[m_tabIndex].items[rawIdx];
-                        if (item.type == ItemType::Action && item.hasSecondaryAction()
-                            && item.secondaryHit.contains(input.touchX(), input.touchY())) {
-                            item.actionButtonFocus = 1;
-                            item.onSecondary(item);
+                        const int hitFocus = item.type == ItemType::Action
+                            ? item.actionFocusAtPoint(input.touchX(), input.touchY()) : 0;
+                        if (hitFocus != 0) {
+                            item.actionButtonFocus = hitFocus;
+                            if (hitFocus == 2) item.onTertiary(item);
+                            else item.onSecondary(item);
                             if (m_activateSfxCb) m_activateSfxCb();
                         } else {
                             if (item.type == ItemType::Action)

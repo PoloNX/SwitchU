@@ -14,6 +14,7 @@
 #include <functional>
 #include <future>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -29,9 +30,22 @@ public:
     void setFont(nxui::Font* font) { m_font = font; }
     void setSmallFont(nxui::Font* font) { m_smallFont = font; }
     void setTheme(const nxui::Theme* theme) { m_theme = theme; }
+    enum class Source { SteamGridDb, Files };
+
+    /// initialSource empty: the title's last used tab. slotCols/slotRows > 0 targets
+    /// one tile-size slot override instead of the family parent.
     void showLoading(std::uint64_t titleId, const std::string& title,
                      const std::string& query, SteamGridDbManager::ArtworkKind kind,
-                     bool preserveGameMatches = false);
+                     bool preserveGameMatches = false,
+                     std::optional<Source> initialSource = std::nullopt,
+                     int slotCols = 0, int slotRows = 0);
+    /// False when no API key is set: the SteamGridDB tab is disabled.
+    void setSteamGridDbAvailable(bool available) { m_sgdbAvailable = available; }
+    Source source() const { return m_source; }
+    // Square kinds are chosen with the Icon / 1x1 tabs, not a separate Type button.
+    bool canChangeType() const { return false; }
+    int slotCols() const { return m_slotCols; }
+    int slotRows() const { return m_slotRows; }
     void setResult(BrowseResult result);
     void setMessage(const std::string& message, bool loading = false);
     void hide();
@@ -52,6 +66,13 @@ public:
 
     void onClosed(std::function<void()> cb) { m_closedCb = std::move(cb); }
     void onSearch(std::function<void()> cb) { m_searchCb = std::move(cb); }
+    /// Candidates for `kind` must be (re)loaded (tab switch or type cycle).
+    void onReload(std::function<void(SteamGridDbManager::ArtworkKind)> cb) {
+        m_reloadCb = std::move(cb);
+    }
+    void onApplyLocal(std::function<void(const std::string&)> cb) {
+        m_applyLocalCb = std::move(cb);
+    }
     void onApply(std::function<void(const BrowseResult&, const Candidate&)> cb) {
         m_applyCb = std::move(cb);
     }
@@ -88,6 +109,16 @@ private:
                                       int maxW, int maxH);
     static nxui::Rect containRect(const nxui::Texture& texture, const nxui::Rect& area);
     void schedulePreviews();
+    void syncLocalPage();
+    void scheduleLocalThumb(std::size_t index);
+    void switchSource(Source source);
+    void cycleKind();
+    int tabCount() const { return m_squareMode ? 3 : 2; }
+    int activeTab() const;
+    void selectTab(int index);
+    void setBrowseKind(SteamGridDbManager::ArtworkKind kind);
+    void refreshLocalFiles();
+    bool canCycleKind() const;
     void schedulePreview(std::size_t index);
     void moveSelection(int dx, int dy);
     void activateSelection();
@@ -116,8 +147,19 @@ private:
     std::string m_searchQuery;
     std::vector<GameMatch> m_gameMatches;
     std::array<PreviewSlot, 18> m_slots;
+    std::array<PreviewSlot, 18> m_localSlots; // thumbs for the current Files page
+    std::vector<std::string> m_localFiles;
+    int m_localPageStart = -1;
+    Source m_source = Source::SteamGridDb;
+    bool m_sgdbAvailable = true;
+    SteamGridDbManager::ArtworkKind m_browsedKind = SteamGridDbManager::ArtworkKind::None;
+    int m_slotCols = 0;
+    int m_slotRows = 0;
     std::vector<std::future<void>> m_retiredFutures;
     std::array<nxui::Rect, 18> m_visibleRects{};
+    // Square destinations (Icon row, Current 2x2) show Icon | 1x1 | Files.
+    std::array<nxui::Rect, 3> m_tabRects{};
+    bool m_squareMode = false;
     std::uint64_t m_generation = 0;
     int m_selected = 0;
     int m_zoomLevel = 2; // 0..4 (ZL/ZR); default mid
@@ -128,6 +170,8 @@ private:
     float m_spinner = 0.f;
     std::function<void()> m_closedCb;
     std::function<void()> m_searchCb;
+    std::function<void(SteamGridDbManager::ArtworkKind)> m_reloadCb;
+    std::function<void(const std::string&)> m_applyLocalCb;
     std::function<void(const BrowseResult&, const Candidate&)> m_applyCb;
     std::function<void(const BrowseResult&, const GameMatch&)> m_pickGameCb;
     float m_canvasW = 1280.f;

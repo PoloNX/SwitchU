@@ -75,15 +75,13 @@ WidgetSize validatedSize(WidgetType type, WidgetSize requested, AppLayoutMode la
 std::vector<WidgetSize> gameTileDemotionChain(WidgetSize preferred) {
     preferred.columns = std::max(1, preferred.columns);
     preferred.rows = std::max(1, preferred.rows);
-    // Legacy 3×2 → 2×2 so saved layouts keep a multi-cell tile without wide art.
-    if (preferred.columns == 3 && preferred.rows == 2)
-        preferred = {2, 2};
 
     const bool knownGame =
-        (preferred.columns == 1 && preferred.rows == 1) ||
+        (preferred.columns == 1 && (preferred.rows >= 1 && preferred.rows <= 3)) ||
         (preferred.columns == 2 &&
          (preferred.rows == 1 || preferred.rows == 2 || preferred.rows == 3)) ||
-        (preferred.columns == 4 && preferred.rows == 2);
+        (preferred.columns == 3 && preferred.rows == 2) ||
+        (preferred.columns == 4 && (preferred.rows == 1 || preferred.rows == 2));
 
     std::vector<WidgetSize> chain;
     auto pushUnique = [&](WidgetSize size) {
@@ -93,14 +91,17 @@ std::vector<WidgetSize> gameTileDemotionChain(WidgetSize preferred) {
 
     pushUnique(preferred);
     if (knownGame) {
-        if (preferred.columns == 4 && preferred.rows == 2) {
+        if ((preferred.columns == 4 && preferred.rows == 2) ||
+            (preferred.columns == 3 && preferred.rows == 2) ||
+            (preferred.columns == 2 && preferred.rows == 3)) {
             pushUnique({2, 2});
             pushUnique({2, 1});
-        } else if (preferred.columns == 2 && preferred.rows == 3) {
-            pushUnique({2, 2});
+        } else if (preferred.columns == 4 && preferred.rows == 1) {
             pushUnique({2, 1});
         } else if (preferred.columns == 2 && preferred.rows == 2) {
             pushUnique({2, 1});
+        } else if (preferred.columns == 1 && preferred.rows == 3) {
+            pushUnique({1, 2});
         }
     } else {
         // Non-game spans (e.g. widget 1×2): shrink the oversized axis next.

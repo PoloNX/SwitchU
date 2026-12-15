@@ -31,17 +31,8 @@ void GameOptionsScreen::setGame(const GameInfo& info) {
     warmup();
 }
 
-void GameOptionsScreen::refreshArtworkPresence(bool hasHero, bool hasLogo, bool hasIcon,
-                                               bool hasPoster, bool hasPosterWide,
-                                               bool hasHeroPresentation,
-                                               bool hasSquareCover) {
-    m_game.hasHeroArt = hasHero;
-    m_game.hasLogoArt = hasLogo;
-    m_game.hasIconArt = hasIcon;
-    m_game.hasPosterArt = hasPoster;
-    m_game.hasPosterWideArt = hasPosterWide;
-    m_game.hasHeroPresentation = hasHeroPresentation;
-    m_game.hasSquareCoverArt = hasSquareCover;
+void GameOptionsScreen::refreshArtwork(const settings::artwork::State& art) {
+    m_game.art = art;
     if (!m_active && !m_animating)
         return;
     rebuildTabsPreservingFocus();
@@ -118,12 +109,10 @@ void GameOptionsScreen::buildTabs() {
         SettingItem rewrap;
         rewrap.label = i18n.tr("game.rewrap_gift", "Rewrap gift");
         rewrap.buttonLabel = i18n.tr("button.rewrap", "Rewrap");
-        rewrap.description =
-            i18n.tr("game.rewrap_gift_desc",
-                    "Wrap this software as a gift on HOME again.")
-            + "\n"
-            + i18n.tr("game.rewrap_gift_shortcut",
-                      "Shortcut: Hold Plus to rewrap.");
+        // One short line — a newline + shortcut used to ellipsize oddly under indent.
+        rewrap.description = i18n.tr(
+            "game.rewrap_gift_desc",
+            "Wrap as a gift on HOME. Hold Plus to rewrap.");
         rewrap.type = ItemType::Action;
         rewrap.indentLevel = 1;
         rewrap.onChange = [this](SettingItem&) {
@@ -143,12 +132,6 @@ void GameOptionsScreen::buildTabs() {
         data.items.push_back(std::move(close));
     }
 
-    if (!data.items.empty()) {
-        SettingItem danger;
-        danger.type = ItemType::Section;
-        danger.label = i18n.tr("game.danger_zone", "Remove");
-        data.items.push_back(std::move(danger));
-    }
     SettingItem erase;
     erase.label = i18n.tr("game.delete_software", "Delete Software");
     erase.buttonLabel = i18n.tr("button.uninstall", "Uninstall");
@@ -165,121 +148,36 @@ void GameOptionsScreen::buildTabs() {
         Tab tile;
         tile.name = i18n.tr("game.tile_size", "Tile Size");
         tile.glyph = TabGlyph::TileSize;
-
-        // ASCII "x" avoids mojibake if the source encoding is wrong.
-        // 1x2 dropped — cell aspect (~1:2) can't match poster (2:3); use 2x3.
-        // 3x2 dropped — SGDB "Poster wide" (460x215) crops badly in a 3x2 cell.
-        // 4x2 kept — same 2:1 aspect as 2x1 (larger twin; Hero / Poster wide).
-        struct TileChoice {
-            const char* label;
-            const char* descKey;
-            const char* desc;
-            int cols;
-            int rows;
-        };
-        const TileChoice choices[] = {
-            {"1x1", "game.tile_size_1x1_desc", "Square · icon or cover", 1, 1},
-            {"2x1", "game.tile_size_2x1_desc", "Wide · Poster wide", 2, 1},
-            {"4x2", "game.tile_size_4x2_desc", "Large wide · Poster wide", 4, 2},
-            {"2x2", "game.tile_size_2x2_desc", "Large square · icon or cover", 2, 2},
-            {"2x3", "game.tile_size_2x3_desc", "Tall · Poster", 2, 3},
-        };
-        const int selected = std::clamp(m_game.sizeIndex, 0, 4);
-        for (int i = 0; i < 5; ++i) {
-            SettingItem choice;
-            choice.type = ItemType::Choice;
-            choice.choiceGroup = "tile_size";
-            choice.label = choices[i].label;
-            choice.description = i18n.tr(choices[i].descKey, choices[i].desc);
-            choice.intVal = i;
-            choice.boolVal = (i == selected);
-            choice.anim01 = choice.boolVal ? 1.f : 0.f;
-            choice.previewSpanCols = choices[i].cols;
-            choice.previewSpanRows = choices[i].rows;
-            choice.previewGridCols = 4;
-            choice.previewGridRows = 3;
-            choice.onChange = [this](SettingItem& self) {
-                m_game.sizeIndex = std::clamp(self.intVal, 0, 4);
+        settings::artwork::appendTileSizeItems(
+            tile.items, m_game.sizeIndex, [this](int index) {
+                m_game.sizeIndex = index;
                 if (m_resizeCb) m_resizeCb(m_game.sizeIndex);
-            };
-            tile.items.push_back(std::move(choice));
-        }
+            });
         m_tabs.push_back(std::move(tile));
     }
 
     Tab artwork;
-    artwork.name = "SteamGridDB";
+    artwork.name = i18n.tr("game.artwork_tab", "Artwork");
     artwork.glyph = TabGlyph::SteamGridDb;
-    auto addArtworkActions = [this, &artwork, &i18n](const char* labelKey,
-                                                     const char* label,
-                                                     const char* descriptionKey,
-                                                     const char* description,
-                                                     ArtworkKind kind,
-                                                     bool hasArt) {
-        SettingItem row;
-        row.label = i18n.tr(labelKey, label);
-        row.buttonLabel = i18n.tr("button.select", "Select");
-        if (hasArt) {
-            row.secondaryButtonLabel = i18n.tr("button.clear_x", "×");
-            row.onSecondary = [this, kind](SettingItem&) {
-                if (m_clearArtworkCb) m_clearArtworkCb(kind);
-            };
-        }
-        row.description = i18n.tr(descriptionKey, description);
-        row.type = ItemType::Action;
-        row.onChange = [this, kind](SettingItem&) {
-            if (m_selectArtworkCb) m_selectArtworkCb(kind);
-        };
-        artwork.items.push_back(std::move(row));
-    };
-    addArtworkActions("game.steamgriddb.hero", "Hero",
-                      "game.steamgriddb.hero_desc",
-                      "Choose a hero image.",
-                      ArtworkKind::Hero, m_game.hasHeroArt);
     {
-        SettingItem customize;
-        customize.type = ItemType::Action;
-        customize.label = i18n.tr("game.steamgriddb.customize_hero", "Customize Hero");
-        customize.buttonLabel = i18n.tr("button.open", "Open");
-        if (m_game.hasHeroPresentation) {
-            customize.secondaryButtonLabel = i18n.tr("button.clear_x", "×");
-            customize.onSecondary = [this](SettingItem&) {
-                if (m_clearHeroPresentationCb) m_clearHeroPresentationCb();
-            };
-        }
-        customize.description = i18n.tr("game.steamgriddb.customize_hero_desc",
-            "Crop and pan this title's hero.");
-        customize.indentLevel = 1;
-        customize.enabled = m_game.hasHeroArt;
-        customize.onChange = [this](SettingItem&) {
-            if (m_customizeHeroCb) m_customizeHeroCb();
+        settings::artwork::State state = m_game.art;
+        state.currentSizeIndex = std::clamp(m_game.sizeIndex, 0,
+                                            steamgriddb::slots::kGameTileSizeCount - 1);
+        if (!state.systemIconThumb && m_game.icon)
+            state.systemIconThumb = m_game.icon;
+        settings::artwork::Callbacks callbacks;
+        callbacks.select = [this](const ArtTarget& target) {
+            if (m_selectArtworkCb) m_selectArtworkCb(target);
         };
-        artwork.items.push_back(std::move(customize));
+        callbacks.adjust = [this](const ArtTarget& target) {
+            if (m_adjustArtworkCb) m_adjustArtworkCb(target);
+        };
+        callbacks.clear = [this](const ArtTarget& target) {
+            if (m_clearArtworkCb) m_clearArtworkCb(target);
+        };
+        settings::artwork::appendArtworkItems(artwork.items, state, callbacks);
     }
-    addArtworkActions("game.steamgriddb.logo", "Logo",
-                      "game.steamgriddb.logo_desc",
-                      "Choose a logo.",
-                      ArtworkKind::Logo, m_game.hasLogoArt);
-    addArtworkActions("game.steamgriddb.poster", "Poster",
-                      "game.steamgriddb.poster_desc",
-                      "Tall art in single-row and 2x3.",
-                      ArtworkKind::Poster, m_game.hasPosterArt);
-    // Always list Poster wide so it can be set before/after resizing;
-    // art still applies on 2x1 / 4x2 faces.
-    addArtworkActions("game.steamgriddb.poster_wide", "Poster wide",
-                      "game.steamgriddb.poster_wide_desc",
-                      "Landscape grid art for 2x1 / 4x2 tiles.",
-                      ArtworkKind::PosterWide, m_game.hasPosterWideArt);
-    addArtworkActions("game.steamgriddb.icon", "Replacement icon",
-                      "game.steamgriddb.icon_desc",
-                      "Applies to 1x1 and 2x2.",
-                      ArtworkKind::Icon, m_game.hasIconArt);
-    addArtworkActions("game.steamgriddb.square_cover", "Square cover",
-                      "game.steamgriddb.square_cover_desc",
-                      "Applies to 1x1 and 2x2.",
-                      ArtworkKind::SquareCover, m_game.hasSquareCoverArt);
     m_tabs.push_back(std::move(artwork));
-
     // Folders second-to-last (4/5 on HOME, 3/4 when Tile Size is hidden).
     {
         Tab foldersTab;

@@ -1,5 +1,7 @@
 #include "HeroCustomizeScreen.hpp"
 
+#include "steamgriddb/ArtworkSlots.hpp"
+
 #include <nxui/core/I18n.hpp>
 #include <nxui/core/Renderer.hpp>
 
@@ -99,6 +101,11 @@ void HeroCustomizeScreen::setCanvasSize(float width, float height) {
 }
 
 void HeroCustomizeScreen::show(std::uint64_t titleId, const std::string& title) {
+    m_mode = Mode::Hero;
+    m_slotCols = m_slotRows = 0;
+    m_slotLabel.clear();
+    m_savePosterPresentation = false;
+    m_sourcePath = SteamGridDbManager::heroPath(titleId);
     m_titleId = titleId;
     m_title = title;
     m_portraitSlot = m_canvasH > m_canvasW + 0.5f;
@@ -111,6 +118,97 @@ void HeroCustomizeScreen::show(std::uint64_t titleId, const std::string& title) 
     loadSourceTexture();
     m_active = true;
     setVisible(true);
+}
+
+bool HeroCustomizeScreen::showForSlot(std::uint64_t titleId, const std::string& title,
+                                    int cols, int rows) {
+    const std::string source = SteamGridDbManager::slotSourcePath(titleId, cols, rows);
+    if (titleId == 0 || source.empty()) return false;
+    m_mode = Mode::Slot;
+    m_slotCols = cols;
+    m_slotRows = rows;
+    m_slotLabel.clear();
+    m_savePosterPresentation = false;
+    m_sourcePath = source;
+    m_titleId = titleId;
+    m_title = title;
+    m_portraitSlot = false;
+    m_landscape = SteamGridDbManager::slotPresentation(titleId, cols, rows);
+    m_portrait = m_landscape;
+    m_adjusting = false;
+    m_focus = FocusItem::Preview;
+    m_sourceReady = false;
+    m_source = nxui::Texture{};
+    loadSourceTexture();
+    m_active = true;
+    setVisible(true);
+    return true;
+}
+
+bool HeroCustomizeScreen::showForParent(std::uint64_t titleId, const std::string& title,
+                                        SteamGridDbManager::ArtworkKind kind) {
+    if (titleId == 0) return false;
+    namespace slots = steamgriddb::slots;
+    std::string source;
+    int cols = 1;
+    int rows = 1;
+    std::string label;
+    bool savePoster = false;
+    SteamGridDbManager::HeroPresentation presentation{};
+    using Kind = SteamGridDbManager::ArtworkKind;
+    switch (kind) {
+    case Kind::Poster:
+        // Single-row Poster crop — 2:3 frame, own metadata (not the tall 2x3 slot).
+        if (!SteamGridDbManager::hasPoster(titleId)) return false;
+        source = SteamGridDbManager::posterPath(titleId);
+        cols = 2;
+        rows = 3;
+        label = "Poster";
+        savePoster = true;
+        presentation = SteamGridDbManager::posterPresentation(titleId);
+        break;
+    case Kind::GridWide:
+        if (!SteamGridDbManager::hasGridWide(titleId)) return false;
+        source = SteamGridDbManager::gridWidePath(titleId);
+        cols = slots::kWideCropCols;
+        rows = slots::kWideCropRows;
+        presentation = SteamGridDbManager::slotPresentation(titleId, cols, rows);
+        break;
+    case Kind::Icon:
+    case Kind::GridSquare:
+        if (SteamGridDbManager::hasGridSquare(titleId))
+            source = SteamGridDbManager::gridSquarePath(titleId);
+        else if (SteamGridDbManager::hasIcon(titleId))
+            source = SteamGridDbManager::iconPath(titleId);
+        else
+            return false;
+        cols = slots::kSquareSmallCols;
+        rows = slots::kSquareSmallRows;
+        presentation = SteamGridDbManager::slotPresentation(titleId, cols, rows);
+        break;
+    default:
+        return false;
+    }
+    if (source.empty()) return false;
+    m_mode = Mode::Slot;
+    m_slotCols = cols;
+    m_slotRows = rows;
+    m_slotLabel = std::move(label);
+    m_savePosterPresentation = savePoster;
+    m_sourcePath = std::move(source);
+    m_titleId = titleId;
+    m_title = title;
+    m_portraitSlot = false;
+    m_landscape = presentation;
+    m_portrait = m_landscape;
+    m_adjusting = false;
+    m_focus = FocusItem::Preview;
+    m_sourceReady = false;
+    m_source = nxui::Texture{};
+    loadSourceTexture();
+    m_active = true;
+    setVisible(true);
+    return true;
 }
 
 void HeroCustomizeScreen::hide() {
@@ -133,11 +231,12 @@ void HeroCustomizeScreen::loadSourceTexture() {
     m_sourceReady = false;
     if (m_titleId == 0) return;
     m_source = nxui::Texture{};
-    m_sourceReady = m_source.loadFromFile(
-        m_gpu, m_renderer, SteamGridDbManager::heroPath(m_titleId), 960);
+    m_sourceReady = !m_sourcePath.empty()
+        && m_source.loadFromFile(m_gpu, m_renderer, m_sourcePath, 960);
 }
 
 void HeroCustomizeScreen::setPortraitSlot(bool portrait) {
+    if (m_mode == Mode::Slot) return;
     if (m_portraitSlot == portrait) return;
     if (m_adjusting)
         endAdjustKeep();
@@ -277,11 +376,36 @@ void HeroCustomizeScreen::saveAndClose() {
     if (m_adjusting)
         endAdjustKeep();
     if (m_titleId != 0) {
-        SteamGridDbManager::saveHeroPresentation(m_titleId, false, m_landscape);
-        SteamGridDbManager::saveHeroPresentation(m_titleId, true, m_portrait);
-        SteamGridDbManager::clearHeroDecodeCaches(m_titleId);
+        if (m_mode == Mode::Slot) {
+            if (m_savePosterPresentation) {
+                // New presentation uses a distinct cache key — do not wipe the
+                // tall 400x600 sidecars (that made crop-save stall on SD writes).
+                SteamGridDbManager::savePosterPresentation(m_titleId, m_landscape);
+                steamgriddb::artwork::removeFit(
+                    SteamGridDbManager::posterPath(m_titleId), 320, 480);
+            } else {
+                SteamGridDbManager::saveSlotPresentation(m_titleId, m_slotCols, m_slotRows,
+                                                         m_landscape);
+                if (m_slotCols > 0 && m_slotRows > 0) {
+                    const std::string overrideName =
+                        "slot_" + steamgriddb::slots::spanKey(m_slotCols, m_slotRows) + ".img";
+                    SteamGridDbManager::clearFileDecodeCaches(m_titleId, overrideName.c_str());
+                    // Tall inherit re-bakes poster.img into the slot canvas.
+                    if (steamgriddb::slots::familyForSpan(m_slotCols, m_slotRows)
+                        == steamgriddb::slots::ArtFamily::Tall)
+                        SteamGridDbManager::clearFileDecodeCaches(m_titleId, "poster.img");
+                    else if (steamgriddb::slots::familyForSpan(m_slotCols, m_slotRows)
+                             == steamgriddb::slots::ArtFamily::Wide)
+                        SteamGridDbManager::clearFileDecodeCaches(m_titleId, "gridwide.img");
+                }
+            }
+        } else {
+            SteamGridDbManager::saveHeroPresentation(m_titleId, false, m_landscape);
+            SteamGridDbManager::saveHeroPresentation(m_titleId, true, m_portrait);
+            SteamGridDbManager::clearHeroDecodeCaches(m_titleId);
+        }
         if (m_savedCb)
-            m_savedCb(m_titleId);
+            m_savedCb(m_titleId, m_savePosterPresentation);
     }
     hide();
     if (m_closedCb)
@@ -355,7 +479,9 @@ nxui::Rect HeroCustomizeScreen::previewFrame(const nxui::Rect& content) const {
     const float adjustBand = 28.f;
     const float availH = std::max(120.f, content.height - buttonBand - adjustBand);
     const float availW = content.width;
-    const float aspect = m_portraitSlot ? (9.f / 16.f) : (16.f / 9.f);
+    const float aspect = m_mode == Mode::Slot
+        ? static_cast<float>(m_slotCols) / static_cast<float>(std::max(1, m_slotRows))
+        : (m_portraitSlot ? (9.f / 16.f) : (16.f / 9.f));
     float w = availW;
     float h = w / aspect;
     if (h > availH) {
@@ -619,11 +745,19 @@ void HeroCustomizeScreen::onRender(nxui::Renderer& renderer) {
                                     kPanelRadius - 1.f, 1.4f);
 
     if (m_font) {
-        const std::string heading = i18n.tr("game.steamgriddb.customize_hero", "Customize Hero");
+        const std::string heading = m_mode == Mode::Slot
+            ? i18n.tr("game.artwork.adjust_title", "Adjust Artwork")
+            : i18n.tr("game.steamgriddb.customize_hero", "Customize Hero");
         renderer.drawText(heading, {panel.x + kInnerPad, panel.y + 28.f}, m_font,
                           m_theme->textPrimary, 1.0f);
         if (!m_title.empty()) {
-            const std::string title = ellipsize(m_font, m_title, panel.width - kInnerPad * 2.f, 0.72f);
+            const std::string slotTag = !m_slotLabel.empty()
+                ? m_slotLabel
+                : steamgriddb::slots::spanKey(m_slotCols, m_slotRows);
+            const std::string shown = m_mode == Mode::Slot
+                ? m_title + " · " + slotTag
+                : m_title;
+            const std::string title = ellipsize(m_font, shown, panel.width - kInnerPad * 2.f, 0.72f);
             renderer.drawText(title, {panel.x + kInnerPad, panel.y + 58.f}, m_font,
                               m_theme->textSecondary, 0.72f);
         }
@@ -638,7 +772,12 @@ void HeroCustomizeScreen::onRender(nxui::Renderer& renderer) {
     renderer.drawRoundedRectOutline(tabs, m_theme->panelBorder.withAlpha(0.30f),
                                     topRail ? 20.f : 24.f, 1.f);
 
-    const std::string landLabel = i18n.tr("game.steamgriddb.hero_slot_landscape", "Landscape");
+    const bool slotMode = m_mode == Mode::Slot;
+    const std::string landLabel = slotMode
+        ? (!m_slotLabel.empty()
+               ? m_slotLabel
+               : steamgriddb::slots::spanKey(m_slotCols, m_slotRows))
+        : i18n.tr("game.steamgriddb.hero_slot_landscape", "Landscape");
     const std::string portLabel = i18n.tr("game.steamgriddb.hero_slot_portrait", "Portrait");
     if (topRail) {
         const float gap = 8.f;
@@ -647,16 +786,18 @@ void HeroCustomizeScreen::onRender(nxui::Renderer& renderer) {
         const nxui::Rect port{land.right() + gap, land.y, tabW, tabH};
         drawTab(renderer, land, landLabel, !m_portraitSlot,
                 m_focus == FocusItem::Tabs && !m_portraitSlot && !m_adjusting);
-        drawTab(renderer, port, portLabel, m_portraitSlot,
-                m_focus == FocusItem::Tabs && m_portraitSlot && !m_adjusting);
+        if (!slotMode)
+            drawTab(renderer, port, portLabel, m_portraitSlot,
+                    m_focus == FocusItem::Tabs && m_portraitSlot && !m_adjusting);
     } else {
         const nxui::Rect land{tabs.x + kTabRailInset, tabs.y + kTabRailInset,
                               tabs.width - kTabRailInset * 2.f, tabH};
         const nxui::Rect port{land.x, land.bottom() + kTabCardGap, land.width, tabH};
         drawTab(renderer, land, landLabel, !m_portraitSlot,
                 m_focus == FocusItem::Tabs && !m_portraitSlot && !m_adjusting);
-        drawTab(renderer, port, portLabel, m_portraitSlot,
-                m_focus == FocusItem::Tabs && m_portraitSlot && !m_adjusting);
+        if (!slotMode)
+            drawTab(renderer, port, portLabel, m_portraitSlot,
+                    m_focus == FocusItem::Tabs && m_portraitSlot && !m_adjusting);
     }
 
     const nxui::Rect content = contentRect(panel);

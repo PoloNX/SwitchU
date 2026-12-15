@@ -9,6 +9,7 @@ namespace settings::widgets {
 struct SettingWidgetContext {
     nxui::Font** font = nullptr;
     nxui::Font** smallFont = nullptr;
+    nxui::Font** iconFont = nullptr;
     const nxui::Theme** theme = nullptr;
 };
 
