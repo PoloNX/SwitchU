@@ -3080,6 +3080,8 @@ void WiiUMenuApp::showGameContextMenu(GlossyIcon* icon) {
                 buildArtworkState(titleId, sizeIndex));
             focusManager().setFocus(m_gameOptions.get());
         }
+        // Retarget HOME blue ring to the new span (Preview / stay-open resize).
+        updateCursor();
     });
     m_gameOptions->onCloseSoftware([this]() {
         if (m_launcher.isTerminatePending())
@@ -3204,6 +3206,7 @@ void WiiUMenuApp::showFolderContextMenu(std::uint32_t folderId) {
         showFocusedSteamGridDbArtwork(true);
         if (m_folderOptions && m_folderOptions->isActive())
             focusManager().setFocus(m_folderOptions.get());
+        updateCursor();
     });
     m_folderOptions->onStyleChange([this](int styleIndex) {
         const int clamped = std::clamp(styleIndex, 0, switchu::folders::kFolderStyleCount - 1);
@@ -3927,7 +3930,58 @@ void WiiUMenuApp::updateCursor() {
         m_cursor->setVisible(false); // it would sit at the landing spot
         return;
     }
-    if (m_navigator.route() != switchu::navigation::Route::Home ||
+
+    const auto route = m_navigator.route();
+    // Tile Size / folder resize keeps Game/Folder Options open while HOME
+    // peeks through Preview. Frame the edited title so the blue ring tracks
+    // the live span instead of freezing at the size when the menu opened.
+    const bool optionsPreviewRoute =
+        route == switchu::navigation::Route::GameOptions
+        || route == switchu::navigation::Route::FolderOptions;
+    if (optionsPreviewRoute) {
+        const std::uint64_t titleId =
+            route == switchu::navigation::Route::GameOptions
+                ? m_gameOptionsTitleId
+                : folderTitleId(m_folderOptionsId);
+        const int idx = (titleId != 0 && m_grid) ? findTitleIndex(titleId) : -1;
+        GlossyIcon* icon = nullptr;
+        if (idx >= 0) {
+            const auto& icons = m_grid->allIcons();
+            if (idx < (int)icons.size())
+                icon = icons[static_cast<std::size_t>(idx)].get();
+        }
+        if (!icon) {
+            m_cursor->setVisible(false);
+            return;
+        }
+        nxui::Rect fr = icon->focusRect();
+        float corner = m_theme.cursorCornerRadius;
+        const int cols = icon->gridSpanColumns();
+        const int rows = icon->gridSpanRows();
+        const bool outsideFit =
+            switchu::widgets::isTallPosterGameTile(cols, rows)
+            || switchu::widgets::isLandscapeWideGameTile(cols, rows);
+        if (outsideFit) {
+            const float fs = std::max(icon->focusScaleValue(),
+                                      icon->focusScaleTarget());
+            if (fs > 1.001f) {
+                const float w = fr.width * fs;
+                const float h = fr.height * fs;
+                fr.x += (fr.width - w) * 0.5f;
+                fr.y += (fr.height - h) * 0.5f;
+                fr.width = w;
+                fr.height = h;
+            }
+            corner = icon->cornerRadius();
+            m_cursor->moveTo(fr, corner, 0.f);
+        } else {
+            m_cursor->moveTo(fr.expanded(4.f), 0.f);
+        }
+        m_cursor->setVisible(true);
+        return;
+    }
+
+    if (route != switchu::navigation::Route::Home ||
         (m_dialog && m_dialog->isActive()) ||
         (m_progressDialog && m_progressDialog->isActive()) ||
         (m_userSelect && m_userSelect->isActive()))

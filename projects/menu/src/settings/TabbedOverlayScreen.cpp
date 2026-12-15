@@ -1699,7 +1699,7 @@ void TabbedOverlayScreen::drawContent(nxui::Renderer& ren, const nxui::Rect& pan
         if (!selected) {
             // Tile Size preview keeps the size grid readable while chrome peeks.
             if (peek > 0.01f && items[i].peekRetainSiblings)
-                rowOpacity *= (0.42f + 0.58f * chrome);
+                rowOpacity *= (0.68f + 0.32f * chrome);
             else
                 rowOpacity *= chrome;
         }
