@@ -135,7 +135,10 @@ Browse the live catalogue, edit themes with a live preview (colours, backgrounds
 
 Stream the SwitchU HOME menu to a PC over USB with **[Switch Frame Tap](https://github.com/TomasUribe/switch-frame-tap)** (v0.7.24 or later for HOME audio and screen-off while streaming).
 
-1. Install Frame Tap per its release notes.
+> [!WARNING]
+> Prefer a **stable** Frame Tap release (**v0.7.26** or earlier). **v0.7.27-beta** builds can freeze or blackscreen on title launch (SwitchU still hands off correctly). Confirmed: blackscreen on **v0.7.27-beta3**, launches fine after downgrade to **v0.7.26**. See [switch-frame-tap#155](https://github.com/TomasUribe/switch-frame-tap/issues/155).
+
+1. Install Frame Tap per its release notes (avoid 0.7.27-beta until Tomas ships a fix).
 2. In **Frame Tap Manager → Beta**, turn **Stream the HOME menu** on.
 3. Reboot, then connect the Viewer.
 
@@ -147,6 +150,7 @@ SwitchU turns on **Battery Saver** automatically while the Viewer needs memory, 
 
 - Some settings are not implemented yet.
 - Heavy sysmodule stacks can run HOME short of memory, causing failed boots, black screens or a stopped clock. Trim your stack, or try [Born to Honk's Atmosphère fork](https://github.com/borntohonk/Atmosphere/releases/tag/1.12.1+), which can reclaim more memory on firmware 20+ and doesn't need sys-patch.
+- **Frame Tap v0.7.27-beta:** title launch can hang/blackscreen while SwitchU is fine — stay on **v0.7.26** (or disable FT `boot2.flag`) until a fixed release; details in [switch-frame-tap#155](https://github.com/TomasUribe/switch-frame-tap/issues/155).
 - Screenshots may lag the newest UI; see the [release notes](https://github.com/PoloNX/SwitchU/releases) for the latest visuals.
 
 ## 🤝 Contributing
