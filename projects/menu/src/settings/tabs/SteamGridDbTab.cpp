@@ -165,10 +165,11 @@ SettingsScreen::Tab settings::tabs::SteamGridDbTab::build(SettingsScreen& screen
 
     SettingItem blurPreview;
     blurPreview.type = ItemType::Toggle;
-    blurPreview.label = i18n.tr("settings.steamgriddb.hero_blur_preview", "Preview");
+    blurPreview.label = i18n.tr("settings.steamgriddb.hero_blur_preview",
+                                "Preview Hero backdrop blur");
     blurPreview.description = i18n.tr(
         "settings.steamgriddb.hero_blur_preview_desc",
-        "Peek HOME while adjusting blur.");
+        "Peek HOME behind Settings while dragging the blur slider.");
     blurPreview.boolVal = screen.m_steamGridDbHeroBlurPreview;
     blurPreview.anim01 = blurPreview.boolVal ? 1.f : 0.f;
     blurPreview.indentLevel = 2;
@@ -177,7 +178,15 @@ SettingsScreen::Tab settings::tabs::SteamGridDbTab::build(SettingsScreen& screen
         screen.m_steamGridDbHeroBlurPreview = self.boolVal;
         if (screen.m_steamGridDbHeroBlurPreviewCb)
             screen.m_steamGridDbHeroBlurPreviewCb(self.boolVal);
-        screen.rebuildCurrentTab();
+        // Patch peek in place — rebuildCurrentTab() reloads every lazy Settings
+        // tab and jumps focus/scroll back to the top.
+        if (screen.m_tabIndex >= 0
+            && screen.m_tabIndex < static_cast<int>(screen.m_tabs.size())) {
+            for (auto& item : screen.m_tabs[static_cast<std::size_t>(screen.m_tabIndex)].items) {
+                if (item.type == ItemType::Slider && item.indentLevel == 1)
+                    item.peekBackground = self.boolVal;
+            }
+        }
     };
     tab.items.push_back(std::move(blurPreview));
 
