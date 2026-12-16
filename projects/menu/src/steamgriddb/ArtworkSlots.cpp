@@ -4,12 +4,41 @@
 
 #include <algorithm>
 #include <cmath>
-#include <filesystem>
-#include <system_error>
+#include <cstdint>
+#include <mutex>
+#include <unordered_map>
 
 namespace steamgriddb::slots {
+namespace {
 
-SlotFace resolveSlotFace(std::uint64_t titleId, int cols, int rows) {
+// resolveSlotFace used to open metadata.json + stat grid/hero/poster on every
+// folder-cover probe. Cache the answer for the process lifetime (same policy as
+// hasPoster): HOME relaunches pick up external SD edits; writes go through
+// invalidatePosterPresence → invalidateSlotFaceCache.
+struct FaceKey {
+    std::uint64_t titleId = 0;
+    int cols = 0;
+    int rows = 0;
+    bool operator==(const FaceKey& o) const {
+        return titleId == o.titleId && cols == o.cols && rows == o.rows;
+    }
+};
+struct FaceKeyHash {
+    std::size_t operator()(const FaceKey& k) const noexcept {
+        std::size_t h = static_cast<std::size_t>(k.titleId);
+        h ^= static_cast<std::size_t>(k.cols) * 0x9e3779b97f4a7c15ULL
+            + (h << 6) + (h >> 2);
+        h ^= static_cast<std::size_t>(k.rows) * 0x9e3779b97f4a7c15ULL
+            + (h << 6) + (h >> 2);
+        return h;
+    }
+};
+
+std::mutex g_faceMutex;
+std::unordered_map<FaceKey, SlotFace, FaceKeyHash> g_faceCache;
+std::uint64_t g_faceGen = 0;
+
+SlotFace resolveSlotFaceUncached(std::uint64_t titleId, int cols, int rows) {
     SlotFace face;
     if (titleId == 0) return face;
     const ArtFamily family = familyForSpan(cols, rows);
@@ -23,16 +52,14 @@ SlotFace resolveSlotFace(std::uint64_t titleId, int cols, int rows) {
         SteamGridDbManager::slotInfo(titleId, shared.cols, shared.rows);
     face.presentation = exact.hasPresentation ? exact.presentation
                                               : sharedInfo.presentation;
-    std::error_code ec;
     const float aspect = gameTileAspect(cols, rows);
     if (family == ArtFamily::Wide) {
         face.tall = false;
-        if (std::filesystem::is_regular_file(
-                       SteamGridDbManager::gridWidePath(titleId), ec)) {
+        // Reuse hasPoster-style presence cache instead of raw SD stats.
+        if (SteamGridDbManager::hasGridWide(titleId)) {
             face.path = SteamGridDbManager::gridWidePath(titleId);
             face.complete = true;
-        } else if (std::filesystem::is_regular_file(
-                       SteamGridDbManager::heroPath(titleId), ec)) {
+        } else if (SteamGridDbManager::hasHeroFile(titleId)) {
             face.path = SteamGridDbManager::heroPath(titleId);
             face.complete = false;
         }
@@ -60,8 +87,7 @@ SlotFace resolveSlotFace(std::uint64_t titleId, int cols, int rows) {
         if (!sharedInfo.overridePath.empty()) {
             face.path = sharedInfo.overridePath;
             face.complete = true;
-        } else if (std::filesystem::is_regular_file(
-                       SteamGridDbManager::posterPath(titleId), ec)) {
+        } else if (SteamGridDbManager::hasPoster(titleId)) {
             face.path = SteamGridDbManager::posterPath(titleId);
             face.complete = true;
         }
@@ -69,6 +95,32 @@ SlotFace resolveSlotFace(std::uint64_t titleId, int cols, int rows) {
         face.width = std::max(64, static_cast<int>(std::lround(
             600.0 * static_cast<double>(aspect))));
     }
+    return face;
+}
+
+} // namespace
+
+void invalidateSlotFaceCache() {
+    std::lock_guard<std::mutex> lock(g_faceMutex);
+    g_faceCache.clear();
+    ++g_faceGen;
+}
+
+SlotFace resolveSlotFace(std::uint64_t titleId, int cols, int rows) {
+    if (titleId == 0) return {};
+    const FaceKey key{titleId, cols, rows};
+    std::uint64_t gen = 0;
+    {
+        std::lock_guard<std::mutex> lock(g_faceMutex);
+        const auto it = g_faceCache.find(key);
+        if (it != g_faceCache.end())
+            return it->second;
+        gen = g_faceGen;
+    }
+    SlotFace face = resolveSlotFaceUncached(titleId, cols, rows);
+    std::lock_guard<std::mutex> lock(g_faceMutex);
+    if (gen == g_faceGen)
+        g_faceCache.emplace(key, face);
     return face;
 }
 

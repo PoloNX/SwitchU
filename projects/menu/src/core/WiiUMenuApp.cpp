@@ -1198,6 +1198,7 @@ bool WiiUMenuApp::onCreate() {
     m_config.load();
     m_appLayoutMode = m_config.appLayoutMode;
     m_iconStreamer.setCarouselWarmFloor(m_appLayoutMode == AppLayoutMode::DynamicLine);
+    m_iconStreamer.setPageWrap(infiniteScrollActive());
     loadMenuLayout();
     if (!m_folderStore.load())
         DebugLog::log("[folders] store unavailable; continuing with an empty folder list");
@@ -2374,6 +2375,7 @@ void WiiUMenuApp::showHomeLayoutMenu() {
                 if (m_themeShop)
                     m_themeShop->setInfiniteScrollGridState(self.boolVal);
             }
+            m_iconStreamer.setPageWrap(infiniteScrollActive());
             m_config.save();
         };
         items.push_back(std::move(it));
@@ -4098,6 +4100,7 @@ void WiiUMenuApp::completeDisplayModelApply(
             page = m_grid->currentPage();
             pageSize = std::max(1, m_grid->iconsPerPage());
         }
+        m_iconStreamer.setPageWrap(infiniteScrollActive());
         m_iconStreamer.onPageChanged(page, pageSize, app().gpu(), app().renderer(),
                                      m_grid->allIcons());
         // A view toggle started from Change View keeps the ring on that button;
@@ -5710,6 +5713,7 @@ void WiiUMenuApp::configureDynamicLineNavigation(bool animateSidebar) {
         m_grid->setDynamicLineDownTarget(nullptr);
         m_grid->setLineWrap(m_config.infiniteScrollDynamicLine);
     }
+    m_iconStreamer.setPageWrap(infiniteScrollActive());
 
     if (inFolder) {
         // Compact top chrome: clock + Change View (+ profile/battery). No
@@ -6593,7 +6597,7 @@ void WiiUMenuApp::syncSingleRowPosterPresentation(bool forceReloadIcons) {
         }
     } else {
         // Grid / non-poster: cold-load every folder on the current page so
-        // multi-cell peeks are not half-blank until focus. Off-page drips in.
+        // multi-cell peeks are not blank until focus. Off-page drips in.
         warmFolderCoversOnCurrentPage(/*allowColdLoad=*/true);
         m_pendingFolderCoverFill = true;
         m_pendingFolderCoverNext = 0;
@@ -7145,6 +7149,7 @@ void WiiUMenuApp::finishCloseFolder(std::uint32_t oldId, bool preserveEditMode) 
     // budget as single-row — never a full-library sweep here.
     if (m_grid && !leaveSplashActive()) {
         if (m_appLayoutMode == AppLayoutMode::Grid && !preferSingleRowPosters()) {
+            // In-view folders should paint immediately (not wait on focus fill).
             warmFolderCoversOnCurrentPage(/*allowColdLoad=*/true);
             m_pendingFolderCoverSkipRadius = -1;
         } else {
@@ -7557,13 +7562,18 @@ void WiiUMenuApp::prefetchFolderCoverDecodes(int focus, int maxInFlight) {
 
     const int total = m_model.count();
     const int anchor = (focus >= 0 && focus < total) ? focus : 0;
+    // Near-focus only — a full-library hasFaceArt walk every fill frame was a
+    // multi-hundred-ms tax with large folder counts (Beruchan #251).
+    const int scanRadius = std::max(8, m_grid->iconsPerPage());
+    const int scanBegin = std::max(0, anchor - scanRadius);
+    const int scanEnd = std::min(total, anchor + scanRadius + 1);
     struct Candidate { int dist; std::uint64_t titleId; bool poster; };
     std::vector<Candidate> candidates;
     const bool singleRowPosters = preferSingleRowPosters();
     const bool styleAllowsCover = switchu::folders::folderShouldShowCover(
         m_config.folderStyle, m_config.folderShowCover);
     const auto& icons = m_grid->allIcons();
-    for (int i = 0; i < total && i < static_cast<int>(icons.size()); ++i) {
+    for (int i = scanBegin; i < scanEnd && i < static_cast<int>(icons.size()); ++i) {
         if (!folderTileNeedsArt(i))
             continue;
         const std::uint64_t pseudo = m_model.at(i).titleId;
@@ -7736,6 +7746,31 @@ bool WiiUMenuApp::folderTileNeedsArt(int index) const {
     const auto& icon = icons[static_cast<std::size_t>(index)];
     if (icon->folderCoverIsPoster() && icon->folderCoverTexture())
         return false;
+
+    // Layout art-kind flips reuse the same GlossyIcon: a complete 1×3 live
+    // peek stack must not look "done" when single-row wants a 2×3 composite
+    // (and the reverse). Open/close used to be the only path that cleared.
+    const bool preferPoster = preferSingleRowPosters();
+    if (preferPoster) {
+        if (icon->folderPeekCount() > 0 && !icon->folderPeekComposite())
+            return true;
+    } else if (icon->folderPeekComposite()) {
+        return true;
+    }
+
+    // Peek mosaic for this span changed (e.g. 4×1 now wants 3×2 / 6 peeks).
+    if (!preferPoster && icon->folderPeekCount() > 0
+        && !icon->folderPeekComposite()) {
+        int wantCols = 0, wantRows = 0;
+        switchu::folders::folderPeekGridForSpan(
+            std::max(1, icon->gridSpanColumns()),
+            std::max(1, icon->gridSpanRows()),
+            wantCols, wantRows);
+        if (icon->folderPeekColumns() != wantCols
+            || icon->folderPeekRows() != wantRows)
+            return true;
+    }
+
     if (icon->folderPeekComposite() && icon->folderCoverTexture())
         return false;
 
@@ -8055,6 +8090,9 @@ void WiiUMenuApp::warmFolderCoversOnCurrentPage(bool allowColdLoad) {
     for (int i = start; i < end; ++i) {
         if (!m_model.at(i).isFolder())
             continue;
+        // Skip tiles already painted — apply clears peeks before reattach.
+        if (!folderTileNeedsArt(i))
+            continue;
         applyFolderCoversToIcons(i, 0, allowColdLoad);
     }
     m_lastFolderCoverWarmPage = page;
@@ -8260,6 +8298,12 @@ void WiiUMenuApp::applyFolderCoversToIcons(int centerIndex, int radius,
         if (!m_model.at(i).isFolder() || !icons[static_cast<std::size_t>(i)])
             continue;
         auto& icon = icons[static_cast<std::size_t>(i)];
+        // Bounded warm/fill: do not clear peeks and re-stat face art for tiles
+        // the outward walker already finished (page turns used to hitch here).
+        if (centerIndex >= 0 && radius >= 0 && !folderTileNeedsArt(i)) {
+            icon->setFolderShowCover(m_config.folderShowCover);
+            continue;
+        }
         icon->setFolderShowCover(m_config.folderShowCover);
         icon->clearFolderPeeks();
         icon->setFolderCoverIsPoster(false);
@@ -8347,16 +8391,35 @@ void WiiUMenuApp::applyFolderCoversToIcons(int centerIndex, int radius,
             const int want = std::min(peekCols * peekRows, switchu::folders::kFolderPeekMax);
             std::array<nxui::Texture*, switchu::folders::kFolderPeekMax> peeks{};
             int peekCount = 0;
+            // Single-folder applies (page warm / outward fill index) complete the
+            // stack so in-view covers aren't blank until focus. Radius warms keep
+            // a small cold budget so morph/soft-land frames stay cheap (#251).
+            const int maxColdPeeks = (radius == 0)
+                ? switchu::folders::kFolderPeekMax : 2;
+            int coldPeeks = 0;
             if (const auto* folder = m_folderStore.find(folderId)) {
                 for (const std::uint64_t titleId : folder->titleIds) {
                     if (titleId == 0)
                         continue;
                     if (peekCount >= want)
                         break;
-                    if (auto* tex = folderPeekTexture(titleId, true, allowColdLoad))
-                        peeks[static_cast<std::size_t>(peekCount++)] = tex;
-                    else if (!allowColdLoad)
+                    const bool owned = [&]() {
+                        const auto it = m_folderPeekCache.find(titleId);
+                        return it != m_folderPeekCache.end() && it->second
+                            && it->second->valid();
+                    }();
+                    const bool canCold = allowColdLoad
+                        && coldPeeks < maxColdPeeks;
+                    if (!owned && allowColdLoad && !canCold)
                         break;
+                    if (auto* tex = folderPeekTexture(titleId, true, canCold)) {
+                        peeks[static_cast<std::size_t>(peekCount++)] = tex;
+                        if (!owned && m_folderPeekCache.count(titleId)
+                            && !m_folderPeekBorrowed.count(titleId))
+                            ++coldPeeks;
+                    } else if (!canCold) {
+                        break;
+                    }
                 }
             }
             icon->setFolderPeekGrid(peekCols, peekRows);
@@ -8372,10 +8435,12 @@ void WiiUMenuApp::applyFolderCoversToIcons(int centerIndex, int radius,
                 }
                 return 0;
             }();
-            // Complete stacks, or a cold-load pass (even partial), mark done so
-            // the outward fill can move on. Focus warm retries partials.
-            if (peekCount >= memberCap || allowColdLoad)
+            // Complete stacks are done. Partial cold progress stays eligible so
+            // the next frame continues the same folder instead of hitching once.
+            if (peekCount >= memberCap)
                 markFolderCoverFilled(i);
+            else if (allowColdLoad && coldPeeks == 0)
+                markFolderCoverFilled(i); // nothing left to decode
             continue;
         }
 
@@ -11666,7 +11731,7 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
             m_pendingFolderCoverNext = 0;
             ensureFolderCoverFillDoneSize();
             // Do not fake-mark a skip radius as filled — that left blank peeks
-            // sticky until focus. Warm the visible page, then drip the rest.
+            // sticky until focus. Cold-warm the visible page, then drip the rest.
             if (m_appLayoutMode == AppLayoutMode::Grid && !preferSingleRowPosters())
                 warmFolderCoversOnCurrentPage(/*allowColdLoad=*/true);
             else if (m_grid)
@@ -11677,8 +11742,8 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
     }
 
     // Outward fill from live focus; composites attach via pump when baked.
-    // Grid peeks: up to 4 folders/frame so a busy page catches up without
-    // waiting on focus. Single-row composites stay at 1 (bake/pump heavy).
+    // Grid: 1 folder/frame (each may still cold-load up to 2 peeks). Was 4 and
+    // hitching ~300ms/frame on dense folder libraries (#251). Single-row: 1.
     if (m_pendingFolderCoverFill && m_grid
         && m_deferredInitialAssetFrames <= 0
         && m_folderCoverFillDelayFrames <= 0
@@ -11687,9 +11752,7 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
         // frames must stay cheap. The post-morph arm restarts the walk.
         && !m_grid->isLayoutMorphing()) {
         const int focus = m_grid->focusedGlobalIndex();
-        const int budget =
-            (m_appLayoutMode == AppLayoutMode::Grid && !preferSingleRowPosters())
-                ? 4 : 1;
+        const int budget = 1;
         prefetchFolderCoverDecodes(focus, 2);
         for (int n = 0; n < budget; ++n) {
             const int index = nextFolderCoverFillIndex(focus);

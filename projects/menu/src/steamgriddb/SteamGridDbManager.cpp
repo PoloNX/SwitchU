@@ -420,9 +420,13 @@ std::unordered_map<std::uint64_t, PresenceBits> g_posterPresence;
 std::uint64_t g_posterPresenceGen = 0;
 
 void invalidatePosterPresence() {
-    std::lock_guard<std::mutex> lock(g_posterPresenceMutex);
-    g_posterPresence.clear();
-    ++g_posterPresenceGen;
+    {
+        std::lock_guard<std::mutex> lock(g_posterPresenceMutex);
+        g_posterPresence.clear();
+        ++g_posterPresenceGen;
+    }
+    // Face resolution keys off the same SD files / metadata writes.
+    steamgriddb::slots::invalidateSlotFaceCache();
 }
 
 template <typename Probe>

@@ -175,6 +175,9 @@ struct SlotFace {
 SlotFace resolveSlotFace(std::uint64_t titleId, int cols, int rows);
 steamgriddb::artwork::DecodedImage decodeSlotFace(const SlotFace& face);
 
+/// Drop cached resolveSlotFace answers (artwork add/remove / presentation edits).
+void invalidateSlotFaceCache();
+
 /// True when a wide/tall span has an override or resolvable parent (incl. hero fallback).
 inline bool hasFaceArt(std::uint64_t titleId, int cols, int rows) {
     return !resolveSlotFace(titleId, cols, rows).path.empty();

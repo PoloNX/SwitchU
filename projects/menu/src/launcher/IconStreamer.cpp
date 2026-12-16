@@ -494,9 +494,25 @@ void IconStreamer::onPageChanged(int currentPage, int iconsPerPage,
     int cacheEndPage    = std::min(totalPages - 1, currentPage + cacheRadius);
     int cacheStartApp   = cacheStartPage * iconsPerPage;
     int cacheEndApp     = std::min(totalApps, (cacheEndPage + 1) * iconsPerPage);
+    const bool wrapPages = m_pageWrap && totalPages > 1;
+    auto circularPageDist = [](int a, int b, int total) {
+        const int d = std::abs(a - b);
+        return std::min(d, total - d);
+    };
+    auto appInCacheWindow = [&](int app) {
+        if (app < 0 || app >= totalApps)
+            return false;
+        if (app == m_pinnedIndex)
+            return true;
+        if (!wrapPages)
+            return app >= cacheStartApp && app < cacheEndApp;
+        const int page = app / iconsPerPage;
+        return circularPageDist(page, currentPage, totalPages) <= cacheRadius;
+    };
 
     // 1. Evict textures outside the local page window. This keeps GPU memory
-    //    bounded while preserving quick navigation to nearby pages.
+    //    bounded while preserving quick navigation to nearby pages. With page
+    //    wrap, the window is circular so last↔first slides keep both ends.
     for (int i = 0; i < (int)m_pool.size(); ++i) {
         if (!m_pool[i])
             continue;
@@ -505,7 +521,7 @@ void IconStreamer::onPageChanged(int currentPage, int iconsPerPage,
         if (app < 0 || app == m_pinnedIndex)
             continue;
 
-        if (app < cacheStartApp || app >= cacheEndApp) {
+        if (!appInCacheWindow(app)) {
             if (app < (int)allIcons.size())
                 allIcons[app]->setTexture(nullptr);
             if (app < (int)m_appToSlot.size())
@@ -519,10 +535,12 @@ void IconStreamer::onPageChanged(int currentPage, int iconsPerPage,
     //    folder/model rebuild GlossyIcons are new widgets; only rebinding the
     //    focused tile left neighbours blank until they gained focus. Cover the
     //    whole hot window so single-row neighbours keep their art.
-    for (int i = cacheStartApp; i < cacheEndApp; ++i) {
+    auto reattachApp = [&](int i) {
+        if (i < 0 || i >= (int)m_appToSlot.size())
+            return;
         int slotIdx = m_appToSlot[i];
         if (slotIdx < 0)
-            continue;
+            return;
 
         bool validSlot = slotIdx < (int)m_pool.size() &&
                          m_pool[slotIdx] &&
@@ -535,6 +553,19 @@ void IconStreamer::onPageChanged(int currentPage, int iconsPerPage,
             m_appToSlot[i] = -1;
             if (i < (int)allIcons.size())
                 allIcons[i]->setTexture(nullptr);
+        }
+    };
+    if (!wrapPages) {
+        for (int i = cacheStartApp; i < cacheEndApp; ++i)
+            reattachApp(i);
+    } else {
+        for (int page = 0; page < totalPages; ++page) {
+            if (circularPageDist(page, currentPage, totalPages) > cacheRadius)
+                continue;
+            const int start = page * iconsPerPage;
+            const int end = std::min(totalApps, start + iconsPerPage);
+            for (int i = start; i < end; ++i)
+                reattachApp(i);
         }
     }
 
@@ -584,7 +615,7 @@ void IconStreamer::onPageChanged(int currentPage, int iconsPerPage,
         auto titleIt = std::find(m_titleIds.begin(), m_titleIds.end(), titleId);
         const int appIndex = titleIt == m_titleIds.end()
             ? -1 : static_cast<int>(titleIt - m_titleIds.begin());
-        const bool stillWanted = appIndex >= cacheStartApp && appIndex < cacheEndApp;
+        const bool stillWanted = appInCacheWindow(appIndex);
         auto state = std::move(pending.state);
         m_pendingDecodes[pendingIndex] = std::move(m_pendingDecodes.back());
         m_pendingDecodes.pop_back();
@@ -674,10 +705,34 @@ void IconStreamer::onPageChanged(int currentPage, int iconsPerPage,
     if (iconsPerPage == 1) {
         loadOrder.push_back(visibleStartApp);
         for (int distance = 1; distance <= cacheRadius; ++distance) {
-            if (visibleStartApp + distance < cacheEndApp)
-                loadOrder.push_back(visibleStartApp + distance);
-            if (visibleStartApp - distance >= cacheStartApp)
-                loadOrder.push_back(visibleStartApp - distance);
+            if (wrapPages) {
+                const int hi = (visibleStartApp + distance) % totalApps;
+                const int lo = (visibleStartApp - distance % totalApps + totalApps) % totalApps;
+                loadOrder.push_back(hi);
+                if (lo != hi)
+                    loadOrder.push_back(lo);
+            } else {
+                if (visibleStartApp + distance < cacheEndApp)
+                    loadOrder.push_back(visibleStartApp + distance);
+                if (visibleStartApp - distance >= cacheStartApp)
+                    loadOrder.push_back(visibleStartApp - distance);
+            }
+        }
+    } else if (wrapPages) {
+        // Visible page first, then circular neighbours so wrap ends stay warm.
+        for (int appIndex = visibleStartApp; appIndex < visibleEndApp; ++appIndex)
+            loadOrder.push_back(appIndex);
+        for (int distance = 1; distance <= cacheRadius; ++distance) {
+            for (const int page : {
+                     (currentPage + distance) % totalPages,
+                     (currentPage - distance % totalPages + totalPages) % totalPages }) {
+                if (circularPageDist(page, currentPage, totalPages) != distance)
+                    continue;
+                const int start = page * iconsPerPage;
+                const int end = std::min(totalApps, start + iconsPerPage);
+                for (int appIndex = start; appIndex < end; ++appIndex)
+                    loadOrder.push_back(appIndex);
+            }
         }
     } else {
         for (int appIndex = visibleStartApp; appIndex < visibleEndApp; ++appIndex)

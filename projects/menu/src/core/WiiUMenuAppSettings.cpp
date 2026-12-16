@@ -2911,6 +2911,7 @@ void WiiUMenuApp::createThemeShop() {
         if (m_config.infiniteScrollGrid == enabled)
             return;
         m_config.infiniteScrollGrid = enabled;
+        m_iconStreamer.setPageWrap(infiniteScrollActive());
         m_config.save();
     });
     m_themeShop->onInfiniteScrollDynamicLineChange([this](bool enabled) {
@@ -2919,6 +2920,7 @@ void WiiUMenuApp::createThemeShop() {
         m_config.infiniteScrollDynamicLine = enabled;
         if (m_grid)
             m_grid->setLineWrap(enabled);
+        m_iconStreamer.setPageWrap(infiniteScrollActive());
         m_config.save();
     });
     m_themeShop->onGiftWrapNewInstallsChange([this](bool enabled) {

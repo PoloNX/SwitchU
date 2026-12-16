@@ -94,6 +94,12 @@ public:
     void setPageCacheRadiusCap(int radius);
     int pageCacheRadiusCap() const { return m_pageCacheRadiusCap; }
 
+    // When infinite scroll wraps last↔first, treat the page window as circular
+    // so the outgoing page is not evicted mid-slide (and the opposite end stays
+    // warm for the next wrap).
+    void setPageWrap(bool wrap) { m_pageWrap = wrap; }
+    bool pageWrap() const { return m_pageWrap; }
+
     // Single-row carousel: keep the visible ~5-up shelf (±2) warm even when
     // soft-landing / light-path caps would otherwise shrink radius.
     void setCarouselWarmFloor(bool enabled) { m_carouselWarmFloor = enabled; }
@@ -259,5 +265,6 @@ private:
         return clampRadius(steady);
     }
     int m_pageCacheRadiusCap = -1;
+    bool m_pageWrap = false;
     static constexpr std::uint64_t kGpuImageReserve = 4u * 1024u * 1024u;
 };
