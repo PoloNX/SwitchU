@@ -207,7 +207,8 @@ void FolderOptionsScreen::buildTabs() {
             if (m_tileSizePreviewCb)
                 m_tileSizePreviewCb(enabled);
             rebuildTabsPreservingFocus();
-        });
+        },
+        m_gridColumns, m_gridRows);
     m_tabs.push_back(std::move(tile));
 
     Tab artwork;

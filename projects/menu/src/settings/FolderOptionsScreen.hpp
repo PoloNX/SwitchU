@@ -3,6 +3,7 @@
 #include "ArtworkTabItems.hpp"
 #include "TabbedOverlayScreen.hpp"
 #include <nxui/core/Texture.hpp>
+#include <algorithm>
 #include <cstdint>
 
 class FolderOptionsScreen final : public TabbedOverlayScreen {
@@ -35,6 +36,10 @@ public:
     void onSizeChange(IntCb cb) { m_sizeCb = std::move(cb); }
     void onTileSizeChange(IntCb cb) { m_tileSizeCb = std::move(cb); }
     void setTileSizePreviewState(bool enabled) { m_tileSizePreview = enabled; }
+    void setGridLayoutState(int columns, int rows) {
+        m_gridColumns = std::max(1, columns);
+        m_gridRows = std::max(1, rows);
+    }
     void onTileSizePreviewChange(BoolCb cb) {
         m_tileSizePreviewCb = std::move(cb);
     }
@@ -67,6 +72,8 @@ private:
 
     FolderInfo m_folder;
     bool m_tileSizePreview = false;
+    int m_gridColumns = 5;
+    int m_gridRows = 3;
     BoolCb m_tileSizePreviewCb;
     VoidCb m_openCb;
     VoidCb m_renameCb;

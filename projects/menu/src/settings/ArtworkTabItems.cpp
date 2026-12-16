@@ -230,10 +230,21 @@ void appendArtworkItems(std::vector<Item>& items, const State& state,
 void appendTileSizeItems(std::vector<Item>& items, int selectedIndex,
                          std::function<void(int)> onSelect,
                          bool previewEnabled,
-                         std::function<void(bool)> onPreviewChange) {
+                         std::function<void(bool)> onPreviewChange,
+                         int gridColumns, int gridRows) {
     auto& i18n = nxui::I18n::instance();
     using namespace steamgriddb::slots;
     const int selected = std::clamp(selectedIndex, 0, kGameTileSizeCount - 1);
+    // Schematic page must fit every offered span (4-wide / 3-tall) and match
+    // the live HOME grid so 3x2 / 4x2 are not drawn as if the page were 4x3.
+    int previewGridCols = std::clamp(gridColumns, 1, 8);
+    int previewGridRows = std::clamp(gridRows, 1, 8);
+    for (const TileSpan& span : kGameTileSizes) {
+        previewGridCols = std::max(previewGridCols, span.cols);
+        previewGridRows = std::max(previewGridRows, span.rows);
+    }
+    previewGridCols = std::clamp(previewGridCols, 1, 8);
+    previewGridRows = std::clamp(previewGridRows, 1, 8);
 
     if (onPreviewChange) {
         Item preview;
@@ -285,8 +296,8 @@ void appendTileSizeItems(std::vector<Item>& items, int selectedIndex,
         choice.anim01 = choice.boolVal ? 1.f : 0.f;
         choice.previewSpanCols = span.cols;
         choice.previewSpanRows = span.rows;
-        choice.previewGridCols = 4;
-        choice.previewGridRows = 3;
+        choice.previewGridCols = previewGridCols;
+        choice.previewGridRows = previewGridRows;
         choice.peekBackground = previewEnabled;
         choice.peekRetainSiblings = previewEnabled;
         choice.onChange = [onSelect](Item& self) {

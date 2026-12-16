@@ -3,6 +3,7 @@
 #include "ArtworkTabItems.hpp"
 #include "TabbedOverlayScreen.hpp"
 #include <nxui/core/Texture.hpp>
+#include <algorithm>
 #include <cstdint>
 #include <vector>
 
@@ -53,6 +54,10 @@ public:
     void onMove(VoidCb cb) { m_moveCb = std::move(cb); }
     void onResize(IntCb cb) { m_resizeCb = std::move(cb); }
     void setTileSizePreviewState(bool enabled) { m_tileSizePreview = enabled; }
+    void setGridLayoutState(int columns, int rows) {
+        m_gridColumns = std::max(1, columns);
+        m_gridRows = std::max(1, rows);
+    }
     void onTileSizePreviewChange(BoolCb cb) {
         m_tileSizePreviewCb = std::move(cb);
     }
@@ -90,6 +95,8 @@ private:
 
     GameInfo m_game;
     bool m_tileSizePreview = false;
+    int m_gridColumns = 5;
+    int m_gridRows = 3;
     VoidCb m_moveCb;
     IntCb m_resizeCb;
     BoolCb m_tileSizePreviewCb;

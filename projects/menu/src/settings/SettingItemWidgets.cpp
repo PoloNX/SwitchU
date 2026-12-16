@@ -933,11 +933,25 @@ private:
         const int spanC = std::clamp(m_item.previewSpanCols, 1, gridC);
         const int spanR = std::clamp(m_item.previewSpanRows, 1, gridR);
         constexpr float kInset = 5.f;
-        constexpr float kGap = 2.f;
+        // Match HOME cell+pad ratios (150 / 20 / 16) so span blocks stay to scale.
+        constexpr float kPadX = 20.f / 150.f;
+        constexpr float kPadY = 16.f / 150.f;
         const float innerW = frame.width - kInset * 2.f;
         const float innerH = frame.height - kInset * 2.f;
-        const float cellW = (innerW - kGap * (gridC - 1)) / static_cast<float>(gridC);
-        const float cellH = (innerH - kGap * (gridR - 1)) / static_cast<float>(gridR);
+        const float unitW = static_cast<float>(gridC)
+            + kPadX * static_cast<float>(gridC - 1);
+        const float unitH = static_cast<float>(gridR)
+            + kPadY * static_cast<float>(gridR - 1);
+        const float cell = std::min(innerW / std::max(0.01f, unitW),
+                                    innerH / std::max(0.01f, unitH));
+        const float padX = kPadX * cell;
+        const float padY = kPadY * cell;
+        const float gridW = cell * static_cast<float>(gridC)
+            + padX * static_cast<float>(gridC - 1);
+        const float gridH = cell * static_cast<float>(gridR)
+            + padY * static_cast<float>(gridR - 1);
+        const float originX = frame.x + kInset + (innerW - gridW) * 0.5f;
+        const float originY = frame.y + kInset + (innerH - gridH) * 0.5f;
         const nxui::Color empty = t
             ? t->textSecondary.withAlpha(0.18f * a)
             : nxui::Color(0.6f, 0.6f, 0.65f, 0.18f * a);
@@ -948,16 +962,26 @@ private:
 
         for (int gy = 0; gy < gridR; ++gy) {
             for (int gx = 0; gx < gridC; ++gx) {
-                const nxui::Rect cell = {
-                    frame.x + kInset + gx * (cellW + kGap),
-                    frame.y + kInset + gy * (cellH + kGap),
-                    cellW,
-                    cellH
-                };
                 const bool inSpan = gx < spanC && gy < spanR;
-                ren.drawRoundedRect(cell, inSpan ? filled : empty, 2.f);
+                if (inSpan)
+                    continue; // solid span block drawn below
+                const nxui::Rect cellRect = {
+                    originX + gx * (cell + padX),
+                    originY + gy * (cell + padY),
+                    cell,
+                    cell
+                };
+                ren.drawRoundedRect(cellRect, empty, 2.f);
             }
         }
+        // One HOME-accurate span silhouette (includes internal pads).
+        const nxui::Rect spanRect = {
+            originX,
+            originY,
+            cell * static_cast<float>(spanC) + padX * static_cast<float>(spanC - 1),
+            cell * static_cast<float>(spanR) + padY * static_cast<float>(spanR - 1)
+        };
+        ren.drawRoundedRect(spanRect, filled, 3.f);
     }
 
     SettingsScreen::SettingItem& m_item;

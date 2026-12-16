@@ -53,10 +53,12 @@ void appendArtworkItems(std::vector<TabbedOverlayScreen::SettingItem>& items,
 
 /// Tile Size tab: optional Preview toggle + 2-column size grid (small→large).
 /// intVal on choices = canonical size index into kGameTileSizes.
+/// gridColumns/Rows = live HOME layout so span schematics stay to scale (default 5×3).
 void appendTileSizeItems(std::vector<TabbedOverlayScreen::SettingItem>& items,
                          int selectedIndex, std::function<void(int)> onSelect,
                          bool previewEnabled = false,
-                         std::function<void(bool)> onPreviewChange = {});
+                         std::function<void(bool)> onPreviewChange = {},
+                         int gridColumns = 5, int gridRows = 3);
 
 /// Map Current-row Edit to the live tile span (preview matches HOME).
 ArtTarget adjustTargetForCurrent(int sizeIndex);
