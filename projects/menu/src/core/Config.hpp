@@ -67,6 +67,8 @@ struct AppConfig {
     int   rememberedFolderOptionsTab = 0;
     // Title / folder Tile Size tab: Preview peeks HOME while browsing sizes.
     bool  tileSizePreview = false;
+    // Settings → SteamGridDB → Hero blur: Preview peeks HOME while adjusting.
+    bool  heroBlurPreview = false;
     // Alternate to Nintendo auto clock correction: HTTPS Date sync on boot.
     bool  webClockSyncEnabled = false;
     // Quiet GitHub release check on boot + About → Check for updates.

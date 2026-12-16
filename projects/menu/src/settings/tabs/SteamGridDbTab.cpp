@@ -151,7 +151,7 @@ SettingsScreen::Tab settings::tabs::SteamGridDbTab::build(SettingsScreen& screen
     blur.floatVal = std::clamp(screen.m_steamGridDbHeroBlur, 0, 10) / 10.f;
     blur.anim01 = blur.floatVal;
     blur.indentLevel = 1;
-    blur.peekBackground = true;
+    blur.peekBackground = screen.m_steamGridDbHeroBlurPreview;
     blur.enabled = screen.m_steamGridDbEnabled && screen.m_steamGridDbHeroQuality != 0;
     blur.onChange = [&screen](SettingItem& self) {
         if (!screen.m_steamGridDbEnabled)
@@ -162,6 +162,24 @@ SettingsScreen::Tab settings::tabs::SteamGridDbTab::build(SettingsScreen& screen
             screen.m_steamGridDbHeroBlurCb(screen.m_steamGridDbHeroBlur);
     };
     tab.items.push_back(std::move(blur));
+
+    SettingItem blurPreview;
+    blurPreview.type = ItemType::Toggle;
+    blurPreview.label = i18n.tr("settings.steamgriddb.hero_blur_preview", "Preview");
+    blurPreview.description = i18n.tr(
+        "settings.steamgriddb.hero_blur_preview_desc",
+        "Peek HOME while adjusting blur.");
+    blurPreview.boolVal = screen.m_steamGridDbHeroBlurPreview;
+    blurPreview.anim01 = blurPreview.boolVal ? 1.f : 0.f;
+    blurPreview.indentLevel = 2;
+    blurPreview.enabled = blur.enabled;
+    blurPreview.onChange = [&screen](SettingItem& self) {
+        screen.m_steamGridDbHeroBlurPreview = self.boolVal;
+        if (screen.m_steamGridDbHeroBlurPreviewCb)
+            screen.m_steamGridDbHeroBlurPreviewCb(self.boolVal);
+        screen.rebuildCurrentTab();
+    };
+    tab.items.push_back(std::move(blurPreview));
 
     SettingItem apiKey;
     apiKey.type = ItemType::Action;

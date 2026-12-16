@@ -23,6 +23,8 @@ public:
     void setSmallFont(nxui::Font* font) { m_smallFont = font; }
     void setTheme(const nxui::Theme* theme) { m_theme = theme; }
     void setCanvasSize(float width, float height);
+    /// Live HOME cell metrics so slot crop frames match on-shelf tile size.
+    void setHomeTileMetrics(float cellW, float cellH, float padX, float padY);
 
     void show(std::uint64_t titleId, const std::string& title);
     /// Adjust the crop of one tile size (override or parent art). False when no art.
@@ -109,6 +111,10 @@ private:
     bool m_sourceReady = false;
     float m_canvasW = 1280.f;
     float m_canvasH = 720.f;
+    float m_homeCellW = 150.f;
+    float m_homeCellH = 150.f;
+    float m_homePadX = 20.f;
+    float m_homePadY = 16.f;
     float m_uiTime = 0.f;
 
     // Adjust-mode touch: one-finger drag pan, two-finger pinch zoom.

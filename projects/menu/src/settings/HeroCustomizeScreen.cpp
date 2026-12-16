@@ -100,6 +100,14 @@ void HeroCustomizeScreen::setCanvasSize(float width, float height) {
     setRect({0.f, 0.f, m_canvasW, m_canvasH});
 }
 
+void HeroCustomizeScreen::setHomeTileMetrics(float cellW, float cellH,
+                                             float padX, float padY) {
+    m_homeCellW = std::max(1.f, cellW);
+    m_homeCellH = std::max(1.f, cellH);
+    m_homePadX = std::max(0.f, padX);
+    m_homePadY = std::max(0.f, padY);
+}
+
 void HeroCustomizeScreen::show(std::uint64_t titleId, const std::string& title) {
     m_mode = Mode::Hero;
     m_slotCols = m_slotRows = 0;
@@ -493,21 +501,35 @@ nxui::Rect HeroCustomizeScreen::previewFrame(const nxui::Rect& content) const {
     const float adjustBand = 28.f;
     const float availH = std::max(120.f, content.height - buttonBand - adjustBand);
     const float availW = content.width;
-    const float aspect = m_mode == Mode::Slot
-        ? steamgriddb::slots::gameTileAspect(m_slotCols, m_slotRows)
-        : (m_portraitSlot ? (9.f / 16.f) : (16.f / 9.f));
-    float w = availW;
-    float h = w / aspect;
-    if (h > availH) {
-        h = availH;
-        w = h * aspect;
+
+    float w = 0.f;
+    float h = 0.f;
+    if (m_mode == Mode::Slot && m_slotCols > 0 && m_slotRows > 0) {
+        // 1:1 with the live HOME span (cell + pad) so 3x2 / 4x2 match the shelf.
+        // Only scale down when the modal cannot fit the real tile.
+        w = m_homeCellW * static_cast<float>(m_slotCols)
+            + m_homePadX * static_cast<float>(m_slotCols - 1);
+        h = m_homeCellH * static_cast<float>(m_slotRows)
+            + m_homePadY * static_cast<float>(m_slotRows - 1);
+        if (w > availW || h > availH) {
+            const float scale = std::min(availW / std::max(1.f, w),
+                                         availH / std::max(1.f, h));
+            w *= scale;
+            h *= scale;
+        }
+    } else {
+        const float aspect = m_portraitSlot ? (9.f / 16.f) : (16.f / 9.f);
+        w = availW;
+        h = w / aspect;
+        if (h > availH) {
+            h = availH;
+            w = h * aspect;
+        }
     }
+
     const float x = content.x + (content.width - w) * 0.5f;
-    // Landscape preview on a tall canvas looks better vertically centered;
-    // portrait previews already fill most of the band.
-    const float y = (isPortraitCanvas() && !m_portraitSlot)
-        ? content.y + (availH - h) * 0.5f
-        : content.y;
+    // Center in the preview band so a true-size tile isn't stuck to the top.
+    const float y = content.y + (availH - h) * 0.5f;
     return {x, y, w, h};
 }
 

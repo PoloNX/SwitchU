@@ -118,6 +118,7 @@ bool AppConfig::load() {
     readJsonOpt(j, "rememberedGameOptionsTab", rememberedGameOptionsTab);
     readJsonOpt(j, "rememberedFolderOptionsTab", rememberedFolderOptionsTab);
     readJsonOpt(j, "tileSizePreview", tileSizePreview);
+    readJsonOpt(j, "heroBlurPreview", heroBlurPreview);
     rememberedSettingsTab = std::max(0, rememberedSettingsTab);
     rememberedThemeShopTab = std::max(0, rememberedThemeShopTab);
     rememberedGameOptionsTab = std::max(0, rememberedGameOptionsTab);
@@ -375,6 +376,7 @@ bool AppConfig::save() const {
     j["rememberedGameOptionsTab"] = std::max(0, rememberedGameOptionsTab);
     j["rememberedFolderOptionsTab"] = std::max(0, rememberedFolderOptionsTab);
     j["tileSizePreview"] = tileSizePreview;
+    j["heroBlurPreview"] = heroBlurPreview;
     j["webClockSyncEnabled"] = webClockSyncEnabled;
     j["checkForUpdatesEnabled"] = checkForUpdatesEnabled;
     j["dismissedUpdateVersion"] = dismissedUpdateVersion;

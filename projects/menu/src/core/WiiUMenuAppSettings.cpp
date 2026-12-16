@@ -336,6 +336,7 @@ void WiiUMenuApp::createSettings() {
                                     m_config.steamGridDbScanLogos,
                                     m_config.steamGridDbScanPosters,
                                     m_config.steamGridDbScanGridWide);
+    m_settings->setHeroBlurPreviewState(m_config.heroBlurPreview);
 
     m_settings->onNavigateSfx([this]() { m_audio.playSfx(Sfx::Navigate); });
     m_settings->onActivateSfx([this]() { m_audio.playSfx(Sfx::Activate); });
@@ -653,6 +654,12 @@ void WiiUMenuApp::createSettings() {
                                               && steamGridDbArtworkAllowedHere());
         }
         showFocusedSteamGridDbArtwork(true);
+    });
+    m_settings->onSteamGridDbHeroBlurPreviewChange([this](bool enabled) {
+        if (m_config.heroBlurPreview == enabled)
+            return;
+        m_config.heroBlurPreview = enabled;
+        m_config.save();
     });
     m_settings->onSteamGridDbApiKeyRequest([this]() {
         editSteamGridDbApiKey();
@@ -1286,6 +1293,20 @@ void WiiUMenuApp::raiseHeroCustomizeOverlay() {
         }
     }
     m_heroCustomize->setCanvasSize(m_homeLayout.logicalW(), m_homeLayout.logicalH());
+    // Crop frames use the same cell metrics as the shelf the user is editing.
+    int columns = activeGridColumns();
+    int rows = activeGridRows();
+    if (m_openFolderId != 0)
+        std::tie(columns, rows) = folderViewDimensions(m_openFolderId);
+    auto metrics = computeGridLayoutMetrics(columns, rows);
+    if (m_openFolderId != 0) {
+        metrics.cellW *= 0.92f;
+        metrics.cellH *= 0.92f;
+        metrics.padX *= 0.92f;
+        metrics.padY *= 0.92f;
+    }
+    m_heroCustomize->setHomeTileMetrics(metrics.cellW, metrics.cellH,
+                                        metrics.padX, metrics.padY);
 }
 
 void WiiUMenuApp::openHeroCustomize(std::uint64_t titleId,
