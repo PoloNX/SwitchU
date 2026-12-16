@@ -15,13 +15,16 @@ SlotFace resolveSlotFace(std::uint64_t titleId, int cols, int rows) {
     const ArtFamily family = familyForSpan(cols, rows);
     if (family != ArtFamily::Wide && family != ArtFamily::Tall) return face;
 
-    // Shared faces: every wide size shares gridwide.img (crop keyed 2x1); every
-    // tall size shares the 2x3 override, else poster.img (crop keyed 2x3).
-    const auto info = family == ArtFamily::Wide
-        ? SteamGridDbManager::slotInfo(titleId, kWideCropCols, kWideCropRows)
-        : SteamGridDbManager::slotInfo(titleId, kTallCropCols, kTallCropRows);
-    face.presentation = info.presentation;
+    // Source files stay family-shared (gridwide / tall override / poster). Crop
+    // prefers this span's presentation, then the family key (2x1 / 2x3).
+    const TileSpan shared = familyCropSpan(family);
+    const auto exact = SteamGridDbManager::slotInfo(titleId, cols, rows);
+    const auto sharedInfo =
+        SteamGridDbManager::slotInfo(titleId, shared.cols, shared.rows);
+    face.presentation = exact.hasPresentation ? exact.presentation
+                                              : sharedInfo.presentation;
     std::error_code ec;
+    const float aspect = gameTileAspect(cols, rows);
     if (family == ArtFamily::Wide) {
         face.tall = false;
         if (std::filesystem::is_regular_file(
@@ -33,21 +36,29 @@ SlotFace resolveSlotFace(std::uint64_t titleId, int cols, int rows) {
             face.path = SteamGridDbManager::heroPath(titleId);
             face.complete = false;
         }
-        // 2:1 faces keep the legacy 460x215 decode (shared caches).
-        face.width = 460;
-        face.height = (cols == 2 && rows == 1) || (cols == 4 && rows == 2)
-            ? 215
-            : std::max(64, static_cast<int>(std::lround(460.0 * rows / cols)));
+        // Match HOME span aspect (incl. pad). Legacy 2x1 / 4x2 keep 460x215.
+        if ((cols == 2 && rows == 1) || (cols == 4 && rows == 2)) {
+            face.width = 460;
+            face.height = 215;
+        } else {
+            face.width = 460;
+            face.height = std::max(64, static_cast<int>(std::lround(
+                460.0 / static_cast<double>(aspect))));
+        }
         if (face.path == SteamGridDbManager::heroPath(titleId)) {
-            face.width = 640;
-            face.height = (cols == 2 && rows == 1) || (cols == 4 && rows == 2)
-                ? 360
-                : std::max(64, static_cast<int>(std::lround(640.0 * rows / cols)));
+            if ((cols == 2 && rows == 1) || (cols == 4 && rows == 2)) {
+                face.width = 640;
+                face.height = 360;
+            } else {
+                face.width = 640;
+                face.height = std::max(64, static_cast<int>(std::lround(
+                    640.0 / static_cast<double>(aspect))));
+            }
         }
     } else {
         face.tall = true;
-        if (!info.overridePath.empty()) {
-            face.path = info.overridePath;
+        if (!sharedInfo.overridePath.empty()) {
+            face.path = sharedInfo.overridePath;
             face.complete = true;
         } else if (std::filesystem::is_regular_file(
                        SteamGridDbManager::posterPath(titleId), ec)) {
@@ -55,7 +66,8 @@ SlotFace resolveSlotFace(std::uint64_t titleId, int cols, int rows) {
             face.complete = true;
         }
         face.height = 600;
-        face.width = std::max(64, static_cast<int>(std::lround(600.0 * cols / rows)));
+        face.width = std::max(64, static_cast<int>(std::lround(
+            600.0 * static_cast<double>(aspect))));
     }
     return face;
 }

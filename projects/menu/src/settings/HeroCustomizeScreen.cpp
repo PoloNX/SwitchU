@@ -133,7 +133,21 @@ bool HeroCustomizeScreen::showForSlot(std::uint64_t titleId, const std::string& 
     m_titleId = titleId;
     m_title = title;
     m_portraitSlot = false;
+    // Prefer this span's crop; seed from the family shared key so Edit opens
+    // near what HOME already shows (e.g. 1x2 inherits 2x3 until customized).
     m_landscape = SteamGridDbManager::slotPresentation(titleId, cols, rows);
+    if (!SteamGridDbManager::hasSlotPresentation(titleId, cols, rows)) {
+        using namespace steamgriddb::slots;
+        const TileSpan shared = familyCropSpan(familyForSpan(cols, rows));
+        if (shared.cols != cols || shared.rows != rows) {
+            if (SteamGridDbManager::hasSlotPresentation(titleId, shared.cols, shared.rows))
+                m_landscape = SteamGridDbManager::slotPresentation(
+                    titleId, shared.cols, shared.rows);
+            else if (familyForSpan(cols, rows) == ArtFamily::Tall
+                     && SteamGridDbManager::hasPosterPresentation(titleId))
+                m_landscape = SteamGridDbManager::posterPresentation(titleId);
+        }
+    }
     m_portrait = m_landscape;
     m_adjusting = false;
     m_focus = FocusItem::Preview;
@@ -480,7 +494,7 @@ nxui::Rect HeroCustomizeScreen::previewFrame(const nxui::Rect& content) const {
     const float availH = std::max(120.f, content.height - buttonBand - adjustBand);
     const float availW = content.width;
     const float aspect = m_mode == Mode::Slot
-        ? static_cast<float>(m_slotCols) / static_cast<float>(std::max(1, m_slotRows))
+        ? steamgriddb::slots::gameTileAspect(m_slotCols, m_slotRows)
         : (m_portraitSlot ? (9.f / 16.f) : (16.f / 9.f));
     float w = availW;
     float h = w / aspect;

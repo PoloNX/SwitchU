@@ -124,6 +124,32 @@ inline constexpr TileSpan spanForSizeIndex(int index) {
     return kGameTileSizes[index];
 }
 
+/// HOME grid span aspect (cell + pad), matching IconGrid::gridSpanRect with
+/// WiiUMenuApp kGridBaseCell*/Pad*. Crop preview and decode use this so 1x2 /
+/// 4x1 frames match the live tile instead of a shared 2x3 / 2x1 proxy.
+inline constexpr float gameTileAspect(int cols, int rows) {
+    constexpr float kCell = 150.f;
+    constexpr float kPadX = 20.f;
+    constexpr float kPadY = 16.f;
+    const int c = cols < 1 ? 1 : cols;
+    const int r = rows < 1 ? 1 : rows;
+    const float w = kCell * static_cast<float>(c)
+        + kPadX * static_cast<float>(c - 1);
+    const float h = kCell * static_cast<float>(r)
+        + kPadY * static_cast<float>(r - 1);
+    return w / (h > 1.f ? h : 1.f);
+}
+
+/// Shared presentation key for a family (wide→2x1, tall→2x3).
+inline constexpr TileSpan familyCropSpan(ArtFamily family) {
+    switch (family) {
+    case ArtFamily::Wide: return {kWideCropCols, kWideCropRows};
+    case ArtFamily::Tall: return {kTallCropCols, kTallCropRows};
+    case ArtFamily::Square:
+    default: return {kSquareSmallCols, kSquareSmallRows};
+    }
+}
+
 inline std::string familyLabel(ArtFamily family) {
     switch (family) {
     case ArtFamily::Wide: return "Wide";

@@ -73,13 +73,14 @@ ArtTarget adjustTargetForCurrent(int sizeIndex) {
     const TileSpan span = spanForSizeIndex(sizeIndex);
     switch (familyForSpan(span.cols, span.rows)) {
     case ArtFamily::Wide:
-        // Shared wide crop lives on the 2x1 presentation key.
-        return {ArtworkKind::GridWide, 2, 1};
+        // Crop frame = this wide span (4x1 / 3x2 / …), not always 2x1.
+        return {ArtworkKind::GridWide, span.cols, span.rows};
     case ArtFamily::Tall:
-        return {ArtworkKind::Poster, 2, 3};
+        // Crop frame = this tall span (1x2 / 1x3 / 2x3).
+        return {ArtworkKind::Poster, span.cols, span.rows};
     case ArtFamily::Square:
     default:
-        return {ArtworkKind::GridSquare, 2, 2};
+        return {ArtworkKind::GridSquare, span.cols, span.rows};
     }
 }
 
@@ -115,10 +116,13 @@ void appendArtworkItems(std::vector<Item>& items, const State& state,
             hasArt = state.hasGridWide || state.hasHero;
             thumb = state.wideThumb ? state.wideThumb : state.heroThumb;
             canEdit = hasArt;
-            canClear = state.hasGridWide;
+            // Clear removes this span's crop presentation.
+            canClear = state.hasCurrentSlotPresentation;
+            // Select → family parent; Edit/Clear → this span's crop frame.
             target = {ArtworkKind::GridWide, 0, 0};
         } else if (family == ArtFamily::Tall) {
             row.description = state.hasTallOverride
+                || state.hasCurrentSlotPresentation
                 ? i18n.tr("game.artwork.current_tall_custom_desc",
                           "Override for this tall size.")
                 : i18n.tr("game.artwork.current_tall_desc",
@@ -128,8 +132,9 @@ void appendArtworkItems(std::vector<Item>& items, const State& state,
             thumb = state.tallOverrideThumb ? state.tallOverrideThumb
                                             : state.posterThumb;
             canEdit = hasArt;
-            canClear = state.hasTallOverride;
-            target = {ArtworkKind::Poster, 2, 3};
+            canClear = state.hasCurrentSlotPresentation
+                || ((current.cols == 2 && current.rows == 3) && state.hasTallOverride);
+            target = {ArtworkKind::Poster, 0, 0};
         } else {
             row.description = state.hasSquare2x2
                 ? i18n.tr("game.artwork.current_2x2_custom_desc",
@@ -141,8 +146,8 @@ void appendArtworkItems(std::vector<Item>& items, const State& state,
             thumb = state.hasSquare2x2 ? state.square2x2Thumb
                 : (state.squareThumb ? state.squareThumb : state.systemIconThumb);
             canEdit = state.hasSquare2x2 || state.hasGridSquare || state.hasIcon;
-            canClear = state.hasSquare2x2;
-            target = {ArtworkKind::GridSquare, 2, 2};
+            canClear = state.hasCurrentSlotPresentation || state.hasSquare2x2;
+            target = {ArtworkKind::GridSquare, 0, 0};
         }
 
         row.previewThumb = thumb;
@@ -152,11 +157,14 @@ void appendArtworkItems(std::vector<Item>& items, const State& state,
         bindTarget(row, target, callbacks);
         // Well keeps normal padding; Icon/Poster/Hero/Logo stay compact below.
         row.compactRow = false;
-        // Wide Select writes gridwide; Edit crops via the 2x1 slot (hero fallback OK).
-        if (family == ArtFamily::Wide) {
-            row.onTertiary = [adjust = callbacks.adjust](Item&) {
-                if (adjust)
-                    adjust({ArtworkKind::GridWide, 2, 1});
+        // Edit crops in the live tile aspect (1x2, 4x1, …), not a shared proxy.
+        {
+            const ArtTarget adjust = adjustTargetForCurrent(state.currentSizeIndex);
+            row.onTertiary = [adjustCb = callbacks.adjust, adjust](Item&) {
+                if (adjustCb) adjustCb(adjust);
+            };
+            row.onSecondary = [clearCb = callbacks.clear, adjust](Item&) {
+                if (clearCb) clearCb(adjust);
             };
         }
         items.push_back(std::move(row));

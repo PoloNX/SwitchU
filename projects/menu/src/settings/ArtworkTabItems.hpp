@@ -29,6 +29,8 @@ struct State {
     bool hasGridSquare = false;
     bool hasTallOverride = false;
     bool hasSquare2x2 = false;
+    /// Per-span crop under sizeSlots["CxR"] for the current tile size.
+    bool hasCurrentSlotPresentation = false;
     nxui::Texture* heroThumb = nullptr;
     nxui::Texture* logoThumb = nullptr;
     nxui::Texture* squareThumb = nullptr;   // custom 1x1 (gridsquare/icon)
@@ -56,7 +58,7 @@ void appendTileSizeItems(std::vector<TabbedOverlayScreen::SettingItem>& items,
                          bool previewEnabled = false,
                          std::function<void(bool)> onPreviewChange = {});
 
-/// Map Current-row target for adjust (wide crop key 2x1; tall 2x3).
+/// Map Current-row Edit to the live tile span (preview matches HOME).
 ArtTarget adjustTargetForCurrent(int sizeIndex);
 
 } // namespace settings::artwork

@@ -1432,11 +1432,20 @@ settings::artwork::State WiiUMenuApp::buildArtworkState(std::uint64_t titleId,
 
     {
         namespace sl = steamgriddb::slots;
+        state.currentSizeIndex = std::clamp(sizeIndex, 0, sl::kGameTileSizeCount - 1);
+        const auto current = sl::spanForSizeIndex(state.currentSizeIndex);
+        state.hasCurrentSlotPresentation =
+            SteamGridDbManager::hasSlotPresentation(titleId, current.cols, current.rows);
+
         const auto tall = SteamGridDbManager::slotInfo(
             titleId, sl::kTallCropCols, sl::kTallCropRows);
         state.hasTallOverride = !tall.overridePath.empty();
-        // Effective tall face (override or poster) with the 2x3 crop applied.
-        const auto tallFace = sl::resolveSlotFace(titleId, sl::kTallCropCols, sl::kTallCropRows);
+        // Custom-row tall thumb: bake the *current* span so 1x2 matches HOME.
+        const auto tallSpan =
+            sl::familyForSpan(current.cols, current.rows) == sl::ArtFamily::Tall
+                ? current
+                : sl::TileSpan{sl::kTallCropCols, sl::kTallCropRows};
+        const auto tallFace = sl::resolveSlotFace(titleId, tallSpan.cols, tallSpan.rows);
         if (!tallFace.path.empty()) {
             const int th = 160;
             const int tw = std::max(64, static_cast<int>(std::lround(
@@ -1444,6 +1453,21 @@ settings::artwork::State WiiUMenuApp::buildArtworkState(std::uint64_t titleId,
                 / static_cast<double>(std::max(1, tallFace.height)))));
             state.tallOverrideThumb = loadPresentedThumb(
                 tallFace.path, tw, th, tallFace.presentation, true);
+        }
+        // Custom-row wide thumb for non-2x1 spans (4x1 / 3x2).
+        if (sl::familyForSpan(current.cols, current.rows) == sl::ArtFamily::Wide
+            && !((current.cols == 2 && current.rows == 1)
+                 || (current.cols == 4 && current.rows == 2))) {
+            const auto wideFace = sl::resolveSlotFace(titleId, current.cols, current.rows);
+            if (!wideFace.path.empty()) {
+                const int tw = 160;
+                const int th = std::max(40, static_cast<int>(std::lround(
+                    160.0 * static_cast<double>(std::max(1, wideFace.height))
+                    / static_cast<double>(std::max(1, wideFace.width)))));
+                if (auto* baked = loadPresentedThumb(
+                        wideFace.path, tw, th, wideFace.presentation, true))
+                    state.wideThumb = baked;
+            }
         }
         const auto large = SteamGridDbManager::slotInfo(
             titleId, sl::kSquareLargeCols, sl::kSquareLargeRows);
@@ -1470,8 +1494,6 @@ settings::artwork::State WiiUMenuApp::buildArtworkState(std::uint64_t titleId,
         }
     }
 
-    state.currentSizeIndex = std::clamp(sizeIndex, 0,
-                                        steamgriddb::slots::kGameTileSizeCount - 1);
     return state;
 }
 
