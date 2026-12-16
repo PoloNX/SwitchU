@@ -2950,6 +2950,7 @@ void WiiUMenuApp::showGameContextMenu(GlossyIcon* icon) {
     game.folders = buildFolderEntries();
 
     m_gameOptionsMembershipChanged = false;
+    m_gameOptions->setTileSizePreviewState(m_config.tileSizePreview);
     m_gameOptions->setGame(game);
 
     auto pushFolderState = [this, titleId, buildFolderEntries]() {
@@ -3146,6 +3147,7 @@ void WiiUMenuApp::showFolderContextMenu(std::uint32_t folderId) {
     const std::uint64_t folderPseudo = folderTitleId(folderId);
     FolderOptionsScreen::FolderInfo info;
     fillFolderOptionsInfo(info, *folder, folderPseudo);
+    m_folderOptions->setTileSizePreviewState(m_config.tileSizePreview);
     m_folderOptions->setFolder(info);
     m_folderOptions->onOpen([this, folderId]() {
         if (m_folderOptions) m_folderOptions->hide();

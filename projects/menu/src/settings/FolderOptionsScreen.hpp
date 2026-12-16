@@ -34,6 +34,10 @@ public:
     void onColorChange(IntCb cb) { m_colorCb = std::move(cb); }
     void onSizeChange(IntCb cb) { m_sizeCb = std::move(cb); }
     void onTileSizeChange(IntCb cb) { m_tileSizeCb = std::move(cb); }
+    void setTileSizePreviewState(bool enabled) { m_tileSizePreview = enabled; }
+    void onTileSizePreviewChange(BoolCb cb) {
+        m_tileSizePreviewCb = std::move(cb);
+    }
     void onStyleChange(IntCb cb) { m_styleCb = std::move(cb); }
     void onDefaultViewChange(IntCb cb) { m_defaultViewCb = std::move(cb); }
     void onCoverChange(BoolCb cb) { m_coverCb = std::move(cb); }
@@ -63,6 +67,7 @@ private:
 
     FolderInfo m_folder;
     bool m_tileSizePreview = false;
+    BoolCb m_tileSizePreviewCb;
     VoidCb m_openCb;
     VoidCb m_renameCb;
     VoidCb m_deleteCb;

@@ -52,6 +52,10 @@ public:
                                  std::vector<FolderEntry> folders);
     void onMove(VoidCb cb) { m_moveCb = std::move(cb); }
     void onResize(IntCb cb) { m_resizeCb = std::move(cb); }
+    void setTileSizePreviewState(bool enabled) { m_tileSizePreview = enabled; }
+    void onTileSizePreviewChange(BoolCb cb) {
+        m_tileSizePreviewCb = std::move(cb);
+    }
     void onGiftWrapNewInstallsChange(BoolCb cb) {
         m_giftWrapNewInstallsCb = std::move(cb);
     }
@@ -88,6 +92,7 @@ private:
     bool m_tileSizePreview = false;
     VoidCb m_moveCb;
     IntCb m_resizeCb;
+    BoolCb m_tileSizePreviewCb;
     BoolCb m_giftWrapNewInstallsCb;
     VoidCb m_rewrapGiftCb;
     BoolCb m_landscapeHomeCb;

@@ -2306,6 +2306,14 @@ void WiiUMenuApp::createGameOptions() {
                const std::string& summary, bool forceRepeat, bool forceContext) {
             m_accessibility.announceStructuredFocus(context, position, summary, forceRepeat, forceContext);
         });
+    m_gameOptions->onTileSizePreviewChange([this](bool enabled) {
+        if (m_config.tileSizePreview == enabled)
+            return;
+        m_config.tileSizePreview = enabled;
+        m_config.save();
+        if (m_folderOptions)
+            m_folderOptions->setTileSizePreviewState(enabled);
+    });
     m_gameOptions->onTabRemember([this](int tab) {
         if (!m_config.rememberMenuPosition)
             return;
@@ -2374,6 +2382,14 @@ void WiiUMenuApp::createFolderOptions() {
             m_accessibility.announceStructuredFocus(context, position, summary,
                                                     forceRepeat, forceContext);
         });
+    m_folderOptions->onTileSizePreviewChange([this](bool enabled) {
+        if (m_config.tileSizePreview == enabled)
+            return;
+        m_config.tileSizePreview = enabled;
+        m_config.save();
+        if (m_gameOptions)
+            m_gameOptions->setTileSizePreviewState(enabled);
+    });
     m_folderOptions->onTabRemember([this](int tab) {
         if (!m_config.rememberMenuPosition)
             return;

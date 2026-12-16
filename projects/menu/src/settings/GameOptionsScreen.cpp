@@ -157,6 +157,8 @@ void GameOptionsScreen::buildTabs() {
             m_tileSizePreview,
             [this](bool enabled) {
                 m_tileSizePreview = enabled;
+                if (m_tileSizePreviewCb)
+                    m_tileSizePreviewCb(enabled);
                 rebuildTabsPreservingFocus();
             });
         m_tabs.push_back(std::move(tile));

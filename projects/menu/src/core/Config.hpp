@@ -65,6 +65,8 @@ struct AppConfig {
     int   rememberedThemeShopTab = 0;
     int   rememberedGameOptionsTab = 0;
     int   rememberedFolderOptionsTab = 0;
+    // Title / folder Tile Size tab: Preview peeks HOME while browsing sizes.
+    bool  tileSizePreview = false;
     // Alternate to Nintendo auto clock correction: HTTPS Date sync on boot.
     bool  webClockSyncEnabled = false;
     // Quiet GitHub release check on boot + About → Check for updates.
