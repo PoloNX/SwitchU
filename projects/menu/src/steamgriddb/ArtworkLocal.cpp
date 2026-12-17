@@ -145,24 +145,56 @@ LocalValidation validateLocalArtworkFile(const std::string& path) {
     return result;
 }
 
-std::vector<std::string> listLocalArtworkFiles() {
-    std::vector<std::string> files;
+bool ensureLocalArtworkRoot() {
     std::error_code ec;
-    if (!std::filesystem::is_directory(kLocalArtworkRoot, ec))
-        return files;
-    for (std::filesystem::directory_iterator it(kLocalArtworkRoot, ec), end;
+    if (std::filesystem::is_directory(kLocalArtworkRoot, ec))
+        return true;
+    return std::filesystem::create_directories(kLocalArtworkRoot, ec) && !ec;
+}
+
+std::vector<LocalEntry> listLocalArtworkEntries(const std::string& directory) {
+    std::vector<LocalEntry> folders;
+    std::vector<LocalEntry> files;
+    std::error_code ec;
+    const std::string root = directory.empty() ? std::string(kLocalArtworkRoot) : directory;
+    if (!std::filesystem::is_directory(root, ec))
+        return {};
+    for (std::filesystem::directory_iterator it(root, ec), end;
          !ec && it != end; it.increment(ec)) {
         std::error_code entryEc;
-        if (!it->is_regular_file(entryEc))
-            continue;
         const std::string name = it->path().filename().string();
         if (name.empty() || name.front() == '.')
             continue;
+        LocalEntry entry;
+        entry.name = name;
+        entry.path = root + "/" + name;
+        if (it->is_directory(entryEc)) {
+            entry.isDirectory = true;
+            folders.push_back(std::move(entry));
+            continue;
+        }
+        if (!it->is_regular_file(entryEc))
+            continue;
         if (!allowedExtension(lowerExtension(name)))
             continue;
-        files.push_back(std::string(kLocalArtworkRoot) + "/" + name);
+        entry.isDirectory = false;
+        files.push_back(std::move(entry));
     }
-    std::sort(files.begin(), files.end());
+    auto byName = [](const LocalEntry& a, const LocalEntry& b) {
+        return a.name < b.name;
+    };
+    std::sort(folders.begin(), folders.end(), byName);
+    std::sort(files.begin(), files.end(), byName);
+    folders.insert(folders.end(), files.begin(), files.end());
+    return folders;
+}
+
+std::vector<std::string> listLocalArtworkFiles() {
+    std::vector<std::string> files;
+    for (const auto& entry : listLocalArtworkEntries(kLocalArtworkRoot)) {
+        if (!entry.isDirectory)
+            files.push_back(entry.path);
+    }
     return files;
 }
 

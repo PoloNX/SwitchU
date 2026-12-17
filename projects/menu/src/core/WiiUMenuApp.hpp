@@ -1009,6 +1009,8 @@ private:
     struct FolderCoverCacheEntry {
         std::unique_ptr<nxui::Texture> texture;
         bool preferPoster = false;
+        // Cold load found no usable bytes — do not retry every fill frame (#251).
+        bool missing = false;
     };
     std::unordered_map<std::uint64_t, FolderCoverCacheEntry> m_folderCoverCache;
     // Custom folder posters decoded on a worker so the one-folder-per-frame

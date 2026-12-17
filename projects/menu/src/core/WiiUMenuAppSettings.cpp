@@ -2279,7 +2279,12 @@ void WiiUMenuApp::showFocusedSteamGridDbArtwork(bool forceReload) {
             }
         }
 
-        if (!overrideFolderHeroes) {
+        // Folder focus: skip neighbour-app hero preload. Those titles are often
+        // pages away on a folder-dense shelf and compete with icon/folder decode
+        // workers (#251). Focused folder/app hero still updates above.
+        const bool focusIsFolder = focused >= 0 && focused < m_model.count()
+            && m_model.at(focused).isFolder();
+        if (!overrideFolderHeroes && !focusIsFolder) {
             for (int distance = 1; focused >= 0 && nearbyTitleIds.size() < 8
                                    && distance < m_model.count(); ++distance) {
                 for (int direction : {1, -1}) {

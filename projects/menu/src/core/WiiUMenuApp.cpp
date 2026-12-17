@@ -6634,6 +6634,16 @@ void WiiUMenuApp::syncSingleRowPosterPresentation(bool forceReloadIcons) {
         m_folderPeekCompositeBakeQueued.clear();
         m_folderCoverFillDone.clear();
         m_lastFolderPeekWarmFocus = -1;
+        // Drop tile aliases before cache free — leftover square covers were
+        // stretched as a single "giant peek" in single-row until refilled.
+        for (const auto& icon : m_grid->allIcons()) {
+            if (!icon || icon->entryKind() != GridEntryKind::Folder)
+                continue;
+            icon->clearFolderPeeks();
+            icon->setFolderPeekComposite(false);
+            icon->setFolderCoverTexture(nullptr);
+            icon->setFolderCoverIsPoster(false);
+        }
     }
     // Single-row: same soft-landing as slim morph — warm nearby folder peeks,
     // spread the rest across frames. Full sync here was the HOME-return hitch
@@ -7557,9 +7567,12 @@ nxui::Texture* WiiUMenuApp::folderCoverTexture(std::uint64_t titleId,
         return nullptr;
     auto it = m_folderCoverCache.find(titleId);
     if (it != m_folderCoverCache.end()
-        && it->second.texture
-        && it->second.preferPoster == preferPoster)
-        return it->second.texture.get();
+        && it->second.preferPoster == preferPoster) {
+        if (it->second.missing)
+            return nullptr;
+        if (it->second.texture)
+            return it->second.texture.get();
+    }
     // Layout toggles ask for covers on the morph frame. A miss there would mean
     // an icon-data read plus decode and upload inside that one frame; the
     // caller arms the incremental fill for it instead.
@@ -7582,7 +7595,7 @@ nxui::Texture* WiiUMenuApp::folderCoverTexture(std::uint64_t titleId,
                     && upTex->valid()) {
                     nxui::Texture* uploaded = upTex.get();
                     m_folderCoverCache[titleId] =
-                        FolderCoverCacheEntry{std::move(upTex), preferPoster};
+                        FolderCoverCacheEntry{std::move(upTex), preferPoster, false};
                     return uploaded;
                 }
             }
@@ -7599,13 +7612,16 @@ nxui::Texture* WiiUMenuApp::folderCoverTexture(std::uint64_t titleId,
         !tex->loadFromMemory(app().gpu(), app().renderer(), data.data(), data.size(),
                              maxSide) ||
         !tex->valid()) {
-        // Icon data can be temporarily unavailable during an application-list
-        // refresh. Do not negative-cache the failure or this folder would keep
-        // its placeholder until the menu is restarted.
+        // Remember the miss so the outward fill does not re-stat/decode the
+        // same title every frame on slow SD (#251). App-list refresh clears
+        // m_folderCoverCache and can try again.
+        m_folderCoverCache[titleId] =
+            FolderCoverCacheEntry{nullptr, preferPoster, true};
         return nullptr;
     }
     nxui::Texture* raw = tex.get();
-    m_folderCoverCache[titleId] = FolderCoverCacheEntry{std::move(tex), preferPoster};
+    m_folderCoverCache[titleId] =
+        FolderCoverCacheEntry{std::move(tex), preferPoster, false};
     // A prefetch still in flight for this id is now redundant; drop our handle
     // (the worker's reference frees the pixels when it finishes).
     m_folderCoverPrefetch.erase(titleId);
@@ -7665,9 +7681,12 @@ void WiiUMenuApp::prefetchFolderCoverDecodes(int focus, int maxInFlight) {
                     || switchu::widgets::isLandscapeWideGameTile(cols, rows))
                 && steamgriddb::slots::hasFaceArt(pseudo, cols, rows);
             const bool squareTile = (cols == 1 && rows == 1) || (cols == 2 && rows == 2);
+            const bool loadSquareFace = squareTile
+                && (styleAllowsCover
+                    || m_config.folderStyle == switchu::folders::kFolderStyleClassic);
             if (customFolderFace)
                 continue;  // rare custom-art faces keep the synchronous path
-            if (squareTile
+            if (loadSquareFace
                 && (SteamGridDbManager::hasGridSquare(pseudo)
                     || SteamGridDbManager::hasIcon(pseudo))) {
                 key = pseudo;  // custom square cover / replacement icon
@@ -7682,8 +7701,9 @@ void WiiUMenuApp::prefetchFolderCoverDecodes(int focus, int maxInFlight) {
         if (key == 0)
             key = pseudo;
         const auto cached = m_folderCoverCache.find(key);
-        if (cached != m_folderCoverCache.end() && cached->second.texture
-            && cached->second.preferPoster == poster)
+        if (cached != m_folderCoverCache.end()
+            && cached->second.preferPoster == poster
+            && (cached->second.missing || cached->second.texture))
             continue;
         if (m_folderCoverPrefetch.count(key))
             continue;
@@ -7811,39 +7831,47 @@ bool WiiUMenuApp::folderTileNeedsArt(int index) const {
     if (index >= static_cast<int>(icons.size()) || !icons[static_cast<std::size_t>(index)])
         return false;
     const auto& icon = icons[static_cast<std::size_t>(index)];
-    if (icon->folderCoverIsPoster() && icon->folderCoverTexture())
-        return false;
+    const std::uint64_t pseudo = m_model.at(index).titleId;
+    const std::uint32_t folderId = m_model.at(index).folderId;
 
-    // Layout art-kind flips reuse the same GlossyIcon: a complete 1×3 live
-    // peek stack must not look "done" when single-row wants a 2×3 composite
-    // (and the reverse). Open/close used to be the only path that cleared.
+    // Layout art-kind flips reuse the same GlossyIcon: grid peeks / square
+    // covers must not look "done" when single-row wants a 2×3 composite
+    // (and the reverse). A bare folderCoverTexture() early-out stretched the
+    // grid face into a giant single peek (#251 converge regression).
     const bool preferPoster = preferSingleRowPosters();
     if (preferPoster) {
         if (icon->folderPeekCount() > 0 && !icon->folderPeekComposite())
             return true;
-    } else if (icon->folderPeekComposite()) {
-        return true;
-    }
-
-    // Peek mosaic for this span changed (e.g. 4×1 now wants 3×2 / 6 peeks).
-    if (!preferPoster && icon->folderPeekCount() > 0
-        && !icon->folderPeekComposite()) {
-        int wantCols = 0, wantRows = 0;
-        switchu::folders::folderPeekGridForSpan(
-            std::max(1, icon->gridSpanColumns()),
-            std::max(1, icon->gridSpanRows()),
-            wantCols, wantRows);
-        if (icon->folderPeekColumns() != wantCols
-            || icon->folderPeekRows() != wantRows)
+        if (icon->folderPeekComposite() && icon->folderCoverTexture())
+            return false;
+        // Intentional custom folder poster (not a stretched gridsquare/icon).
+        if (icon->folderCoverTexture() && icon->folderCoverIsPoster()
+            && !icon->folderPeekComposite()
+            && SteamGridDbManager::hasPoster(pseudo))
+            return false;
+        // Any other attached face is the wrong kind for single-row.
+        if (icon->folderCoverTexture() && !icon->folderPeekComposite())
             return true;
+    } else {
+        if (icon->folderPeekComposite())
+            return true;
+        // Peek mosaic for this span changed (e.g. 4×1 now wants 3×2 / 6 peeks).
+        if (icon->folderPeekCount() > 0) {
+            int wantCols = 0, wantRows = 0;
+            switchu::folders::folderPeekGridForSpan(
+                std::max(1, icon->gridSpanColumns()),
+                std::max(1, icon->gridSpanRows()),
+                wantCols, wantRows);
+            if (icon->folderPeekColumns() != wantCols
+                || icon->folderPeekRows() != wantRows)
+                return true;
+        }
+        if (icon->folderCoverTexture())
+            return false;
     }
-
-    if (icon->folderPeekComposite() && icon->folderCoverTexture())
-        return false;
 
     const bool fillDone = index < static_cast<int>(m_folderCoverFillDone.size())
         && m_folderCoverFillDone[static_cast<std::size_t>(index)];
-    const std::uint32_t folderId = m_model.at(index).folderId;
 
     if (icon->folderPeekCount() > 0) {
         // Partial stacks stay eligible until a cold fill marks them done —
@@ -7878,8 +7906,10 @@ bool WiiUMenuApp::folderTileNeedsArt(int index) const {
         if (!anyMember)
             return false;  // Empty folder — colour bar is the face.
     }
-    // Blank face: still need art even when fill-done is stale (morph /
-    // streamer recycle / cancelled bake). Partial peeks trust fill-done above.
+    // Trust fill-done for blank faces. Far-trim parks tiles as filled so the
+    // walker does not thrash reload/evict (#251); page warm unparks on approach.
+    if (fillDone)
+        return false;
     return true;
 }
 
@@ -8071,12 +8101,17 @@ int WiiUMenuApp::nextFolderCoverFillIndex(int focus) const {
     if (total <= 0)
         return -1;
     const int anchor = (focus >= 0 && focus < total) ? focus : 0;
+    // Match trim keep-near threshold (farFromFocus > 6). Filling the whole
+    // model then thrashing the 24-slot caches caused flicker on ~29 folders.
+    constexpr int kFillRadius = 8;
     int best = -1;
-    int bestDist = total + 1;
+    int bestDist = kFillRadius + 1;
     for (int i = 0; i < total; ++i) {
         if (!folderTileNeedsArt(i))
             continue;
         const int dist = std::abs(i - anchor);
+        if (dist > kFillRadius)
+            continue;
         if (dist < bestDist) {
             bestDist = dist;
             best = i;
@@ -8154,9 +8189,21 @@ void WiiUMenuApp::warmFolderCoversOnCurrentPage(bool allowColdLoad) {
     const int page = m_grid->currentPage();
     const int start = std::max(0, page * perPage);
     const int end = std::min(m_model.count(), start + perPage);
+    ensureFolderCoverFillDoneSize();
+    const auto& icons = m_grid->allIcons();
     for (int i = start; i < end; ++i) {
         if (!m_model.at(i).isFolder())
             continue;
+        // Far-trim parks blank tiles as fill-done; unpark when the page is
+        // visible again so faces reload on approach without a library-wide walk.
+        if (i < static_cast<int>(icons.size()) && icons[static_cast<std::size_t>(i)]
+            && i < static_cast<int>(m_folderCoverFillDone.size())) {
+            const auto& icon = icons[static_cast<std::size_t>(i)];
+            const bool blank = !icon->folderCoverTexture()
+                && icon->folderPeekCount() <= 0;
+            if (blank)
+                m_folderCoverFillDone[static_cast<std::size_t>(i)] = 0;
+        }
         // Skip tiles already painted — apply clears peeks before reattach.
         if (!folderTileNeedsArt(i))
             continue;
@@ -8203,12 +8250,19 @@ void WiiUMenuApp::trimFolderArtCachesDrip() {
     if (m_grid && m_grid->isLayoutMorphing())
         return;
     // 4×2 folders hold 10 peeks each — keep headroom for a few on-screen albums.
+    // Covers/composites: enough for a dense page + neighbours (Beruchan ~29).
     constexpr std::size_t kMaxPeeks = 80;
-    constexpr std::size_t kMaxComposites = 24;
-    constexpr std::size_t kMaxCovers = 24;
+    constexpr std::size_t kMaxComposites = 36;
+    constexpr std::size_t kMaxCovers = 36;
+    // missing-only entries are tiny; count textures that hold GPU memory.
+    std::size_t coverTextures = 0;
+    for (const auto& entry : m_folderCoverCache) {
+        if (entry.second.texture)
+            ++coverTextures;
+    }
     if (m_folderPeekCache.size() <= kMaxPeeks
         && m_folderPeekCompositeCache.size() <= kMaxComposites
-        && m_folderCoverCache.size() <= kMaxCovers)
+        && coverTextures <= kMaxCovers)
         return;
 
     const int focus = m_grid ? m_grid->focusedGlobalIndex() : -1;
@@ -8218,9 +8272,10 @@ void WiiUMenuApp::trimFolderArtCachesDrip() {
         return std::abs(index - focus) > 6;
     };
 
-    // Dropping a cache entry without clearing tile aliases leaves blank faces
-    // while fill-done still says "done". Detach cheaply (no reload here).
-    auto detachTextureFromFolderTiles = [&](nxui::Texture* doomed) {
+    // Dropping a cache entry without clearing tile aliases leaves dangling
+    // pointers. Far tiles stay fill-done (parked) so the walker does not
+    // immediately reload them; page warm unparks blanks on approach (#251).
+    auto detachTextureFromFolderTiles = [&](nxui::Texture* doomed, bool parkFilled) {
         if (!doomed || !m_grid)
             return;
         const auto& icons = m_grid->allIcons();
@@ -8236,8 +8291,10 @@ void WiiUMenuApp::trimFolderArtCachesDrip() {
                 icon->setFolderPeekComposite(false);
                 hit = true;
             }
-            if (hit && i < static_cast<int>(m_folderCoverFillDone.size()))
-                m_folderCoverFillDone[static_cast<std::size_t>(i)] = 0;
+            if (hit && i < static_cast<int>(m_folderCoverFillDone.size())) {
+                m_folderCoverFillDone[static_cast<std::size_t>(i)] =
+                    parkFilled ? 1 : 0;
+            }
         }
     };
 
@@ -8270,8 +8327,11 @@ void WiiUMenuApp::trimFolderArtCachesDrip() {
                     icon->setFolderCoverIsPoster(false);
                     icon->setFolderPeekComposite(false);
                 }
-                if (i < static_cast<int>(m_folderCoverFillDone.size()))
-                    m_folderCoverFillDone[static_cast<std::size_t>(i)] = 0;
+                if (i < static_cast<int>(m_folderCoverFillDone.size())) {
+                    // Park far folders; near ones stay eligible for refill.
+                    m_folderCoverFillDone[static_cast<std::size_t>(i)] =
+                        farFromFocus(i) ? 1 : 0;
+                }
             }
         }
     };
@@ -8313,15 +8373,18 @@ void WiiUMenuApp::trimFolderArtCachesDrip() {
             if (!farFromFocus(idx) && m_folderPeekCompositeCache.size() <= kMaxComposites + 4)
                 continue;
             nxui::Texture* doomed = it->second ? it->second.get() : nullptr;
-            detachTextureFromFolderTiles(doomed);
+            const bool park = farFromFocus(idx);
+            detachTextureFromFolderTiles(doomed, park);
             if (idx >= 0 && idx < static_cast<int>(m_folderCoverFillDone.size()))
-                m_folderCoverFillDone[static_cast<std::size_t>(idx)] = 0;
+                m_folderCoverFillDone[static_cast<std::size_t>(idx)] = park ? 1 : 0;
             m_folderPeekCompositeCache.erase(it);
             break;
         }
     }
-    if (m_folderCoverCache.size() > kMaxCovers) {
+    if (coverTextures > kMaxCovers) {
         for (auto it = m_folderCoverCache.begin(); it != m_folderCoverCache.end(); ++it) {
+            if (!it->second.texture)
+                continue;  // keep tiny negative-cache entries
             int idx = -1;
             for (int i = 0; i < m_model.count(); ++i) {
                 if (m_model.at(i).folderCoverTitleId == it->first
@@ -8331,10 +8394,10 @@ void WiiUMenuApp::trimFolderArtCachesDrip() {
                     break;
                 }
             }
-            if (!farFromFocus(idx) && m_folderCoverCache.size() <= kMaxCovers + 4)
+            if (!farFromFocus(idx) && coverTextures <= kMaxCovers + 4)
                 continue;
-            nxui::Texture* doomed = it->second.texture ? it->second.texture.get() : nullptr;
-            detachTextureFromFolderTiles(doomed);
+            nxui::Texture* doomed = it->second.texture.get();
+            detachTextureFromFolderTiles(doomed, farFromFocus(idx));
             m_folderCoverCache.erase(it);
             break;
         }
@@ -8425,7 +8488,12 @@ void WiiUMenuApp::applyFolderCoversToIcons(int centerIndex, int radius,
         // folder chrome. Tall poster / landscape poster-wide still win.
         const bool squareTile = (spanCols == 1 && spanRows == 1)
             || (spanCols == 2 && spanRows == 2);
-        if (!customFolderFace && squareTile
+        // Classic always allows a custom square face. Other styles follow the
+        // covers toggle — Style None + covers off must not still decode (#251).
+        const bool loadSquareFace = squareTile
+            && (styleAllowsCover
+                || m_config.folderStyle == switchu::folders::kFolderStyleClassic);
+        if (!customFolderFace && loadSquareFace
             && (SteamGridDbManager::hasGridSquare(pseudo)
                 || SteamGridDbManager::hasIcon(pseudo))) {
             icon->setFolderPeekComposite(false);
@@ -8439,6 +8507,17 @@ void WiiUMenuApp::applyFolderCoversToIcons(int centerIndex, int radius,
             icon->setFolderCoverIsPoster(iconTex != nullptr);
             if (iconTex || allowColdLoad)
                 markFolderCoverFilled(i);
+            continue;
+        }
+        if (!customFolderFace && squareTile && !loadSquareFace) {
+            // Covers off (non-Classic): settle as chrome/name only.
+            icon->setFolderPeekComposite(false);
+            icon->clearFolderPeeks();
+            icon->setWideGameTextures(nullptr, nullptr);
+            icon->setTallGamePoster(nullptr);
+            icon->setFolderCoverTexture(nullptr);
+            icon->setFolderCoverIsPoster(false);
+            markFolderCoverFilled(i);
             continue;
         }
 

@@ -3,6 +3,7 @@
 #include "steamgriddb/ArtworkLocal.hpp"
 #include "steamgriddb/ArtworkSlots.hpp"
 #include "themeshop/ThemeHttp.hpp"
+#include "widgets/ActionButtonStyle.hpp"
 
 #include <nxui/core/I18n.hpp>
 #include <nxui/core/ImageDecode.hpp>
@@ -146,8 +147,8 @@ nxui::Rect SteamGridDbPickerScreen::panelRect() const {
 }
 
 float SteamGridDbPickerScreen::contentTop() const {
-    // Header: title + tabs, search field, optional status line.
-    return isPortraitCanvas() ? panelRect().y + 236.f : 208.f;
+    // Title(+type) → tabs → search → status, then gallery (extra chrome gaps).
+    return isPortraitCanvas() ? panelRect().y + 268.f : panelRect().y + 224.f;
 }
 
 float SteamGridDbPickerScreen::footerY() const {
@@ -342,24 +343,72 @@ void SteamGridDbPickerScreen::showLoading(std::uint64_t titleId,
     m_source = source;
     if (m_source == Source::Files) {
         m_loading = false;
+        m_localDir = steamgriddb::local::kLocalArtworkRoot;
         refreshLocalFiles();
     } else {
-        m_localFiles.clear();
+        m_localEntries.clear();
+        m_localDir = steamgriddb::local::kLocalArtworkRoot;
         m_loading = true;
         m_message = "Searching SteamGridDB...";
     }
+    m_chromeFocus = ChromeFocus::Gallery;
+    m_tabFocusIndex = activeTab();
     m_active = true;
     setVisible(true);
 }
 
+bool SteamGridDbPickerScreen::localDirIsRoot() const {
+    return m_localDir.empty()
+        || m_localDir == steamgriddb::local::kLocalArtworkRoot;
+}
+
+void SteamGridDbPickerScreen::enterLocalDirectory(const std::string& path) {
+    if (path.empty()) return;
+    m_localDir = path;
+    refreshLocalFiles();
+}
+
+void SteamGridDbPickerScreen::leaveLocalDirectory() {
+    if (localDirIsRoot()) return;
+    std::error_code ec;
+    const auto parent = std::filesystem::path(m_localDir).parent_path().string();
+    if (parent.empty() || parent == "sdmc:" || parent == "sdmc:/")
+        m_localDir = steamgriddb::local::kLocalArtworkRoot;
+    else
+        m_localDir = parent;
+    refreshLocalFiles();
+}
+
 void SteamGridDbPickerScreen::refreshLocalFiles() {
-    m_localFiles = steamgriddb::local::listLocalArtworkFiles();
+    steamgriddb::local::ensureLocalArtworkRoot();
+    if (m_localDir.empty())
+        m_localDir = steamgriddb::local::kLocalArtworkRoot;
+    m_localEntries = steamgriddb::local::listLocalArtworkEntries(m_localDir);
     m_localPageStart = -1;
     m_selected = 0;
-    m_message = m_localFiles.empty()
-        ? std::string()
-        : std::to_string(m_localFiles.size()) + " "
-            + nxui::I18n::instance().tr("picker.files.count", "files");
+    // Keep chrome focus (tabs/search) when switching Files — jumping to an
+    // empty gallery felt like a softlock.
+    int folders = 0;
+    int files = 0;
+    for (const auto& entry : m_localEntries) {
+        if (entry.isDirectory) ++folders;
+        else ++files;
+    }
+    auto& i18n = nxui::I18n::instance();
+    if (m_localEntries.empty()) {
+        m_message.clear();
+    } else if (folders > 0 && files > 0) {
+        m_message = std::to_string(folders) + " "
+            + i18n.tr("picker.files.folders", "folders")
+            + " · " + std::to_string(files) + " "
+            + i18n.tr("picker.files.count", "files");
+    } else if (folders > 0) {
+        m_message = std::to_string(folders) + " "
+            + i18n.tr("picker.files.folders", "folders");
+    } else {
+        m_message = std::to_string(files) + " "
+            + i18n.tr("picker.files.count", "files");
+    }
 }
 
 bool SteamGridDbPickerScreen::canCycleKind() const {
@@ -377,6 +426,7 @@ int SteamGridDbPickerScreen::activeTab() const {
 void SteamGridDbPickerScreen::selectTab(int index) {
     if (m_loading) return;
     index = std::clamp(index, 0, tabCount() - 1);
+    m_tabFocusIndex = index;
     using Kind = SteamGridDbManager::ArtworkKind;
     if (index == tabCount() - 1) {
         switchSource(Source::Files);
@@ -435,6 +485,7 @@ void SteamGridDbPickerScreen::switchSource(Source source) {
             if (slot.state) slot.state->cancelled.store(true);
         m_source = Source::Files;
         m_pickingGame = false;
+        m_localDir = steamgriddb::local::kLocalArtworkRoot;
         refreshLocalFiles();
         return;
     }
@@ -533,12 +584,18 @@ void SteamGridDbPickerScreen::hide() {
         if (slot.state) slot.state->cancelled.store(true);
     for (auto& slot : m_localSlots)
         if (slot.state) slot.state->cancelled.store(true);
-    m_localFiles.clear();
+    m_localEntries.clear();
+    m_localDir = steamgriddb::local::kLocalArtworkRoot;
     m_localPageStart = -1;
+    m_chromeFocus = ChromeFocus::Gallery;
     if (m_closedCb) m_closedCb();
 }
 
 void SteamGridDbPickerScreen::goBack() {
+    if (m_source == Source::Files && !localDirIsRoot()) {
+        leaveLocalDirectory();
+        return;
+    }
     // From artwork gallery after a game pick, return to the ranked game list.
     if (m_source == Source::SteamGridDb && !m_pickingGame && !m_loading
         && !m_gameMatches.empty()) {
@@ -645,7 +702,7 @@ void SteamGridDbPickerScreen::schedulePreview(std::size_t index) {
 }
 
 void SteamGridDbPickerScreen::syncLocalPage() {
-    const int count = static_cast<int>(m_localFiles.size());
+    const int count = static_cast<int>(m_localEntries.size());
     const int pageSize = perPage();
     const int start = count > 0 ? (m_selected / pageSize) * pageSize : 0;
     if (start == m_localPageStart) return;
@@ -662,7 +719,13 @@ void SteamGridDbPickerScreen::syncLocalPage() {
         slot.failed = static_cast<int>(i) >= pageSize || index >= count;
         if (slot.failed) continue;
         slot.candidate = {};
-        slot.candidate.url = m_localFiles[static_cast<std::size_t>(index)];
+        const auto& entry = m_localEntries[static_cast<std::size_t>(index)];
+        slot.candidate.url = entry.path;
+        // Folders skip decode — rendered as a labelled plate.
+        if (entry.isDirectory) {
+            slot.ready = true;
+            slot.failed = false;
+        }
     }
 }
 
@@ -670,6 +733,12 @@ void SteamGridDbPickerScreen::scheduleLocalThumb(std::size_t index) {
     if (index >= m_localSlots.size()) return;
     auto& slot = m_localSlots[index];
     if (slot.ready || slot.failed || slot.future.valid() || slot.state) return;
+    const int absolute = m_localPageStart + static_cast<int>(index);
+    if (absolute >= 0 && absolute < static_cast<int>(m_localEntries.size())
+        && m_localEntries[static_cast<std::size_t>(absolute)].isDirectory) {
+        slot.ready = true;
+        return;
+    }
     slot.generation = m_generation;
     slot.state = std::make_shared<DecodeState>();
     auto state = slot.state;
@@ -794,7 +863,7 @@ int SteamGridDbPickerScreen::gameListCount() const {
 
 int SteamGridDbPickerScreen::artworkCount() const {
     if (m_source == Source::Files)
-        return static_cast<int>(m_localFiles.size());
+        return static_cast<int>(m_localEntries.size());
     return static_cast<int>(std::min(m_result.candidates.size(), m_slots.size()));
 }
 
@@ -815,21 +884,39 @@ void SteamGridDbPickerScreen::onRender(nxui::Renderer& renderer) {
     const bool filesMode = m_source == Source::Files;
     const bool portrait = isPortraitCanvas();
 
-    // Title = game name; kind/span as a quiet badge underneath.
+    // Title + type on one row; tabs under; search under tabs.
+    const float titleScale = portrait ? 0.90f : 1.f;
+    float titleBottom = titleY + 36.f;
     if (titleFont) {
         const std::string heading = !m_result.title.empty()
             ? m_result.title
             : i18n.tr("picker.title.artwork", "Artwork");
         renderer.drawText(heading, {textX, titleY}, titleFont,
-                          m_theme->textPrimary, portrait ? 0.90f : 1.f);
+                          m_theme->textPrimary, titleScale);
         const std::string badge = kindLabel();
-        renderer.drawText(badge, {textX, titleY + 38.f}, titleFont,
-                          m_theme->textSecondary, 0.72f);
+        const float titleW = titleFont->measure(heading).x * titleScale;
+        const float badgeScale = 0.72f;
+        const float badgeW = titleFont->measure(badge).x * badgeScale;
+        float badgeX = textX + titleW + 18.f;
+        const float badgeMaxR = panel.right() - 38.f;
+        if (badgeX + badgeW > badgeMaxR)
+            badgeX = std::max(textX, badgeMaxR - badgeW);
+        const float titleH = titleFont->measure(heading).y * titleScale;
+        const float badgeH = titleFont->measure(badge).y * badgeScale;
+        renderer.drawText(badge,
+                          {badgeX, titleY + (titleH - badgeH) * 0.55f},
+                          titleFont, m_theme->textSecondary, badgeScale);
+        titleBottom = titleY + titleH + 18.f;
     }
+    m_tabRects = {};
+    m_searchFieldRect = {};
+    float tabsBottom = titleBottom;
+    float fieldBottom = titleBottom;
     if (bodyFont) {
-        // Source tabs: short labels; L/R + touch.
-        constexpr float kTabScale = 0.88f;
-        constexpr float kTabH = 32.f;
+        // Match Theme Shop header chips (Refresh / Newest / Search).
+        constexpr float kTabScale = 0.78f;
+        constexpr float kTabH = 36.f;
+        constexpr float kTabRadius = 18.f;
         const int tabs = tabCount();
         std::string tabLabels[3];
         if (m_squareMode) {
@@ -841,27 +928,24 @@ void SteamGridDbPickerScreen::onRender(nxui::Renderer& renderer) {
             tabLabels[1] = i18n.tr("picker.source.files", "Files");
         }
         float tabW[3] = {0.f, 0.f, 0.f};
-        constexpr float tabGap = 8.f;
-        float tabsW = tabGap * (tabs - 1);
-        for (int i = 0; i < tabs; ++i) {
-            tabW[i] = bodyFont->measure(tabLabels[i]).x * kTabScale + 28.f;
-            tabsW += tabW[i];
-        }
-        const float tabsX = portrait ? textX : panel.right() - 38.f - tabsW;
-        const float tabsY = portrait ? panel.y + 198.f : titleY;
-        float cursorX = tabsX;
+        constexpr float tabGap = 10.f;
+        for (int i = 0; i < tabs; ++i)
+            tabW[i] = bodyFont->measure(tabLabels[i]).x * kTabScale + 32.f;
+        const float tabsY = titleBottom;
+        float cursorX = textX;
         const int active = activeTab();
+        const bool tabsFocused = m_chromeFocus == ChromeFocus::Tabs;
         for (int i = 0; i < tabs; ++i) {
             const bool selected = i == active;
+            const bool chipFocus = tabsFocused && i == m_tabFocusIndex;
             const bool disabled = !m_sgdbAvailable && i < tabs - 1;
             const nxui::Rect chip{cursorX, tabsY, tabW[i], kTabH};
             m_tabRects[(size_t)i] = chip;
-            renderer.drawRoundedRect(chip,
-                selected ? m_theme->cursorNormal.withAlpha(0.88f)
-                         : m_theme->panelBorder.withAlpha(0.18f), 11.f);
-            if (selected)
-                renderer.drawRoundedRectOutline(chip, m_theme->cursorNormal.withAlpha(0.55f),
-                                                11.f, 1.25f);
+            const float emphasis = chipFocus ? 1.f : 0.f;
+            const float accentMix = chipFocus ? 1.f : (selected ? 0.72f : 0.f);
+            auto style = switchu::ui::resolveActionButtonStyle(
+                m_theme, disabled ? 0.55f : 1.f, emphasis, accentMix);
+            switchu::ui::drawActionButtonChrome(renderer, chip, kTabRadius, style);
             const float tw = bodyFont->measure(tabLabels[i]).x * kTabScale;
             const float th = bodyFont->measure(tabLabels[i]).y * kTabScale;
             renderer.drawText(tabLabels[i],
@@ -873,21 +957,23 @@ void SteamGridDbPickerScreen::onRender(nxui::Renderer& renderer) {
                               kTabScale);
             cursorX += tabW[i] + tabGap;
         }
+        tabsBottom = tabsY + kTabH + 18.f;
 
-        // Search / folder as an inset field so it reads as a control, not chrome text.
         constexpr float kFieldH = 40.f;
-        const float fieldY = titleY + 74.f;
-        const float fieldW = portrait
-            ? (panel.width - 76.f)
-            : std::min(620.f, panel.width - tabsW - 120.f);
+        const float fieldY = tabsBottom;
+        const float fieldW = panel.width - 76.f;
         const nxui::Rect field{textX, fieldY, fieldW, kFieldH};
+        m_searchFieldRect = field;
         renderer.drawFrostedInset(field,
                                   m_theme->panelHighlight.withAlpha(0.10f),
                                   m_theme->panelBorder.withAlpha(0.35f),
                                   m_theme->panelHighlight.withAlpha(0.18f),
                                   12.f, 1.f);
+        if (m_chromeFocus == ChromeFocus::Search)
+            renderer.drawRoundedRectOutline(field.expanded(2.f), m_theme->cursorNormal,
+                                            14.f, 2.5f);
         const std::string fieldText = filesMode
-            ? std::string(steamgriddb::local::kLocalArtworkRoot)
+            ? m_localDir
             : (m_searchQuery.empty()
                    ? i18n.tr("picker.search.placeholder", "Search SteamGridDB…")
                    : m_searchQuery);
@@ -917,11 +1003,12 @@ void SteamGridDbPickerScreen::onRender(nxui::Renderer& renderer) {
                                field.y + (kFieldH - bodyFont->measure(changeHint).y * hintScale) * 0.5f},
                               bodyFont, m_theme->cursorNormal, hintScale);
         }
+        fieldBottom = fieldY + kFieldH + 14.f;
     }
     const bool showStatusPanel = !filesMode && !m_loading && !m_pickingGame
         && !m_result.success
         && m_result.candidates.empty() && m_gameMatches.empty() && !m_message.empty();
-    const float messageY = titleY + (portrait ? 150.f : 122.f);
+    const float messageY = fieldBottom;
     if (!showStatusPanel && bodyFont && !m_message.empty() && !m_loading) {
         renderer.drawText(m_message, {textX, messageY}, bodyFont,
                           m_theme->textSecondary, 0.92f);
@@ -997,7 +1084,8 @@ void SteamGridDbPickerScreen::onRender(nxui::Renderer& renderer) {
             if (local < (int)m_visibleRects.size())
                 m_visibleRects[(size_t)local] = row;
             if (index >= count) continue;
-            const bool focused = index == m_selected;
+            const bool focused = m_chromeFocus == ChromeFocus::Gallery
+                && index == m_selected;
             renderer.drawRoundedRect(row,
                 m_theme->panelBorder.withAlpha(focused ? 0.34f : 0.18f), 14.f);
             if (focused)
@@ -1046,6 +1134,9 @@ void SteamGridDbPickerScreen::onRender(nxui::Renderer& renderer) {
         if (index >= count) continue;
         constexpr float kCardRadius = 14.f;
         renderer.drawRoundedRect(card, m_theme->panelBorder.withAlpha(0.20f), kCardRadius);
+        const bool isFolderCard = filesMode
+            && index < static_cast<int>(m_localEntries.size())
+            && m_localEntries[static_cast<std::size_t>(index)].isDirectory;
         const PreviewSlot* slotPtr = nullptr;
         if (filesMode) {
             if (m_localPageStart == start && local < (int)m_localSlots.size())
@@ -1053,7 +1144,23 @@ void SteamGridDbPickerScreen::onRender(nxui::Renderer& renderer) {
         } else {
             slotPtr = &m_slots[(size_t)index];
         }
-        if (slotPtr && slotPtr->ready && slotPtr->texture.valid()) {
+        if (isFolderCard) {
+            const nxui::Rect plate = card.shrunk(8.f);
+            renderer.drawRoundedRect(plate, m_theme->cursorNormal.withAlpha(0.22f), 12.f);
+            renderer.drawRoundedRectOutline(plate, m_theme->cursorNormal.withAlpha(0.45f),
+                                            12.f, 1.5f);
+            if (bodyFont) {
+                const std::string folderHint =
+                    i18n.tr("picker.files.folder", "Folder");
+                const float hs = 0.78f;
+                const float hw = bodyFont->measure(folderHint).x * hs;
+                const float hh = bodyFont->measure(folderHint).y * hs;
+                renderer.drawText(folderHint,
+                                  {plate.x + (plate.width - hw) * 0.5f,
+                                   plate.y + (plate.height - hh) * 0.5f},
+                                  bodyFont, m_theme->textSecondary, hs);
+            }
+        } else if (slotPtr && slotPtr->ready && slotPtr->texture.valid()) {
             const nxui::Rect imageArea = card.shrunk(4.f);
             if (coverFill) {
                 renderer.drawTextureSubRounded(
@@ -1069,12 +1176,11 @@ void SteamGridDbPickerScreen::onRender(nxui::Renderer& renderer) {
                                      m_theme->panelHighlight.withAlpha(0.10f), 10.f);
         }
         // Dimension / filename strip on the focused card (and always for Files).
-        const bool focused = index == m_selected;
+        const bool focused = m_chromeFocus == ChromeFocus::Gallery && index == m_selected;
         if (bodyFont && (focused || filesMode)) {
             std::string caption;
-            if (filesMode && index < (int)m_localFiles.size()) {
-                caption = std::filesystem::path(m_localFiles[(size_t)index])
-                              .filename().string();
+            if (filesMode && index < static_cast<int>(m_localEntries.size())) {
+                caption = m_localEntries[static_cast<std::size_t>(index)].name;
             } else if (!filesMode && slotPtr) {
                 const auto& c = slotPtr->candidate;
                 if (c.width > 0 && c.height > 0)
@@ -1114,36 +1220,93 @@ void SteamGridDbPickerScreen::onRender(nxui::Renderer& renderer) {
     }
     if (filesMode && count == 0 && bodyFont) {
         renderer.drawText(
-            i18n.tr("picker.files.empty", "No images found in sdmc:/config/SwitchU/artwork"),
+            i18n.tr("picker.files.empty",
+                    "No images found in sdmc:/switch/SwitchU/artwork"),
             {textX, gridTop + 8.f}, bodyFont, m_theme->textPrimary, 0.95f);
         renderer.drawText(
             i18n.tr("picker.files.formats",
-                    "Copy JPG, PNG or WebP files there (max 12 MiB, 3840x2160)."),
+                    "Copy JPG, PNG or WebP files there (max 12 MiB, 3840x2160). Folders work too."),
             {textX, gridTop + 44.f}, bodyFont, m_theme->textSecondary, 0.85f);
     }
 }
 
 void SteamGridDbPickerScreen::moveSelection(int dx, int dy) {
     if (m_loading) return;
+
+    if (m_chromeFocus == ChromeFocus::Tabs) {
+        if (dy > 0) {
+            m_chromeFocus = ChromeFocus::Search;
+            return;
+        }
+        if (dx != 0) {
+            const int tabs = tabCount();
+            m_tabFocusIndex = std::clamp(m_tabFocusIndex + dx, 0, tabs - 1);
+            return;
+        }
+        return;
+    }
+    if (m_chromeFocus == ChromeFocus::Search) {
+        if (dy < 0) {
+            m_chromeFocus = ChromeFocus::Tabs;
+            m_tabFocusIndex = activeTab();
+            return;
+        }
+        if (dy > 0) {
+            m_chromeFocus = ChromeFocus::Gallery;
+            return;
+        }
+        return;
+    }
+
     if (m_pickingGame) {
         const int count = gameListCount();
-        if (count <= 0) return;
+        if (count <= 0) {
+            if (dy < 0) {
+                m_chromeFocus = ChromeFocus::Search;
+            }
+            return;
+        }
+        if (dy < 0 && m_selected <= 0) {
+            m_chromeFocus = ChromeFocus::Search;
+            return;
+        }
         int target = m_selected + dy;
         if (dx != 0) target = m_selected + dx;
         if (target >= 0 && target < count) m_selected = target;
         return;
     }
     const int count = artworkCount();
-    if (count <= 0) return;
+    if (count <= 0) {
+        if (dy < 0)
+            m_chromeFocus = ChromeFocus::Search;
+        return;
+    }
     float cardW, cardH, gapX, gapY;
     int columns = 4, rows = 3;
     cardMetrics(cardW, cardH, gapX, gapY, columns, rows);
+    if (dy < 0 && m_selected < columns) {
+        m_chromeFocus = ChromeFocus::Search;
+        return;
+    }
     int target = m_selected + dx + dy * columns;
     if (target >= 0 && target < count) m_selected = target;
 }
 
 void SteamGridDbPickerScreen::activateSelection() {
     if (m_loading) return;
+    if (m_chromeFocus == ChromeFocus::Tabs) {
+        selectTab(m_tabFocusIndex);
+        // Stay on the tab chip — jumping into the gallery (especially empty
+        // Files) felt jarring / softlocked.
+        m_chromeFocus = ChromeFocus::Tabs;
+        m_tabFocusIndex = activeTab();
+        return;
+    }
+    if (m_chromeFocus == ChromeFocus::Search) {
+        if (m_source == Source::SteamGridDb && m_searchCb)
+            m_searchCb();
+        return;
+    }
     if (m_pickingGame) {
         const int count = gameListCount();
         if (m_selected < 0 || m_selected >= count) return;
@@ -1155,12 +1318,19 @@ void SteamGridDbPickerScreen::activateSelection() {
     }
     const int count = artworkCount();
     if (m_selected < 0 || m_selected >= count) return;
-    m_loading = true;
-    m_message = "Applying selection...";
     if (m_source == Source::Files) {
-        if (m_applyLocalCb) m_applyLocalCb(m_localFiles[(size_t)m_selected]);
+        const auto& entry = m_localEntries[static_cast<std::size_t>(m_selected)];
+        if (entry.isDirectory) {
+            enterLocalDirectory(entry.path);
+            return;
+        }
+        m_loading = true;
+        m_message = "Applying selection...";
+        if (m_applyLocalCb) m_applyLocalCb(entry.path);
         return;
     }
+    m_loading = true;
+    m_message = "Applying selection...";
     if (m_applyCb) m_applyCb(m_result, m_result.candidates[(size_t)m_selected]);
 }
 
@@ -1169,12 +1339,22 @@ void SteamGridDbPickerScreen::handleTouch(nxui::Input& input) {
 
     for (int i = 0; i < tabCount(); ++i) {
         if (m_tabRects[(size_t)i].contains(input.touchX(), input.touchY())) {
+            m_chromeFocus = ChromeFocus::Tabs;
             selectTab(i);
+            m_tabFocusIndex = activeTab();
             return;
         }
     }
+    if (m_searchFieldRect.width > 1.f
+        && m_searchFieldRect.contains(input.touchX(), input.touchY())) {
+        m_chromeFocus = ChromeFocus::Search;
+        if (m_source == Source::SteamGridDb && m_searchCb)
+            m_searchCb();
+        return;
+    }
 
     if (m_pickingGame) {
+        m_chromeFocus = ChromeFocus::Gallery;
         const int count = gameListCount();
         const int windowStart = std::max(0, std::min(m_selected - kGameListVisible / 2,
                                                      std::max(0, count - kGameListVisible)));
@@ -1190,6 +1370,7 @@ void SteamGridDbPickerScreen::handleTouch(nxui::Input& input) {
         return;
     }
 
+    m_chromeFocus = ChromeFocus::Gallery;
     const int count = artworkCount();
     const int pageSize = perPage();
     const int page = count > 0 ? m_selected / pageSize : 0;

@@ -5,12 +5,12 @@
 #include <string>
 #include <vector>
 
-// User-supplied artwork from sdmc:/config/SwitchU/artwork/ (JPG / PNG / WebP).
+// User-supplied artwork from sdmc:/switch/SwitchU/artwork/ (JPG / PNG / WebP).
 namespace steamgriddb::local {
 
 enum class LocalImageFormat { Jpeg, Png, Webp, Unknown };
 
-inline constexpr const char* kLocalArtworkRoot = "sdmc:/config/SwitchU/artwork";
+inline constexpr const char* kLocalArtworkRoot = "sdmc:/switch/SwitchU/artwork";
 inline constexpr std::uint64_t kLocalArtworkMaxBytes = 12ull * 1024ull * 1024ull;
 inline constexpr int kLocalArtworkMaxWidth = 3840;
 inline constexpr int kLocalArtworkMaxHeight = 2160;
@@ -29,7 +29,21 @@ struct LocalValidation {
 
 LocalValidation validateLocalArtworkFile(const std::string& path);
 
-/// Shallow, sorted list of files in kLocalArtworkRoot with an allowed extension.
+struct LocalEntry {
+    std::string path;
+    std::string name;
+    bool isDirectory = false;
+};
+
+/// Create kLocalArtworkRoot if missing (best-effort).
+bool ensureLocalArtworkRoot();
+
+/// Shallow, sorted list of image files + subfolders in `directory`
+/// (defaults to kLocalArtworkRoot). Folders first, then files.
+std::vector<LocalEntry> listLocalArtworkEntries(
+    const std::string& directory = kLocalArtworkRoot);
+
+/// Image files only (no folders) in kLocalArtworkRoot — legacy helper.
 std::vector<std::string> listLocalArtworkFiles();
 
 /// Bytes to store as a *.img: JPEG / PNG copied as-is, WebP re-encoded to PNG.

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "steamgriddb/ArtworkLocal.hpp"
 #include "steamgriddb/SteamGridDbManager.hpp"
 
 #include <nxui/Theme.hpp>
@@ -139,6 +140,11 @@ private:
     int artworkCount() const;
     int perPage() const;
     std::string kindLabel() const;
+    bool localDirIsRoot() const;
+    void enterLocalDirectory(const std::string& path);
+    void leaveLocalDirectory();
+
+    enum class ChromeFocus { Gallery, Search, Tabs };
 
     nxui::GpuDevice& m_gpu;
     nxui::Renderer& m_renderer;
@@ -151,9 +157,13 @@ private:
     std::vector<GameMatch> m_gameMatches;
     std::array<PreviewSlot, 18> m_slots;
     std::array<PreviewSlot, 18> m_localSlots; // thumbs for the current Files page
-    std::vector<std::string> m_localFiles;
+    std::vector<steamgriddb::local::LocalEntry> m_localEntries;
+    std::string m_localDir = steamgriddb::local::kLocalArtworkRoot;
     int m_localPageStart = -1;
     Source m_source = Source::SteamGridDb;
+    ChromeFocus m_chromeFocus = ChromeFocus::Gallery;
+    int m_tabFocusIndex = 0;
+    nxui::Rect m_searchFieldRect{};
     bool m_sgdbAvailable = true;
     SteamGridDbManager::ArtworkKind m_browsedKind = SteamGridDbManager::ArtworkKind::None;
     int m_slotCols = 0;

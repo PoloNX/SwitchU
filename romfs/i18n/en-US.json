@@ -1160,8 +1160,10 @@
     },
     "files": {
       "count": "files",
-      "empty": "No images found in sdmc:/config/SwitchU/artwork",
-      "formats": "Copy JPG, PNG or WebP files there (max 12 MiB, 3840x2160)."
+      "folders": "folders",
+      "folder": "Folder",
+      "empty": "No images found in sdmc:/switch/SwitchU/artwork",
+      "formats": "Copy JPG, PNG or WebP files there (max 12 MiB, 3840x2160). Folders work too."
     }
   },
   "clock": {
