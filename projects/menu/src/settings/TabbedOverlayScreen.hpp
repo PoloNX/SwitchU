@@ -75,6 +75,7 @@ public:
         Sounds,
         Interface,
         LockScreen,
+        Customize,
         // Two stacked wide bars (Material view_agenda) — tile footprint picker.
         TileSize,
         // Material folder — multi-folder title membership.
@@ -273,6 +274,9 @@ public:
         float previewThumbSize = 56.f;
         // Reserve the thumb slot (placeholder drawn) even without a texture.
         bool showPreviewThumb = false;
+        // Solid colour chip (Customize Palette) — drawn when no previewThumb.
+        bool showPreviewColor = false;
+        nxui::Color previewColor{};
         // Recessed well chrome (InfoDeck-like) for a highlighted group row.
         bool recessedWell = false;
         // Tighter row height / card insets (Artwork list density).
@@ -385,6 +389,25 @@ protected:
     virtual float overlayHeaderHeight() const { return 0.f; }
     virtual float overlayTabWidth() const { return kTabWidth; }
     virtual void drawOverlayHeader(nxui::Renderer&, const nxui::Rect&, float) {}
+    /// Fixed band at the top of the settings list (does not scroll). Theme Shop
+    /// Customize uses this for Wallpaper & Font / Palette chips.
+    virtual float contentStickyHeaderHeight() const { return 0.f; }
+    virtual void drawContentStickyHeader(nxui::Renderer&, const nxui::Rect& content,
+                                         float opacity) {
+        (void)content;
+        (void)opacity;
+    }
+    virtual bool handleContentStickyHeaderTouch(nxui::Input&, const nxui::Rect& content) {
+        (void)content;
+        return false;
+    }
+    /// When false, list rows do not claim the focus ring (sticky header owns it).
+    virtual bool contentItemFocusActive() const {
+        return m_focusArea == FocusArea::Content;
+    }
+    float contentListTopPad() const {
+        return 16.f + contentStickyHeaderHeight();
+    }
 
     // Optional nested row under a tab (e.g. Theme Shop "Shop" under Themes/Icons).
     virtual float tabBranchExtraHeight(int tabIndex) const { (void)tabIndex; return 0.f; }
@@ -425,6 +448,12 @@ protected:
     virtual std::string selectedOverlayTabTitle() const {
         return topRailSlotTitle(topRailFocusIndex());
     }
+    /// Title band under icon-only top rails (Theme Shop Customize dual chips).
+    virtual float selectedTabTitleHeight() const {
+        return useIconOnlyTopTabs() ? 62.f : 0.f;
+    }
+    virtual void drawSelectedTabTitle(nxui::Renderer& ren, const nxui::Rect& tabsRect,
+                                      float opacity);
     virtual void activateTopRailSlot(int slot);
     float tabRailContentHeight() const;
 
@@ -558,10 +587,6 @@ protected:
             || m_mode == ScreenMode::ThemeShop
             || m_mode == ScreenMode::GameOptions
             || m_mode == ScreenMode::FolderOptions;
-    }
-    float selectedTabTitleHeight() const {
-        // Glass title chip + padding above the settings page.
-        return useIconOnlyTopTabs() ? 62.f : 0.f;
     }
     void layoutTabChildren(const nxui::Rect& tr);
     void applyCanvasChrome();

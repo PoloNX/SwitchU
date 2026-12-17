@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <vector>
 
 namespace {
 
@@ -71,11 +72,35 @@ HeroCustomizeScreen::HeroCustomizeScreen(nxui::GpuDevice& gpu, nxui::Renderer& r
 
     addAction(static_cast<std::uint64_t>(nxui::Button::L), [this]() {
         if (m_adjusting) return;
-        setPortraitSlot(false);
+        if (m_mode == Mode::Wallpaper)
+            cycleWallpaperSlot(-1);
+        else if (m_mode == Mode::Art)
+            cycleArtSlot(-1);
+        else
+            setPortraitSlot(false);
     });
     addAction(static_cast<std::uint64_t>(nxui::Button::R), [this]() {
         if (m_adjusting) return;
-        setPortraitSlot(true);
+        if (m_mode == Mode::Wallpaper)
+            cycleWallpaperSlot(1);
+        else if (m_mode == Mode::Art)
+            cycleArtSlot(1);
+        else
+            setPortraitSlot(true);
+    });
+    addAction(static_cast<std::uint64_t>(nxui::Button::ZL), [this]() {
+        if (m_adjusting) return;
+        if (m_mode == Mode::Wallpaper)
+            cycleWallpaperSlot(-1);
+        else if (m_mode == Mode::Art)
+            cycleArtSlot(-1);
+    });
+    addAction(static_cast<std::uint64_t>(nxui::Button::ZR), [this]() {
+        if (m_adjusting) return;
+        if (m_mode == Mode::Wallpaper)
+            cycleWallpaperSlot(1);
+        else if (m_mode == Mode::Art)
+            cycleArtSlot(1);
     });
     addAction(static_cast<std::uint64_t>(nxui::Button::A), [this]() { activateFocused(); });
     addAction(static_cast<std::uint64_t>(nxui::Button::B), [this]() {
@@ -221,6 +246,7 @@ bool HeroCustomizeScreen::showForParent(std::uint64_t titleId, const std::string
     m_slotRows = rows;
     m_slotLabel = std::move(label);
     m_savePosterPresentation = savePoster;
+    m_wallpaperPortrait = false;
     m_sourcePath = std::move(source);
     m_titleId = titleId;
     m_title = title;
@@ -237,6 +263,90 @@ bool HeroCustomizeScreen::showForParent(std::uint64_t titleId, const std::string
     return true;
 }
 
+bool HeroCustomizeScreen::showForWallpapers(
+    const std::array<WallpaperSlotInfo, kWallpaperSlotCount>& slots,
+    int initialSlot) {
+    m_wallpaperSlots = slots;
+    m_wallpaperDirty = {};
+    for (int i = 0; i < kWallpaperSlotCount; ++i)
+        m_wallpaperDrafts[(size_t)i] = slots[(size_t)i].presentation;
+
+    initialSlot = std::clamp(initialSlot, 0, kWallpaperSlotCount - 1);
+    // Prefer the requested slot when it has art; otherwise first slot with art.
+    if (m_wallpaperSlots[(size_t)initialSlot].path.empty()) {
+        int fallback = -1;
+        for (int i = 0; i < kWallpaperSlotCount; ++i) {
+            if (!m_wallpaperSlots[(size_t)i].path.empty()) {
+                fallback = i;
+                break;
+            }
+        }
+        if (fallback < 0)
+            return false;
+        initialSlot = fallback;
+    }
+
+    m_mode = Mode::Wallpaper;
+    m_slotCols = 0;
+    m_slotRows = 0;
+    m_savePosterPresentation = false;
+    m_titleId = 0;
+    m_title.clear();
+    m_portraitSlot = false;
+    m_adjusting = false;
+    m_focus = FocusItem::Preview;
+    m_wallpaperSlotIndex = initialSlot;
+    const auto& cur = m_wallpaperSlots[(size_t)initialSlot];
+    m_slotLabel = cur.label;
+    m_wallpaperPortrait = cur.portraitAspect;
+    m_sourcePath = cur.path;
+    m_landscape = m_wallpaperDrafts[(size_t)initialSlot];
+    m_portrait = m_landscape;
+    m_sourceReady = false;
+    m_source = nxui::Texture{};
+    loadSourceTexture();
+    m_active = true;
+    setVisible(true);
+    return true;
+}
+
+bool HeroCustomizeScreen::showForArtBundle(std::uint64_t titleId,
+                                           const std::string& title,
+                                           const std::vector<ArtSlotInfo>& slots,
+                                           int initialSlot) {
+    if (titleId == 0 || slots.empty())
+        return false;
+    m_artSlots.clear();
+    m_artDrafts.clear();
+    m_artHeroPortraitDrafts.clear();
+    m_artDirty.clear();
+    for (const auto& slot : slots) {
+        if (slot.path.empty() || (int)m_artSlots.size() >= kArtSlotMax)
+            continue;
+        m_artSlots.push_back(slot);
+        m_artDrafts.push_back(slot.presentation);
+        m_artHeroPortraitDrafts.push_back(slot.heroPortrait);
+        m_artDirty.push_back(false);
+    }
+    if (m_artSlots.empty())
+        return false;
+
+    initialSlot = std::clamp(initialSlot, 0, (int)m_artSlots.size() - 1);
+    m_mode = Mode::Art;
+    m_titleId = titleId;
+    m_title = title;
+    m_savePosterPresentation = false;
+    m_wallpaperPortrait = false;
+    m_portraitSlot = false;
+    m_adjusting = false;
+    m_focus = FocusItem::Preview;
+    m_artSlotIndex = initialSlot;
+    setArtSlot(initialSlot);
+    m_active = true;
+    setVisible(true);
+    return true;
+}
+
 void HeroCustomizeScreen::hide() {
     m_active = false;
     m_adjusting = false;
@@ -245,31 +355,157 @@ void HeroCustomizeScreen::hide() {
     m_sourceReady = false;
 }
 
+int HeroCustomizeScreen::multiTabCount() const {
+    if (m_mode == Mode::Wallpaper)
+        return kWallpaperSlotCount;
+    if (m_mode == Mode::Art)
+        return (int)m_artSlots.size();
+    return 0;
+}
+
 HeroCustomizeScreen::Presentation& HeroCustomizeScreen::activeSlot() {
+    if (m_mode == Mode::Wallpaper)
+        return m_wallpaperDrafts[(size_t)std::clamp(m_wallpaperSlotIndex, 0,
+                                                    kWallpaperSlotCount - 1)];
+    if (m_mode == Mode::Art) {
+        const int i = std::clamp(m_artSlotIndex, 0, std::max(0, (int)m_artSlots.size() - 1));
+        if (!m_artSlots.empty() && m_artSlots[(size_t)i].hero && isPortraitCanvas())
+            return m_artHeroPortraitDrafts[(size_t)i];
+        return m_artDrafts[(size_t)i];
+    }
     return m_portraitSlot ? m_portrait : m_landscape;
 }
 
 const HeroCustomizeScreen::Presentation& HeroCustomizeScreen::activeSlot() const {
+    if (m_mode == Mode::Wallpaper)
+        return m_wallpaperDrafts[(size_t)std::clamp(m_wallpaperSlotIndex, 0,
+                                                    kWallpaperSlotCount - 1)];
+    if (m_mode == Mode::Art) {
+        const int i = std::clamp(m_artSlotIndex, 0, std::max(0, (int)m_artSlots.size() - 1));
+        if (!m_artSlots.empty() && m_artSlots[(size_t)i].hero && isPortraitCanvas())
+            return m_artHeroPortraitDrafts[(size_t)i];
+        return m_artDrafts[(size_t)i];
+    }
     return m_portraitSlot ? m_portrait : m_landscape;
 }
 
 void HeroCustomizeScreen::loadSourceTexture() {
     m_sourceReady = false;
-    if (m_titleId == 0) return;
     m_source = nxui::Texture{};
-    m_sourceReady = !m_sourcePath.empty()
-        && m_source.loadFromFile(m_gpu, m_renderer, m_sourcePath, 960);
+    // Hero/slot modes require a title; wallpaper mode uses a free path (titleId 0).
+    if (m_mode != Mode::Wallpaper && m_titleId == 0)
+        return;
+    if (m_sourcePath.empty())
+        return;
+    m_sourceReady = m_source.loadFromFile(m_gpu, m_renderer, m_sourcePath, 960);
 }
 
 void HeroCustomizeScreen::setPortraitSlot(bool portrait) {
-    if (m_mode == Mode::Slot) return;
+    if (m_mode == Mode::Slot || m_mode == Mode::Wallpaper || m_mode == Mode::Art)
+        return;
     if (m_portraitSlot == portrait) return;
     if (m_adjusting)
         endAdjustKeep();
     m_portraitSlot = portrait;
 }
 
+void HeroCustomizeScreen::setWallpaperSlot(int index) {
+    if (m_mode != Mode::Wallpaper)
+        return;
+    index = std::clamp(index, 0, kWallpaperSlotCount - 1);
+    if (index == m_wallpaperSlotIndex)
+        return;
+    if (m_adjusting)
+        endAdjustKeep();
+    m_wallpaperSlotIndex = index;
+    const auto& slot = m_wallpaperSlots[(size_t)index];
+    m_slotLabel = slot.label;
+    m_wallpaperPortrait = slot.portraitAspect;
+    m_sourcePath = slot.path;
+    m_landscape = m_wallpaperDrafts[(size_t)index];
+    m_portrait = m_landscape;
+    m_sourceReady = false;
+    m_source = nxui::Texture{};
+    loadSourceTexture();
+}
+
+void HeroCustomizeScreen::cycleWallpaperSlot(int delta) {
+    if (m_mode != Mode::Wallpaper || delta == 0)
+        return;
+    int next = m_wallpaperSlotIndex;
+    for (int step = 0; step < kWallpaperSlotCount; ++step) {
+        next = (next + delta + kWallpaperSlotCount) % kWallpaperSlotCount;
+        // Skip slots with no resolvable image (custom or inherited).
+        if (!m_wallpaperSlots[(size_t)next].path.empty()) {
+            setWallpaperSlot(next);
+            return;
+        }
+    }
+}
+
+void HeroCustomizeScreen::setArtSlot(int index) {
+    if (m_mode != Mode::Art || m_artSlots.empty())
+        return;
+    index = std::clamp(index, 0, (int)m_artSlots.size() - 1);
+    if (m_adjusting)
+        endAdjustKeep();
+    m_artSlotIndex = index;
+    const auto& slot = m_artSlots[(size_t)index];
+    m_slotLabel = slot.label;
+    m_slotCols = slot.cols;
+    m_slotRows = slot.rows;
+    m_savePosterPresentation = slot.posterPresentation;
+    m_sourcePath = slot.path;
+    // Hero crops follow the live canvas orientation (no Land/Port sub-tabs).
+    m_portraitSlot = false;
+    m_wallpaperPortrait = slot.hero && isPortraitCanvas();
+    m_landscape = m_artDrafts[(size_t)index];
+    m_portrait = slot.hero ? m_artHeroPortraitDrafts[(size_t)index] : m_landscape;
+    m_sourceReady = false;
+    m_source = nxui::Texture{};
+    loadSourceTexture();
+}
+
+void HeroCustomizeScreen::cycleArtSlot(int delta) {
+    if (m_mode != Mode::Art || delta == 0 || m_artSlots.empty())
+        return;
+    const int n = (int)m_artSlots.size();
+    int next = m_artSlotIndex;
+    for (int step = 0; step < n; ++step) {
+        next = (next + delta + n) % n;
+        if (!m_artSlots[(size_t)next].path.empty()) {
+            setArtSlot(next);
+            return;
+        }
+    }
+}
+
+void HeroCustomizeScreen::markMultiDirty() {
+    if (m_mode == Mode::Wallpaper) {
+        const int i = std::clamp(m_wallpaperSlotIndex, 0, kWallpaperSlotCount - 1);
+        if (!m_wallpaperSlots[(size_t)i].path.empty())
+            m_wallpaperDirty[(size_t)i] = true;
+        return;
+    }
+    if (m_mode == Mode::Art && !m_artSlots.empty()) {
+        const int i = std::clamp(m_artSlotIndex, 0, (int)m_artSlots.size() - 1);
+        if (!m_artSlots[(size_t)i].path.empty())
+            m_artDirty[(size_t)i] = true;
+    }
+}
+
 void HeroCustomizeScreen::enterAdjust() {
+    if (m_mode == Mode::Wallpaper) {
+        const int i = std::clamp(m_wallpaperSlotIndex, 0, kWallpaperSlotCount - 1);
+        if (m_wallpaperSlots[(size_t)i].path.empty() || !m_sourceReady)
+            return;
+    } else if (m_mode == Mode::Art) {
+        if (m_artSlots.empty() || !m_sourceReady)
+            return;
+        const int i = std::clamp(m_artSlotIndex, 0, (int)m_artSlots.size() - 1);
+        if (m_artSlots[(size_t)i].path.empty())
+            return;
+    }
     m_adjusting = true;
     m_focus = FocusItem::Preview;
     m_touchPanActive = false;
@@ -285,6 +521,7 @@ void HeroCustomizeScreen::endAdjustKeep() {
 
 void HeroCustomizeScreen::toggleFit() {
     activeSlot().fill = !activeSlot().fill;
+    markMultiDirty();
 }
 
 void HeroCustomizeScreen::resetActiveSlot() {
@@ -292,6 +529,7 @@ void HeroCustomizeScreen::resetActiveSlot() {
     // Poster reset returns to HOME's uncapped contain, not Cover.
     if (m_savePosterPresentation)
         activeSlot().fill = false;
+    markMultiDirty();
 }
 
 void HeroCustomizeScreen::activateFocused() {
@@ -328,8 +566,16 @@ void HeroCustomizeScreen::moveFocus(int dx, int dy) {
                 m_focus = FocusItem::Preview;
                 return;
             }
-            if (dy < 0) setPortraitSlot(false); // Up → Landscape
-            if (dy > 0) setPortraitSlot(true);  // Down → Portrait
+            if (m_mode == Mode::Wallpaper) {
+                if (dy < 0) cycleWallpaperSlot(-1);
+                if (dy > 0) cycleWallpaperSlot(1);
+            } else if (m_mode == Mode::Art) {
+                if (dy < 0) cycleArtSlot(-1);
+                if (dy > 0) cycleArtSlot(1);
+            } else {
+                if (dy < 0) setPortraitSlot(false); // Up → Landscape
+                if (dy > 0) setPortraitSlot(true);  // Down → Portrait
+            }
             return;
         }
 
@@ -367,8 +613,16 @@ void HeroCustomizeScreen::moveFocus(int dx, int dy) {
 
     // Portrait top rail (rough; polish later when testing Flip-Grip).
     if (m_focus == FocusItem::Tabs) {
-        if (dx < 0) { setPortraitSlot(false); return; }
-        if (dx > 0) { setPortraitSlot(true); return; }
+        if (m_mode == Mode::Wallpaper) {
+            if (dx < 0) { cycleWallpaperSlot(-1); return; }
+            if (dx > 0) { cycleWallpaperSlot(1); return; }
+        } else if (m_mode == Mode::Art) {
+            if (dx < 0) { cycleArtSlot(-1); return; }
+            if (dx > 0) { cycleArtSlot(1); return; }
+        } else {
+            if (dx < 0) { setPortraitSlot(false); return; }
+            if (dx > 0) { setPortraitSlot(true); return; }
+        }
         if (dy > 0) { m_focus = FocusItem::Preview; return; }
         return;
     }
@@ -404,6 +658,30 @@ void HeroCustomizeScreen::moveFocus(int dx, int dy) {
 void HeroCustomizeScreen::saveAndClose() {
     if (m_adjusting)
         endAdjustKeep();
+    if (m_mode == Mode::Wallpaper) {
+        // Current slot counts as dirty if it has art (user may have opened and
+        // left defaults after Adjust without an explicit mark).
+        const int cur = std::clamp(m_wallpaperSlotIndex, 0, kWallpaperSlotCount - 1);
+        if (!m_wallpaperSlots[(size_t)cur].path.empty())
+            m_wallpaperDirty[(size_t)cur] = true;
+        if (m_wallpaperSlotsSavedCb)
+            m_wallpaperSlotsSavedCb(m_wallpaperDrafts, m_wallpaperDirty);
+        hide();
+        if (m_closedCb) m_closedCb();
+        return;
+    }
+    if (m_mode == Mode::Art) {
+        if (!m_artSlots.empty()) {
+            const int cur = std::clamp(m_artSlotIndex, 0, (int)m_artSlots.size() - 1);
+            if (!m_artSlots[(size_t)cur].path.empty())
+                m_artDirty[(size_t)cur] = true;
+        }
+        if (m_artSlotsSavedCb)
+            m_artSlotsSavedCb(m_artSlots, m_artDrafts, m_artHeroPortraitDrafts, m_artDirty);
+        hide();
+        if (m_closedCb) m_closedCb();
+        return;
+    }
     if (m_titleId != 0) {
         if (m_mode == Mode::Slot) {
             if (m_savePosterPresentation) {
@@ -511,7 +789,20 @@ nxui::Rect HeroCustomizeScreen::previewFrame(const nxui::Rect& content) const {
 
     float w = 0.f;
     float h = 0.f;
-    if (m_savePosterPresentation) {
+    const bool artHero = m_mode == Mode::Art && !m_artSlots.empty()
+        && m_artSlots[(size_t)std::clamp(m_artSlotIndex, 0,
+                                         (int)m_artSlots.size() - 1)].hero;
+    if (m_mode == Mode::Wallpaper || artHero) {
+        const float aspect = (m_mode == Mode::Wallpaper ? m_wallpaperPortrait
+                                                        : isPortraitCanvas())
+            ? (9.f / 16.f) : (16.f / 9.f);
+        w = availW;
+        h = w / aspect;
+        if (h > availH) {
+            h = availH;
+            w = h * aspect;
+        }
+    } else if (m_savePosterPresentation) {
         // Single-row Poster carousel is exact 2:3 (IconGrid kPosterBaseW × 1.5).
         // Do not use a 2×3 grid span — cell pads make that slightly wider than 2:3.
         constexpr float kPosterBaseW = 284.f;
@@ -524,7 +815,8 @@ nxui::Rect HeroCustomizeScreen::previewFrame(const nxui::Rect& content) const {
             w *= scale;
             h *= scale;
         }
-    } else if (m_mode == Mode::Slot && m_slotCols > 0 && m_slotRows > 0) {
+    } else if ((m_mode == Mode::Slot || m_mode == Mode::Art)
+               && m_slotCols > 0 && m_slotRows > 0) {
         // 1:1 with the live HOME span (cell + pad) so 3x2 / 4x2 match the shelf.
         // Only scale down when the modal cannot fit the real tile.
         w = m_homeCellW * static_cast<float>(m_slotCols)
@@ -567,6 +859,23 @@ nxui::Rect HeroCustomizeScreen::cancelButtonRect(const nxui::Rect& content) cons
     return {content.right() - btnW, y, btnW, btnH};
 }
 
+nxui::Rect HeroCustomizeScreen::multiTabRect(const nxui::Rect& tabs, int index,
+                                             bool topRail) const {
+    const int n = std::max(1, multiTabCount());
+    index = std::clamp(index, 0, n - 1);
+    const float tabH = kTabRowHeight - kTabCardGap;
+    if (topRail) {
+        const float gap = 6.f;
+        const float tabW = (tabs.width - kTabRailInset * 2.f - gap * (float)(n - 1))
+            / (float)n;
+        return {tabs.x + kTabRailInset + (float)index * (tabW + gap),
+                tabs.y + kTabRailInset, tabW, tabH};
+    }
+    return {tabs.x + kTabRailInset,
+            tabs.y + kTabRailInset + (float)index * (tabH + kTabCardGap),
+            tabs.width - kTabRailInset * 2.f, tabH};
+}
+
 nxui::Rect HeroCustomizeScreen::focusRectFor(FocusItem item) const {
     const nxui::Rect panel = panelRect();
     const nxui::Rect tabs = tabsRect(panel);
@@ -575,6 +884,11 @@ nxui::Rect HeroCustomizeScreen::focusRectFor(FocusItem item) const {
     const float tabH = kTabRowHeight - kTabCardGap;
     switch (item) {
         case FocusItem::Tabs: {
+            if (isMultiTabMode()) {
+                const int idx = m_mode == Mode::Wallpaper
+                    ? m_wallpaperSlotIndex : m_artSlotIndex;
+                return multiTabRect(tabs, idx, topRail);
+            }
             if (topRail) {
                 const float gap = 8.f;
                 const float tabW = (tabs.width - kTabRailInset * 2.f - gap) * 0.5f;
@@ -615,28 +929,29 @@ nxui::Rect HeroCustomizeScreen::mappedRect(const nxui::Texture& texture,
 
 void HeroCustomizeScreen::drawTab(nxui::Renderer& ren, const nxui::Rect& r,
                                   const std::string& label, bool selected,
-                                  bool focused) const {
+                                  bool focused, bool enabled) const {
     if (!m_theme) return;
+    const float a = enabled ? 1.f : 0.45f;
     const auto bg = selected
-        ? m_theme->panelBase.withAlpha(0.98f)
-        : m_theme->panelBorder.withAlpha(0.18f);
+        ? m_theme->panelBase.withAlpha(0.98f * a)
+        : m_theme->panelBorder.withAlpha(0.18f * a);
     ren.drawRoundedRect(r, bg, 16.f);
-    ren.drawRoundedRectOutline(r, m_theme->panelBorder.withAlpha(selected ? 0.40f : 0.22f),
+    ren.drawRoundedRectOutline(r, m_theme->panelBorder.withAlpha((selected ? 0.40f : 0.22f) * a),
                                16.f, 1.f);
-    if (selected) {
+    if (selected && enabled) {
         ren.drawRoundedRect({r.x + 8.f, r.y + 10.f, 4.f, r.height - 20.f},
                             m_theme->cursorNormal.withAlpha(0.95f), 2.f);
     }
-    if (focused) {
+    if (focused && enabled) {
         ren.drawRoundedRectOutline(r.expanded(2.f), m_theme->cursorNormal, 18.f, 2.2f);
     }
     if (m_font) {
-        const float scale = 0.82f;
+        const float scale = label.size() > 10 ? 0.70f : 0.82f;
         const float tw = m_font->measure(label).x * scale;
         ren.drawText(label,
                      {r.x + (r.width - tw) * 0.5f + (selected ? 4.f : 0.f),
                       r.y + (r.height - 18.f) * 0.5f},
-                     m_font, m_theme->textPrimary, scale);
+                     m_font, m_theme->textPrimary.withAlpha(a), scale);
     }
 }
 
@@ -668,6 +983,20 @@ void HeroCustomizeScreen::handleFrame(nxui::Input& input) {
     const nxui::Rect frame = previewFrame(content);
 
     if (m_adjusting) {
+        if (m_mode == Mode::Wallpaper
+            && m_wallpaperSlots[(size_t)std::clamp(m_wallpaperSlotIndex, 0,
+                                                   kWallpaperSlotCount - 1)].path.empty()) {
+            endAdjustKeep();
+            return;
+        }
+        if (m_mode == Mode::Art
+            && (m_artSlots.empty()
+                || m_artSlots[(size_t)std::clamp(m_artSlotIndex, 0,
+                                                 (int)m_artSlots.size() - 1)].path.empty())) {
+            endAdjustKeep();
+            return;
+        }
+        bool moved = false;
         constexpr float kDead = 0.22f;
         const float lx = input.leftStickX();
         const float ly = input.leftStickY();
@@ -677,6 +1006,7 @@ void HeroCustomizeScreen::handleFrame(nxui::Input& input) {
             const float speed = 1.4f * (1.f / 60.f);
             slot.focusX = std::clamp(slot.focusX + lx * speed, 0.f, 1.f);
             slot.focusY = std::clamp(slot.focusY - ly * speed, 0.f, 1.f);
+            moved = true;
         }
         // Right stick Y zooms (up = in).
         const float ry = input.rightStickY();
@@ -685,14 +1015,17 @@ void HeroCustomizeScreen::handleFrame(nxui::Input& input) {
             // ~2.2 zoom units/sec at full stick (was 0.9).
             const float zoomSpeed = 2.2f * (1.f / 60.f);
             slot.setActiveZoom(slot.activeZoom() + ry * zoomSpeed);
+            moved = true;
         }
         // D-pad nudges while adjusting (held for continuous crawl).
         auto& slot = activeSlot();
         constexpr float n = 0.028f;
-        if (input.isHeld(nxui::Button::DLeft))  slot.focusX = std::clamp(slot.focusX - n, 0.f, 1.f);
-        if (input.isHeld(nxui::Button::DRight)) slot.focusX = std::clamp(slot.focusX + n, 0.f, 1.f);
-        if (input.isHeld(nxui::Button::DUp))    slot.focusY = std::clamp(slot.focusY - n, 0.f, 1.f);
-        if (input.isHeld(nxui::Button::DDown))  slot.focusY = std::clamp(slot.focusY + n, 0.f, 1.f);
+        if (input.isHeld(nxui::Button::DLeft))  { slot.focusX = std::clamp(slot.focusX - n, 0.f, 1.f); moved = true; }
+        if (input.isHeld(nxui::Button::DRight)) { slot.focusX = std::clamp(slot.focusX + n, 0.f, 1.f); moved = true; }
+        if (input.isHeld(nxui::Button::DUp))    { slot.focusY = std::clamp(slot.focusY - n, 0.f, 1.f); moved = true; }
+        if (input.isHeld(nxui::Button::DDown))  { slot.focusY = std::clamp(slot.focusY + n, 0.f, 1.f); moved = true; }
+        if (moved)
+            markMultiDirty();
 
         // Touch: pinch zoom (2 fingers) or drag pan (1 finger on the preview).
         const int touchCount = input.touchCount();
@@ -709,6 +1042,7 @@ void HeroCustomizeScreen::handleFrame(nxui::Input& input) {
             } else if (dist > 1.f) {
                 slot.setActiveZoom(slot.activeZoom() * (dist / m_pinchLastDist));
                 m_pinchLastDist = dist;
+                markMultiDirty();
             }
         } else {
             m_pinchActive = false;
@@ -732,6 +1066,7 @@ void HeroCustomizeScreen::handleFrame(nxui::Input& input) {
                     slot.focusY = std::clamp(slot.focusY - dy, 0.f, 1.f);
                     m_touchLastX = tx;
                     m_touchLastY = ty;
+                    markMultiDirty();
                 }
             } else {
                 m_touchPanActive = false;
@@ -751,7 +1086,19 @@ void HeroCustomizeScreen::handleFrame(nxui::Input& input) {
     const bool topRail = m_canvasH > m_canvasW + 0.5f;
     const float tabH = kTabRowHeight - kTabCardGap;
 
-    if (topRail) {
+    if (isMultiTabMode()) {
+        const int n = multiTabCount();
+        for (int i = 0; i < n; ++i) {
+            if (!hit(multiTabRect(tabs, i, topRail), tx, ty))
+                continue;
+            if (m_mode == Mode::Wallpaper)
+                setWallpaperSlot(i);
+            else
+                setArtSlot(i);
+            m_focus = FocusItem::Tabs;
+            return;
+        }
+    } else if (topRail) {
         const float gap = 8.f;
         const float tabW = (tabs.width - kTabRailInset * 2.f - gap) * 0.5f;
         const nxui::Rect land{tabs.x + kTabRailInset, tabs.y + kTabRailInset, tabW, tabH};
@@ -801,19 +1148,34 @@ void HeroCustomizeScreen::onRender(nxui::Renderer& renderer) {
                                     kPanelRadius - 1.f, 1.4f);
 
     if (m_font) {
-        const std::string heading = m_mode == Mode::Slot
-            ? i18n.tr("game.artwork.adjust_title", "Adjust Artwork")
-            : i18n.tr("game.steamgriddb.customize_hero", "Customize Hero");
+        const std::string heading = m_mode == Mode::Wallpaper
+            ? i18n.tr("themeshop.customize.wallpaper_adjust_title", "Customize Wallpaper")
+            : (m_mode == Mode::Art || m_mode == Mode::Slot
+                   ? i18n.tr("game.artwork.adjust_title", "Adjust Artwork")
+                   : i18n.tr("game.steamgriddb.customize_hero", "Customize Hero"));
         renderer.drawText(heading, {panel.x + kInnerPad, panel.y + 28.f}, m_font,
                           m_theme->textPrimary, 1.0f);
-        if (!m_title.empty()) {
+        std::string subtitle;
+        if (m_mode == Mode::Wallpaper) {
+            const int idx = std::clamp(m_wallpaperSlotIndex, 0, kWallpaperSlotCount - 1);
+            subtitle = m_wallpaperSlots[(size_t)idx].detail.empty()
+                ? m_wallpaperSlots[(size_t)idx].label
+                : m_wallpaperSlots[(size_t)idx].detail;
+        } else if (m_mode == Mode::Art && !m_artSlots.empty()) {
+            const int idx = std::clamp(m_artSlotIndex, 0, (int)m_artSlots.size() - 1);
+            const auto& slot = m_artSlots[(size_t)idx];
+            const std::string kind = slot.detail.empty() ? slot.label : slot.detail;
+            subtitle = m_title.empty() ? kind : (m_title + " · " + kind);
+        } else if (!m_title.empty()) {
             const std::string slotTag = !m_slotLabel.empty()
                 ? m_slotLabel
                 : steamgriddb::slots::spanKey(m_slotCols, m_slotRows);
-            const std::string shown = m_mode == Mode::Slot
+            subtitle = m_mode == Mode::Slot
                 ? m_title + " · " + slotTag
                 : m_title;
-            const std::string title = ellipsize(m_font, shown, panel.width - kInnerPad * 2.f, 0.72f);
+        }
+        if (!subtitle.empty()) {
+            const std::string title = ellipsize(m_font, subtitle, panel.width - kInnerPad * 2.f, 0.72f);
             renderer.drawText(title, {panel.x + kInnerPad, panel.y + 58.f}, m_font,
                               m_theme->textSecondary, 0.72f);
         }
@@ -828,32 +1190,51 @@ void HeroCustomizeScreen::onRender(nxui::Renderer& renderer) {
     renderer.drawRoundedRectOutline(tabs, m_theme->panelBorder.withAlpha(0.30f),
                                     topRail ? 20.f : 24.f, 1.f);
 
-    const bool slotMode = m_mode == Mode::Slot;
-    const std::string landLabel = slotMode
-        ? (!m_slotLabel.empty()
-               ? m_slotLabel
-               : steamgriddb::slots::spanKey(m_slotCols, m_slotRows))
-        : i18n.tr("game.steamgriddb.hero_slot_landscape", "Landscape");
-    const std::string portLabel = i18n.tr("game.steamgriddb.hero_slot_portrait", "Portrait");
-    if (topRail) {
-        const float gap = 8.f;
-        const float tabW = (tabs.width - kTabRailInset * 2.f - gap) * 0.5f;
-        const nxui::Rect land{tabs.x + kTabRailInset, tabs.y + kTabRailInset, tabW, tabH};
-        const nxui::Rect port{land.right() + gap, land.y, tabW, tabH};
-        drawTab(renderer, land, landLabel, !m_portraitSlot,
-                m_focus == FocusItem::Tabs && !m_portraitSlot && !m_adjusting);
-        if (!slotMode)
-            drawTab(renderer, port, portLabel, m_portraitSlot,
-                    m_focus == FocusItem::Tabs && m_portraitSlot && !m_adjusting);
+    if (isMultiTabMode()) {
+        const int n = multiTabCount();
+        const int cur = m_mode == Mode::Wallpaper ? m_wallpaperSlotIndex : m_artSlotIndex;
+        for (int i = 0; i < n; ++i) {
+            const nxui::Rect r = multiTabRect(tabs, i, topRail);
+            std::string label;
+            bool hasArt = false;
+            if (m_mode == Mode::Wallpaper) {
+                label = m_wallpaperSlots[(size_t)i].label;
+                hasArt = !m_wallpaperSlots[(size_t)i].path.empty();
+            } else {
+                label = m_artSlots[(size_t)i].label;
+                hasArt = !m_artSlots[(size_t)i].path.empty();
+            }
+            drawTab(renderer, r, label, cur == i,
+                    m_focus == FocusItem::Tabs && cur == i && !m_adjusting, hasArt);
+        }
     } else {
-        const nxui::Rect land{tabs.x + kTabRailInset, tabs.y + kTabRailInset,
-                              tabs.width - kTabRailInset * 2.f, tabH};
-        const nxui::Rect port{land.x, land.bottom() + kTabCardGap, land.width, tabH};
-        drawTab(renderer, land, landLabel, !m_portraitSlot,
-                m_focus == FocusItem::Tabs && !m_portraitSlot && !m_adjusting);
-        if (!slotMode)
-            drawTab(renderer, port, portLabel, m_portraitSlot,
-                    m_focus == FocusItem::Tabs && m_portraitSlot && !m_adjusting);
+        const bool slotMode = m_mode == Mode::Slot;
+        const std::string landLabel = slotMode
+            ? (!m_slotLabel.empty()
+                   ? m_slotLabel
+                   : steamgriddb::slots::spanKey(m_slotCols, m_slotRows))
+            : i18n.tr("game.steamgriddb.hero_slot_landscape", "Landscape");
+        const std::string portLabel = i18n.tr("game.steamgriddb.hero_slot_portrait", "Portrait");
+        if (topRail) {
+            const float gap = 8.f;
+            const float tabW = (tabs.width - kTabRailInset * 2.f - gap) * 0.5f;
+            const nxui::Rect land{tabs.x + kTabRailInset, tabs.y + kTabRailInset, tabW, tabH};
+            const nxui::Rect port{land.right() + gap, land.y, tabW, tabH};
+            drawTab(renderer, land, landLabel, !m_portraitSlot,
+                    m_focus == FocusItem::Tabs && !m_portraitSlot && !m_adjusting);
+            if (!slotMode)
+                drawTab(renderer, port, portLabel, m_portraitSlot,
+                        m_focus == FocusItem::Tabs && m_portraitSlot && !m_adjusting);
+        } else {
+            const nxui::Rect land{tabs.x + kTabRailInset, tabs.y + kTabRailInset,
+                                  tabs.width - kTabRailInset * 2.f, tabH};
+            const nxui::Rect port{land.x, land.bottom() + kTabCardGap, land.width, tabH};
+            drawTab(renderer, land, landLabel, !m_portraitSlot,
+                    m_focus == FocusItem::Tabs && !m_portraitSlot && !m_adjusting);
+            if (!slotMode)
+                drawTab(renderer, port, portLabel, m_portraitSlot,
+                        m_focus == FocusItem::Tabs && m_portraitSlot && !m_adjusting);
+        }
     }
 
     const nxui::Rect content = contentRect(panel);
@@ -867,7 +1248,9 @@ void HeroCustomizeScreen::onRender(nxui::Renderer& renderer) {
                                         slot.activeZoom()),
                              nxui::Color::white());
     } else if (m_smallFont) {
-        const std::string missing = i18n.tr("game.steamgriddb.hero_missing", "No hero image");
+        const std::string missing = m_mode == Mode::Wallpaper
+            ? i18n.tr("themeshop.customize.wallpaper_missing", "No wallpaper yet")
+            : i18n.tr("game.artwork.no_source", "No artwork to adjust.");
         const float tw = m_smallFont->measure(missing).x * 0.85f;
         renderer.drawText(missing,
                           {frame.x + (frame.width - tw) * 0.5f, frame.y + frame.height * 0.5f - 8.f},

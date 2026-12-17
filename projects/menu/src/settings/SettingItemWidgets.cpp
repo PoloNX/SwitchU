@@ -315,7 +315,8 @@ protected:
         float innerX = row.x + hInset + indent;
         float innerW = std::max(0.f, row.width - hInset * 2.f - indent);
         m_thumbRect = {};
-        if (m_item.showPreviewThumb && m_item.previewThumbSize > 0.f) {
+        if ((m_item.showPreviewThumb || m_item.showPreviewColor)
+            && m_item.previewThumbSize > 0.f) {
             const float thumb = std::min(m_item.previewThumbSize,
                                          std::max(0.f, row.height - 8.f));
             if (thumb > 8.f && thumb + colGap < innerW) {
@@ -1406,6 +1407,20 @@ protected:
     void drawThumb(nxui::Renderer& ren) {
         if (m_thumbRect.width < 1.f) return;
         const float alpha = contentOpacity();
+        if (m_item.showPreviewColor
+            && (!m_item.previewThumb || !m_item.previewThumb->valid())) {
+            const float r = m_thumbRect.width * 0.5f;
+            const nxui::Vec2 c = m_thumbRect.center();
+            ren.drawCircle(c, r, nxui::Color(0.f, 0.f, 0.f, 0.32f * alpha), 28);
+            ren.drawCircle(c, std::max(2.f, r - 2.f),
+                           m_item.previewColor.withAlpha(alpha), 28);
+            if (const nxui::Theme* th = theme()) {
+                ren.drawRoundedRectOutline(m_thumbRect,
+                                           th->panelBorder.withAlpha(0.55f * alpha),
+                                           r, 1.5f);
+            }
+            return;
+        }
         const nxui::Texture* tex = m_item.previewThumb;
         if (!tex || !tex->valid() || tex->width() <= 0 || tex->height() <= 0)
             return;

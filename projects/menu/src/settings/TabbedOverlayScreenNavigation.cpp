@@ -625,10 +625,11 @@ void TabbedOverlayScreen::onNavDown() {
             announceCurrentFocus();
         }
     } else {
-        constexpr float kContentTopPad = 16.f;
         const nxui::Rect cr = contentRect();
+        const float listTopPad = contentListTopPad();
+        const float viewH = std::max(1.f, cr.height - contentStickyHeaderHeight());
         const float maxScroll = std::max(
-            0.f, contentTotalHeight() + kContentTopPad - cr.height + 20.f);
+            0.f, contentTotalHeight() + listTopPad - viewH + 20.f);
         if (m_scrollTarget < maxScroll)
             m_scrollTarget = std::min(maxScroll, m_scrollTarget + kRowHeight);
     }
@@ -812,7 +813,9 @@ void TabbedOverlayScreen::onNavRight() {
 void TabbedOverlayScreen::scrollToFocused() {
     if (m_tabIndex < 0 || m_tabIndex >= (int)m_tabs.size()) return;
     nxui::Rect cr = contentRect();
-    constexpr float kContentTopPad = 16.f;
+    const float listTopPad = contentListTopPad();
+    const float stickyH = contentStickyHeaderHeight();
+    const float viewH = std::max(1.f, cr.height - stickyH);
     // Focus ring is moveTo(expanded ~1) plus outer glow expanded(5) — keep that
     // fully inside the content clip (same idea as the side-rail's 10px pad).
     constexpr float kFocusScrollPad = 10.f;
@@ -822,13 +825,13 @@ void TabbedOverlayScreen::scrollToFocused() {
     const int rawIdx = rawIndexFromFocusable(m_contentIdx);
     if (rawIdx < 0 || rawIdx >= (int)layout.size())
         return;
-    const float itemY = kContentTopPad + layout[rawIdx].rowTop;
+    const float itemY = listTopPad + layout[rawIdx].rowTop;
     const float focusedHeight = layout[rawIdx].rowHeight;
-    if (itemY - m_scrollTarget < kFocusScrollPad)
-        m_scrollTarget = itemY - kFocusScrollPad;
+    if (itemY - m_scrollTarget < kFocusScrollPad + stickyH)
+        m_scrollTarget = itemY - kFocusScrollPad - stickyH;
     if (itemY + focusedHeight + kFocusScrollPad - m_scrollTarget > cr.height)
         m_scrollTarget = itemY + focusedHeight + kFocusScrollPad - cr.height;
-    float maxScroll = std::max(0.f, totalH + kContentTopPad - cr.height + 20.f);
+    float maxScroll = std::max(0.f, totalH + listTopPad - viewH + 20.f);
     m_scrollTarget = std::clamp(m_scrollTarget, 0.f, maxScroll);
 }
 
@@ -839,10 +842,15 @@ void TabbedOverlayScreen::handleTouch(nxui::Input& input) {
     nxui::Rect panel = panelRect();
     nxui::Rect tr = tabsRect(panel);
     nxui::Rect cr = contentRect(panel);
-    if (usesCustomContentLayout() && handleCustomTouch(input, panel, tr, cr))
+    // Always offer the hook (Customize sticky sub-tabs use it without a
+    // custom shelf layout). Subclasses no-op when the touch is irrelevant.
+    if (handleCustomTouch(input, panel, tr, cr))
+        return;
+    if (handleContentStickyHeaderTouch(input, cr))
         return;
 
     constexpr float kContentTopPad = 16.f;
+    const float listTopPad = contentListTopPad();
     constexpr float kCardInsetX = 16.f;
     constexpr float kCardInsetY = 1.f;
     auto rowInsetY = [](ItemType type) {
@@ -856,19 +864,24 @@ void TabbedOverlayScreen::handleTouch(nxui::Input& input) {
         return 2.f;
     };
 
-    auto clampScrollTarget = [this, &cr](float value) {
-        float maxScroll = std::max(0.f, contentTotalHeight() + kContentTopPad - cr.height + 20.f);
+    auto clampScrollTarget = [this, &cr, listTopPad](float value) {
+        const float viewH = std::max(1.f, cr.height - contentStickyHeaderHeight());
+        float maxScroll = std::max(0.f, contentTotalHeight() + listTopPad - viewH + 20.f);
         return std::clamp(value, 0.f, maxScroll);
     };
 
-    auto findContentHit = [this, &cr](float tx, float ty) {
+    auto findContentHit = [this, &cr, listTopPad](float tx, float ty) {
         if (m_tabIndex < 0 || m_tabIndex >= (int)m_tabs.size())
+            return -1;
+        // Touches on the sticky header are handled separately.
+        if (contentStickyHeaderHeight() > 0.5f
+            && ty < cr.y + contentStickyHeaderHeight())
             return -1;
 
         auto& items = m_tabs[m_tabIndex].items;
         std::vector<ContentItemLayout> layout;
         computeContentLayout(cr, layout);
-        const float baseY = cr.y + kContentTopPad - m_scrollY;
+        const float baseY = cr.y + listTopPad - m_scrollY;
         int focusIdx = 0;
         for (int i = 0; i < (int)items.size() && i < (int)layout.size(); ++i) {
             if (itemFocusable(items[i])) {
@@ -883,7 +896,7 @@ void TabbedOverlayScreen::handleTouch(nxui::Input& input) {
         return -1;
     };
 
-    auto contentRowRect = [this, &cr](int focusIdx) {
+    auto contentRowRect = [this, &cr, listTopPad](int focusIdx) {
         if (focusIdx < 0 || m_tabIndex < 0 || m_tabIndex >= (int)m_tabs.size())
             return nxui::Rect{0.f, 0.f, 0.f, 0.f};
 
@@ -893,7 +906,7 @@ void TabbedOverlayScreen::handleTouch(nxui::Input& input) {
         if (rawIdx < 0 || rawIdx >= (int)layout.size())
             return nxui::Rect{0.f, 0.f, 0.f, 0.f};
         nxui::Rect cardRect = layout[rawIdx].rect;
-        cardRect.y += cr.y + kContentTopPad - m_scrollY;
+        cardRect.y += cr.y + listTopPad - m_scrollY;
         return cardRect;
     };
 

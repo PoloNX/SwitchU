@@ -40,6 +40,7 @@
 #include "settings/GameOptionsScreen.hpp"
 #include "settings/SteamGridDbPickerScreen.hpp"
 #include "settings/HeroCustomizeScreen.hpp"
+#include "settings/PaletteCustomizeScreen.hpp"
 #include "settings/FolderOptionsScreen.hpp"
 #include "settings/AutoThemeScreen.hpp"
 #include "settings/ControllerTestScreen.hpp"
@@ -342,6 +343,8 @@ private:
                            const std::string& titleName = {});
     void openSlotCustomize(std::uint64_t titleId, int cols, int rows);
     void openParentCustomize(std::uint64_t titleId, SteamGridDbManager::ArtworkKind kind);
+    /// Multi-tab crop for every available art kind on a title/folder.
+    void openArtworkCustomize(std::uint64_t titleId, const ArtTarget& initial);
     void raiseHeroCustomizeOverlay();
     void clearSteamGridDbArtwork(std::uint64_t titleId, const ArtTarget& target);
     // Confirms first when clearing a family parent that still has size children.
@@ -377,6 +380,12 @@ private:
     void applyUiLanguage();
     void rebuildThemeFromColors();
     ThemePreset buildEffectiveThemePreset();
+    void refreshCustomizeThemeShopState();
+    void openCustomizeWallpaperPicker(int slot);
+    void openCustomizeWallpaperAdjust(int slot);
+    void openCustomizePaletteAdjust(int colorIndex);
+    void clearCustomizeWallpaperSlot(int slot);
+    void syncLockCustomizeWallpaper();
     std::string resolveThemeAssetPath(const ThemePreset& preset, const std::string& rawPath) const;
     ThemePreset* findPresetPtr(const std::string& name);
     void deletePreset(const std::string& presetId);
@@ -829,8 +838,13 @@ private:
     std::shared_ptr<ThemeShopScreen>   m_themeShop;
     std::shared_ptr<GameOptionsScreen> m_gameOptions;
     std::vector<std::unique_ptr<nxui::Texture>> m_artworkThumbs;
+    std::unique_ptr<nxui::Texture> m_customizeThumbs[4];
+    std::string m_customizeThumbPaths[4];
+    std::unique_ptr<nxui::Texture> m_lockCustomizeWallpaper;
+    int m_customizePendingSlot = -1;
     std::shared_ptr<SteamGridDbPickerScreen> m_steamGridDbPicker;
     std::shared_ptr<HeroCustomizeScreen> m_heroCustomize;
+    std::shared_ptr<PaletteCustomizeScreen> m_paletteCustomize;
     std::shared_ptr<FolderOptionsScreen> m_folderOptions;
     std::shared_ptr<AutoThemeScreen>   m_autoThemeScreen;
     std::shared_ptr<ControllerTestScreen> m_controllerTest;

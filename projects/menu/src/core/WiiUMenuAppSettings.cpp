@@ -4,6 +4,8 @@
 #include "themeshop/InstallStamp.hpp"
 #include "themeshop/ThemePackageInstaller.hpp"
 #include "themeshop/ThemeHttp.hpp"
+#include "themeshop/ThemeCustomize.hpp"
+#include "widgets/LockClockFonts.hpp"
 #include "widgets/AdaptiveIconLoad.hpp"
 #include "widgets/GlossyIcon.hpp"
 #include "DebugLog.hpp"
@@ -1311,38 +1313,226 @@ void WiiUMenuApp::raiseHeroCustomizeOverlay() {
 
 void WiiUMenuApp::openHeroCustomize(std::uint64_t titleId,
                                     const std::string& titleName) {
-    if (!m_heroCustomize) return;
     if (titleId == 0)
         titleId = m_gameOptionsTitleId;
-    if (titleId == 0) return;
-    if (!std::filesystem::exists(SteamGridDbManager::heroPath(titleId))) {
-        showArtworkToast(nxui::I18n::instance().tr(
-            "game.steamgriddb.hero_missing", "No hero image"), 2.6f);
-        return;
-    }
-    raiseHeroCustomizeOverlay();
-    m_heroCustomize->show(titleId, artworkTitleFor(titleId, titleName));
-    focusManager().setFocus(m_heroCustomize.get());
+    openArtworkCustomize(titleId, {SteamGridDbManager::ArtworkKind::Hero, 0, 0});
+    (void)titleName;
 }
 
 void WiiUMenuApp::openSlotCustomize(std::uint64_t titleId, int cols, int rows) {
-    if (!m_heroCustomize || titleId == 0) return;
-    raiseHeroCustomizeOverlay();
-    if (!m_heroCustomize->showForSlot(titleId, artworkTitleFor(titleId, {}), cols, rows)) {
-        showArtworkToast(nxui::I18n::instance().tr(
-            "game.artwork.no_source", "No artwork to adjust."), 2.6f);
-        return;
+    using Kind = SteamGridDbManager::ArtworkKind;
+    Kind kind = Kind::GridSquare;
+    using namespace steamgriddb::slots;
+    switch (familyForSpan(cols, rows)) {
+    case ArtFamily::Wide: kind = Kind::GridWide; break;
+    case ArtFamily::Tall: kind = Kind::Poster; break;
+    case ArtFamily::Square:
+    default: kind = Kind::GridSquare; break;
     }
-    focusManager().setFocus(m_heroCustomize.get());
+    openArtworkCustomize(titleId, {kind, cols, rows});
 }
 
 void WiiUMenuApp::openParentCustomize(std::uint64_t titleId,
                                       SteamGridDbManager::ArtworkKind kind) {
-    if (!m_heroCustomize || titleId == 0) return;
+    openArtworkCustomize(titleId, {kind, 0, 0});
+}
+
+void WiiUMenuApp::openArtworkCustomize(std::uint64_t titleId,
+                                       const ArtTarget& initial) {
+    if (!m_heroCustomize || titleId == 0)
+        return;
+    auto& i18n = nxui::I18n::instance();
+    using Kind = SteamGridDbManager::ArtworkKind;
+    using namespace steamgriddb::slots;
+    using ArtSlot = HeroCustomizeScreen::ArtSlotInfo;
+
+    std::vector<ArtSlot> slots;
+    slots.reserve(6);
+    auto pushIf = [&](ArtSlot slot) {
+        if (!slot.path.empty())
+            slots.push_back(std::move(slot));
+    };
+
+    // Current tile span (when not 1×1) — crop frame matches the live shelf cell.
+    {
+        const auto size = gameGridSize(titleId, AppLayoutMode::Grid);
+        const int sizeIndex = sizeIndexForSpan(size.columns, size.rows);
+        const TileSpan span = spanForSizeIndex(sizeIndex);
+        if (!(span.cols == 1 && span.rows == 1)) {
+            const std::string source =
+                SteamGridDbManager::slotSourcePath(titleId, span.cols, span.rows);
+            if (!source.empty()) {
+                ArtSlot slot;
+                slot.path = source;
+                slot.label = spanKey(span.cols, span.rows);
+                slot.detail = i18n.tr("game.artwork.custom_size", "Custom {size}");
+                {
+                    const auto pos = slot.detail.find("{size}");
+                    if (pos != std::string::npos)
+                        slot.detail.replace(pos, 6, slot.label);
+                    else
+                        slot.detail = "Custom " + slot.label;
+                }
+                slot.cols = span.cols;
+                slot.rows = span.rows;
+                slot.presentation =
+                    SteamGridDbManager::slotPresentation(titleId, span.cols, span.rows);
+                if (!SteamGridDbManager::hasSlotPresentation(titleId, span.cols, span.rows)) {
+                    const TileSpan shared = familyCropSpan(familyForSpan(span.cols, span.rows));
+                    if (shared.cols != span.cols || shared.rows != span.rows) {
+                        if (SteamGridDbManager::hasSlotPresentation(
+                                titleId, shared.cols, shared.rows))
+                            slot.presentation = SteamGridDbManager::slotPresentation(
+                                titleId, shared.cols, shared.rows);
+                        else if (familyForSpan(span.cols, span.rows) == ArtFamily::Tall
+                                 && SteamGridDbManager::hasPosterPresentation(titleId))
+                            slot.presentation =
+                                SteamGridDbManager::posterPresentation(titleId);
+                    }
+                }
+                pushIf(std::move(slot));
+            }
+        }
+    }
+
+    // Icon / square parent
+    {
+        ArtSlot slot;
+        slot.label = i18n.tr("game.artwork.icon", "Icon");
+        slot.detail = i18n.tr("game.artwork.icon_desc", "1x1 tile and lock screen.");
+        if (SteamGridDbManager::hasGridSquare(titleId))
+            slot.path = SteamGridDbManager::gridSquarePath(titleId);
+        else if (SteamGridDbManager::hasIcon(titleId))
+            slot.path = SteamGridDbManager::iconPath(titleId);
+        slot.cols = kSquareSmallCols;
+        slot.rows = kSquareSmallRows;
+        slot.presentation =
+            SteamGridDbManager::slotPresentation(titleId, slot.cols, slot.rows);
+        pushIf(std::move(slot));
+    }
+
+    // Poster (single-row 2:3 presentation)
+    if (SteamGridDbManager::hasPoster(titleId)) {
+        ArtSlot slot;
+        slot.path = SteamGridDbManager::posterPath(titleId);
+        slot.label = i18n.tr("game.steamgriddb.poster", "Poster");
+        slot.detail = i18n.tr("game.artwork.poster_row_desc",
+                              "Single-row view and tall-tile default.");
+        slot.cols = 2;
+        slot.rows = 3;
+        slot.posterPresentation = true;
+        slot.presentation = SteamGridDbManager::posterPresentation(titleId);
+        if (!SteamGridDbManager::hasPosterPresentation(titleId))
+            slot.presentation.fill = false;
+        pushIf(std::move(slot));
+    }
+
+    // Wide parent (shared wide crop key)
+    if (SteamGridDbManager::hasGridWide(titleId)) {
+        ArtSlot slot;
+        slot.path = SteamGridDbManager::gridWidePath(titleId);
+        slot.label = i18n.tr("game.artwork.wide", "Wide");
+        slot.detail = i18n.tr("game.artwork.current_wide_desc",
+                              "Shared across all wide tiles.");
+        slot.cols = kWideCropCols;
+        slot.rows = kWideCropRows;
+        slot.presentation =
+            SteamGridDbManager::slotPresentation(titleId, slot.cols, slot.rows);
+        pushIf(std::move(slot));
+    }
+
+    // Hero backdrop
+    if (SteamGridDbManager::hasHeroFile(titleId)) {
+        ArtSlot slot;
+        slot.path = SteamGridDbManager::heroPath(titleId);
+        slot.label = i18n.tr("game.steamgriddb.hero", "Hero");
+        slot.detail = i18n.tr("game.artwork.hero_desc",
+                              "HOME backdrop behind this title.");
+        slot.hero = true;
+        slot.presentation = SteamGridDbManager::heroPresentation(titleId, false);
+        slot.heroPortrait = SteamGridDbManager::heroPresentation(titleId, true);
+        pushIf(std::move(slot));
+    }
+
+    if (slots.empty()) {
+        showArtworkToast(i18n.tr("game.artwork.no_source", "No artwork to adjust."), 2.6f);
+        return;
+    }
+
+    // Prefer the Edit target the user tapped.
+    int startIndex = 0;
+    for (int i = 0; i < (int)slots.size(); ++i) {
+        const auto& s = slots[(size_t)i];
+        bool match = false;
+        if (initial.kind == Kind::Hero)
+            match = s.hero;
+        else if (initial.slot())
+            match = !s.hero && !s.posterPresentation
+                && s.cols == initial.cols && s.rows == initial.rows;
+        else if (initial.kind == Kind::Poster)
+            match = s.posterPresentation;
+        else if (initial.kind == Kind::GridWide)
+            match = !s.hero && !s.posterPresentation
+                && s.cols == kWideCropCols && s.rows == kWideCropRows;
+        else if (initial.kind == Kind::Icon || initial.kind == Kind::GridSquare)
+            match = !s.hero && !s.posterPresentation
+                && s.cols == kSquareSmallCols && s.rows == kSquareSmallRows;
+        if (match) {
+            startIndex = i;
+            break;
+        }
+    }
+
     raiseHeroCustomizeOverlay();
-    if (!m_heroCustomize->showForParent(titleId, artworkTitleFor(titleId, {}), kind)) {
-        showArtworkToast(nxui::I18n::instance().tr(
-            "game.artwork.no_source", "No artwork to adjust."), 2.6f);
+    m_heroCustomize->onArtSlotsSaved(
+        [this, titleId](const std::vector<HeroCustomizeScreen::ArtSlotInfo>& artSlots,
+                        const std::vector<SteamGridDbManager::HeroPresentation>& drafts,
+                        const std::vector<SteamGridDbManager::HeroPresentation>& heroPortraits,
+                        const std::vector<bool>& dirty) {
+            bool any = false;
+            bool onlyPoster = true;
+            for (size_t i = 0; i < artSlots.size(); ++i) {
+                if (i >= dirty.size() || !dirty[i] || artSlots[i].path.empty())
+                    continue;
+                const auto& slot = artSlots[i];
+                if (slot.hero) {
+                    if (i < drafts.size())
+                        SteamGridDbManager::saveHeroPresentation(
+                            titleId, false, drafts[i]);
+                    if (i < heroPortraits.size())
+                        SteamGridDbManager::saveHeroPresentation(
+                            titleId, true, heroPortraits[i]);
+                    SteamGridDbManager::clearHeroDecodeCaches(titleId);
+                    any = true;
+                    onlyPoster = false;
+                } else if (slot.posterPresentation) {
+                    if (i < drafts.size())
+                        SteamGridDbManager::savePosterPresentation(titleId, drafts[i]);
+                    steamgriddb::artwork::removeFit(
+                        SteamGridDbManager::posterPath(titleId), 320, 480);
+                    any = true;
+                } else if (slot.cols > 0 && slot.rows > 0 && i < drafts.size()) {
+                    SteamGridDbManager::saveSlotPresentation(
+                        titleId, slot.cols, slot.rows, drafts[i]);
+                    const std::string overrideName =
+                        "slot_" + steamgriddb::slots::spanKey(slot.cols, slot.rows) + ".img";
+                    SteamGridDbManager::clearFileDecodeCaches(titleId, overrideName.c_str());
+                    if (steamgriddb::slots::familyForSpan(slot.cols, slot.rows)
+                        == steamgriddb::slots::ArtFamily::Tall)
+                        SteamGridDbManager::clearFileDecodeCaches(titleId, "poster.img");
+                    else if (steamgriddb::slots::familyForSpan(slot.cols, slot.rows)
+                             == steamgriddb::slots::ArtFamily::Wide)
+                        SteamGridDbManager::clearFileDecodeCaches(titleId, "gridwide.img");
+                    any = true;
+                    onlyPoster = false;
+                }
+            }
+            if (any)
+                onArtworkCropSaved(titleId, onlyPoster);
+        });
+    if (!m_heroCustomize->showForArtBundle(
+            titleId, artworkTitleFor(titleId, {}), slots, startIndex)) {
+        showArtworkToast(i18n.tr("game.artwork.no_source", "No artwork to adjust."), 2.6f);
         return;
     }
     focusManager().setFocus(m_heroCustomize.get());
@@ -1878,6 +2068,77 @@ void WiiUMenuApp::applySteamGridDbCandidate(
             progress->message, 0.f);
         focusManager().setFocus(m_progressDialog.get());
     }
+
+    // Customize wallpaper: download Hero art into the pending slot (not title cache).
+    if (m_customizePendingSlot >= 0) {
+        const int slotIndex = m_customizePendingSlot;
+        m_steamGridDbApplyFuture = std::async(std::launch::async,
+            [candidate, progress, slotIndex]() {
+                SteamGridDbManager::ApplyResult result;
+                result.kind = SteamGridDbManager::ArtworkKind::Hero;
+                auto aborted = [&]() {
+                    return progress->cancelRequested.load();
+                };
+                try {
+                    if (aborted()) {
+                        result.cancelled = true;
+                        result.message = "Cancelled";
+                        return result;
+                    }
+                    if (candidate.url.empty())
+                        throw std::runtime_error("Artwork download failed");
+                    if (progress) {
+                        std::lock_guard<std::mutex> lock(progress->mutex);
+                        progress->message = "Downloading wallpaper...";
+                        progress->progress01 = 0.05f;
+                        ++progress->revision;
+                    }
+                    auto downloadProgress = [&](std::uint64_t downloaded,
+                                                std::uint64_t total) {
+                        if (!progress) return;
+                        const float network = total > 0
+                            ? std::clamp(static_cast<float>(downloaded)
+                                             / static_cast<float>(total),
+                                         0.f, 1.f)
+                            : 0.f;
+                        std::lock_guard<std::mutex> lock(progress->mutex);
+                        progress->message = "Downloading wallpaper...";
+                        progress->progress01 = 0.05f + network * 0.85f;
+                        ++progress->revision;
+                    };
+                    auto bytes = themeshop::http::getBytes(
+                        candidate.url, {}, downloadProgress, aborted);
+                    if (aborted()) {
+                        result.cancelled = true;
+                        result.message = "Cancelled";
+                        return result;
+                    }
+                    const auto slot =
+                        static_cast<themeshop::customize::WallpaperSlot>(
+                            std::clamp(slotIndex, 0, 3));
+                    if (bytes.empty()
+                        || !themeshop::customize::importImageBytes(slot, bytes))
+                        throw std::runtime_error("Couldn't save wallpaper");
+                    result.success = true;
+                    result.message = "Wallpaper applied";
+                    if (progress) {
+                        std::lock_guard<std::mutex> lock(progress->mutex);
+                        progress->message = result.message;
+                        progress->progress01 = 1.f;
+                        ++progress->revision;
+                    }
+                } catch (const std::exception& ex) {
+                    result.success = false;
+                    result.message = ex.what();
+                } catch (...) {
+                    result.success = false;
+                    result.message = "Couldn't apply wallpaper";
+                }
+                return result;
+            });
+        return;
+    }
+
     const int slotCols = m_steamGridDbPicker ? m_steamGridDbPicker->slotCols() : 0;
     const int slotRows = m_steamGridDbPicker ? m_steamGridDbPicker->slotRows() : 0;
     m_steamGridDbApplyFuture = std::async(std::launch::async,
@@ -1948,7 +2209,47 @@ void WiiUMenuApp::syncSteamGridDb() {
         && m_steamGridDbApplyFuture.wait_for(std::chrono::seconds(0))
             == std::future_status::ready) {
         const auto result = m_steamGridDbApplyFuture.get();
-        if (result.success) {
+        if (m_customizePendingSlot >= 0) {
+            const int slotIndex = m_customizePendingSlot;
+            m_customizePendingSlot = -1;
+            if (m_progressDialog) m_progressDialog->hide();
+            m_steamGridDbApplyProgress.reset();
+            m_steamGridDbApplyProgressUiRevision = 0;
+            if (result.success) {
+                if (!m_config.customizeBackgroundOverride) {
+                    m_config.customizeBackgroundOverride = true;
+                    m_config.save();
+                    if (m_themeShop)
+                        m_themeShop->setCustomizeBackgroundOverrideState(true);
+                }
+                m_forceThemeResourceReload = true;
+                rebuildThemeFromColors();
+                syncLockCustomizeWallpaper();
+                refreshCustomizeThemeShopState();
+                if (m_themeShop)
+                    m_themeShop->rebuildCurrentTab();
+                if (m_steamGridDbPicker && m_steamGridDbPicker->isActive())
+                    m_steamGridDbPicker->hide();
+                if (m_themeShop && m_themeShop->isActive())
+                    focusManager().setFocus(m_themeShop.get());
+            } else if (result.cancelled) {
+                if (m_steamGridDbPicker && m_steamGridDbPicker->isActive()) {
+                    m_steamGridDbPicker->setMessage(
+                        nxui::I18n::instance().tr(
+                            "settings.steamgriddb.cancelled",
+                            "Artwork download cancelled."),
+                        false);
+                    focusManager().setFocus(m_steamGridDbPicker.get());
+                }
+            } else if (m_steamGridDbPicker && m_steamGridDbPicker->isActive()) {
+                m_steamGridDbPicker->setMessage(
+                    result.message.empty() ? "Couldn't apply wallpaper"
+                                           : result.message,
+                    false);
+                focusManager().setFocus(m_steamGridDbPicker.get());
+            }
+            (void)slotIndex;
+        } else if (result.success) {
             // Wide tiles and recent widgets can still be referenced by frames
             // already submitted to deko3d. Drain them before destroying their
             // old textures after a manual artwork replacement.
@@ -2760,6 +3061,10 @@ void WiiUMenuApp::createThemeShop() {
     }
     m_themeShop->setThemeLockClockFontOverrideState(m_config.themeLockClockFontOverride);
     m_themeShop->setThemeIconPackOverrideState(m_config.themeIconPackOverride);
+    m_themeShop->setCustomizeBackgroundOverrideState(m_config.customizeBackgroundOverride);
+    m_themeShop->setCustomizePaletteOverrideState(m_config.customizePaletteOverride);
+    m_themeShop->setCustomizePageState(m_config.rememberedCustomizePage);
+    refreshCustomizeThemeShopState();
     m_themeShop->setThemeMusicOverrideState(m_config.themeMusicOverride);
     m_themeShop->setThemeMusicAddToPlaylistState(m_config.themeMusicAddToPlaylist);
     m_themeShop->setThemeMusicPlayOnApplyState(m_config.themeMusicPlayOnApply);
@@ -3040,6 +3345,73 @@ void WiiUMenuApp::createThemeShop() {
             return;
         m_config.themeIconPackOverride = enabled;
         m_config.save();
+    });
+    m_themeShop->onCustomizeBackgroundOverrideChange([this](bool enabled) {
+        if (m_config.customizeBackgroundOverride == enabled)
+            return;
+        m_config.customizeBackgroundOverride = enabled;
+        m_config.save();
+        m_forceThemeResourceReload = true;
+        rebuildThemeFromColors();
+        syncLockCustomizeWallpaper();
+    });
+    m_themeShop->onCustomizePaletteOverrideChange([this](bool enabled) {
+        if (m_config.customizePaletteOverride == enabled)
+            return;
+        m_config.customizePaletteOverride = enabled;
+        if (enabled) {
+            if (themeshop::customize::hasSavedPalette())
+                m_activeColors = themeshop::customize::loadPalette();
+            else {
+                themeshop::customize::savePalette(m_activeColors);
+            }
+        } else if (ThemePreset* preset = findPresetPtr(m_activePresetName)) {
+            m_activeColors = preset->colors;
+        }
+        m_config.save();
+        rebuildThemeFromColors();
+        refreshCustomizeThemeShopState();
+    });
+    m_themeShop->onCustomizePageChange([this](int page) {
+        m_config.rememberedCustomizePage = std::clamp(page, 0, 1);
+        m_config.save();
+    });
+    m_themeShop->onCustomizeWallpaperSelect([this](int slot) {
+        openCustomizeWallpaperPicker(slot);
+    });
+    m_themeShop->onCustomizeWallpaperAdjust([this](int slot) {
+        openCustomizeWallpaperAdjust(slot);
+    });
+    m_themeShop->onCustomizeWallpaperClear([this](int slot) {
+        clearCustomizeWallpaperSlot(slot);
+    });
+    m_themeShop->onCustomizePaletteAdjust([this](int colorIndex) {
+        openCustomizePaletteAdjust(colorIndex);
+    });
+    m_themeShop->onCustomizeUiFontChange([this](const std::string& regular,
+                                               const std::string& small) {
+        themeshop::customize::saveUiFontIds(regular, small);
+        if (m_config.customizeBackgroundOverride) {
+            m_forceThemeResourceReload = true;
+            rebuildThemeFromColors();
+        }
+    });
+    m_themeShop->onCustomizePaletteChange([this](const ThemeColorSet& colors) {
+        themeshop::customize::savePalette(colors);
+        if (m_config.customizePaletteOverride) {
+            m_activeColors = colors;
+            rebuildThemeFromColors();
+        }
+    });
+    m_themeShop->onCustomizePaletteReset([this]() {
+        themeshop::customize::clearPalette();
+        if (ThemePreset* preset = findPresetPtr(m_activePresetName))
+            m_activeColors = preset->colors;
+        if (m_config.customizePaletteOverride)
+            rebuildThemeFromColors();
+        refreshCustomizeThemeShopState();
+        if (m_themeShop)
+            m_themeShop->rebuildCurrentTab();
     });
     m_themeShop->onThemeMusicOverrideChange([this](bool enabled) {
         if (m_config.themeMusicOverride == enabled)
@@ -4155,6 +4527,10 @@ void WiiUMenuApp::refreshThemeShopState(bool rebuildTab, bool forceEntries) {
     }
     m_themeShop->setThemeLockClockFontOverrideState(m_config.themeLockClockFontOverride);
     m_themeShop->setThemeIconPackOverrideState(m_config.themeIconPackOverride);
+    m_themeShop->setCustomizeBackgroundOverrideState(m_config.customizeBackgroundOverride);
+    m_themeShop->setCustomizePaletteOverrideState(m_config.customizePaletteOverride);
+    m_themeShop->setCustomizePageState(m_config.rememberedCustomizePage);
+    refreshCustomizeThemeShopState();
     m_themeShop->setThemeMusicOverrideState(m_config.themeMusicOverride);
     m_themeShop->setThemeMusicAddToPlaylistState(m_config.themeMusicAddToPlaylist);
     m_themeShop->setThemeMusicPlayOnApplyState(m_config.themeMusicPlayOnApply);
@@ -4567,6 +4943,367 @@ std::string WiiUMenuApp::resolveThemeAssetPath(const ThemePreset& preset, const 
     return joinPath(SD_ASSETS, rawPath);
 }
 
+void WiiUMenuApp::refreshCustomizeThemeShopState() {
+    if (!m_themeShop)
+        return;
+
+    ThemeColorSet palette = themeshop::customize::hasSavedPalette()
+        ? themeshop::customize::loadPalette()
+        : m_activeColors;
+    m_themeShop->setCustomizePaletteState(palette);
+
+    // Font choices: Theme default + lock/UI font registry.
+    std::vector<std::string> ids;
+    std::vector<std::string> labels;
+    ids.push_back("");
+    labels.push_back(nxui::I18n::instance().tr(
+        "themeshop.customize.font_theme", "Theme default"));
+    const auto entries = switchu::lockfonts::buildEntries(m_allPresets);
+    for (const auto& e : entries) {
+        if (e.id == "theme")
+            continue;
+        ids.push_back(e.id);
+        labels.push_back(e.label);
+    }
+    const std::string saved = themeshop::customize::loadUiFontId();
+    int selected = 0;
+    for (int i = 0; i < (int)ids.size(); ++i) {
+        if (ids[(size_t)i] == saved) {
+            selected = i;
+            break;
+        }
+    }
+    m_themeShop->setCustomizeFontChoices(std::move(ids), std::move(labels), selected);
+
+    nxui::Texture* thumbs[4] = {};
+    bool hasImage[4] = {};
+    ThemePreset themePreview;
+    if (ThemePreset* preset = findPresetPtr(m_activePresetName))
+        themePreview = *preset;
+
+    std::string paths[4];
+    for (int i = 0; i < 4; ++i) {
+        const auto slot = static_cast<themeshop::customize::WallpaperSlot>(i);
+        hasImage[i] = themeshop::customize::hasCustomImage(slot);
+        const bool portrait =
+            slot == themeshop::customize::WallpaperSlot::HomePortrait
+            || slot == themeshop::customize::WallpaperSlot::LockPortrait;
+        const bool lock =
+            slot == themeshop::customize::WallpaperSlot::LockLandscape
+            || slot == themeshop::customize::WallpaperSlot::LockPortrait;
+        const auto resolved = lock
+            ? themeshop::customize::resolveLock(portrait, themePreview)
+            : themeshop::customize::resolveHome(portrait, themePreview);
+        if (!resolved.path.empty() && pathExists(resolved.path))
+            paths[i] = resolved.path;
+    }
+
+    // Skip GPU decode when Theme Shop is closed (theme-apply / boot). Thumbs
+    // load on the next Theme Shop open instead of hitching HOME return.
+    // Log: themeshop.customizeThumbs took 173ms during init with shop inactive.
+    if (!m_themeShop->isActive()) {
+        for (int i = 0; i < 4; ++i) {
+            if (paths[i].empty() || m_customizeThumbPaths[i] != paths[i]
+                || !m_customizeThumbs[i]) {
+                // Keep hasImage flags; drop stale GPU owners only.
+                if (paths[i].empty() || m_customizeThumbPaths[i] != paths[i]) {
+                    m_customizeThumbs[i].reset();
+                    m_customizeThumbPaths[i].clear();
+                }
+                continue;
+            }
+            thumbs[i] = m_customizeThumbs[i].get();
+        }
+        m_themeShop->setCustomizeWallpaperThumbs(thumbs, hasImage);
+        return;
+    }
+
+    PerfProbe probeThumbs("themeshop.customizeThumbs", 8);
+    auto& gpu = app().gpu();
+    auto& ren = app().renderer();
+    // Cascade often points all slots at one file — decode once and share.
+    std::unordered_map<std::string, nxui::Texture*> byPath;
+    for (int i = 0; i < 4; ++i) {
+        if (paths[i].empty()) {
+            m_customizeThumbs[i].reset();
+            m_customizeThumbPaths[i].clear();
+            continue;
+        }
+        if (auto it = byPath.find(paths[i]); it != byPath.end()) {
+            thumbs[i] = it->second;
+            m_customizeThumbPaths[i] = paths[i];
+            // Drop duplicate owners; pointer aliases the first slot's texture.
+            if (m_customizeThumbs[i] && m_customizeThumbs[i].get() != it->second)
+                m_customizeThumbs[i].reset();
+            continue;
+        }
+        if (m_customizeThumbs[i] && m_customizeThumbPaths[i] == paths[i]) {
+            thumbs[i] = m_customizeThumbs[i].get();
+            byPath[paths[i]] = thumbs[i];
+            continue;
+        }
+        // Prefer an already-owned texture for this path from another slot.
+        bool reused = false;
+        for (int j = 0; j < 4; ++j) {
+            if (j == i) continue;
+            if (m_customizeThumbs[j] && m_customizeThumbPaths[j] == paths[i]) {
+                thumbs[i] = m_customizeThumbs[j].get();
+                m_customizeThumbs[i].reset();
+                m_customizeThumbPaths[i] = paths[i];
+                byPath[paths[i]] = thumbs[i];
+                reused = true;
+                break;
+            }
+        }
+        if (reused)
+            continue;
+        auto tex = std::make_unique<nxui::Texture>();
+        if (tex->loadFromFile(gpu, ren, paths[i], 160)) {
+            thumbs[i] = tex.get();
+            byPath[paths[i]] = thumbs[i];
+            m_customizeThumbs[i] = std::move(tex);
+            m_customizeThumbPaths[i] = paths[i];
+        } else {
+            m_customizeThumbs[i].reset();
+            m_customizeThumbPaths[i].clear();
+        }
+    }
+    m_themeShop->setCustomizeWallpaperThumbs(thumbs, hasImage);
+}
+
+void WiiUMenuApp::openCustomizeWallpaperPicker(int slotIndex) {
+    if (!m_steamGridDbPicker)
+        return;
+    slotIndex = std::clamp(slotIndex, 0, 3);
+    m_customizePendingSlot = slotIndex;
+    // Reserved browse id so SteamGridDB search/query prefs work without a game.
+    constexpr std::uint64_t kCustomizeWallpaperBrowseId = 0xC0570F12DB000001ull;
+    const bool hasKey = !m_config.steamGridDbApiKey.empty();
+    if (m_overlayLayer) {
+        m_overlayLayer->removeChild(m_steamGridDbPicker.get());
+        m_overlayLayer->addChild(m_steamGridDbPicker);
+    }
+    m_steamGridDbPicker->setSteamGridDbAvailable(hasKey);
+    m_steamGridDbPicker->setCanvasSize(m_homeLayout.logicalW(), m_homeLayout.logicalH());
+    // Wallpapers always use Hero art (user can crop in Adjust). Start on Files;
+    // SteamGridDB tab is available when an API key is configured (search via X).
+    m_steamGridDbPicker->showLoading(
+        kCustomizeWallpaperBrowseId, "Wallpaper", "",
+        SteamGridDbManager::ArtworkKind::Hero, false,
+        SteamGridDbPickerScreen::Source::Files);
+    focusManager().setFocus(m_steamGridDbPicker.get());
+}
+
+void WiiUMenuApp::openCustomizeWallpaperAdjust(int slotIndex) {
+    if (!m_heroCustomize)
+        return;
+    slotIndex = std::clamp(slotIndex, 0, 3);
+    using Slot = themeshop::customize::WallpaperSlot;
+    // Edit is allowed for inherited previews too (copy-on-write on Save).
+
+    auto& i18n = nxui::I18n::instance();
+    ThemePreset themePreview;
+    if (ThemePreset* preset = findPresetPtr(m_activePresetName))
+        themePreview = *preset;
+
+    std::array<HeroCustomizeScreen::WallpaperSlotInfo, 4> slots{};
+    const char* shortKeys[4] = {
+        "themeshop.customize.tab_home_land",
+        "themeshop.customize.tab_home_port",
+        "themeshop.customize.tab_lock_land",
+        "themeshop.customize.tab_lock_port",
+    };
+    const char* shortFb[4] = {
+        "Home (Landscape)", "Home (Portrait)",
+        "Lock (Landscape)", "Lock (Portrait)",
+    };
+    const char* detailKeys[4] = {
+        "themeshop.customize.home_landscape",
+        "themeshop.customize.home_portrait",
+        "themeshop.customize.lock_landscape",
+        "themeshop.customize.lock_portrait",
+    };
+    const char* detailFb[4] = {
+        "Homescreen (Landscape)",
+        "Homescreen (Portrait)",
+        "Lockscreen (Landscape)",
+        "Lockscreen (Portrait)",
+    };
+    for (int i = 0; i < 4; ++i) {
+        const auto slot = static_cast<Slot>(i);
+        const bool portrait = slot == Slot::HomePortrait || slot == Slot::LockPortrait;
+        const bool lock = slot == Slot::LockLandscape || slot == Slot::LockPortrait;
+        slots[(size_t)i].label = i18n.tr(shortKeys[i], shortFb[i]);
+        slots[(size_t)i].detail = i18n.tr(detailKeys[i], detailFb[i]);
+        slots[(size_t)i].portraitAspect = portrait;
+        slots[(size_t)i].owned = themeshop::customize::hasCustomImage(slot);
+
+        if (slots[(size_t)i].owned) {
+            std::error_code ec;
+            std::string path = themeshop::customize::originalPath(slot);
+            if (!std::filesystem::exists(path, ec))
+                path = themeshop::customize::displayPath(slot);
+            if (std::filesystem::exists(path, ec))
+                slots[(size_t)i].path = std::move(path);
+            slots[(size_t)i].presentation = themeshop::customize::presentation(slot);
+        } else {
+            // Inherited / theme art — still croppable (copy-on-write on Save).
+            const auto resolved = lock
+                ? themeshop::customize::resolveLock(portrait, themePreview)
+                : themeshop::customize::resolveHome(portrait, themePreview);
+            slots[(size_t)i].path = resolved.path;
+            slots[(size_t)i].presentation = resolved.presentation;
+        }
+    }
+
+    // Prefer opening on a slot that has resolvable art.
+    if (slots[(size_t)slotIndex].path.empty()) {
+        for (int i = 0; i < 4; ++i) {
+            if (!slots[(size_t)i].path.empty()) {
+                slotIndex = i;
+                break;
+            }
+        }
+    }
+    if (slots[(size_t)slotIndex].path.empty())
+        return;
+
+    m_customizePendingSlot = slotIndex;
+    raiseHeroCustomizeOverlay();
+    m_heroCustomize->onWallpaperSlotsSaved(
+        [this, slots](const std::array<SteamGridDbManager::HeroPresentation, 4>& drafts,
+                      const std::array<bool, 4>& dirty) {
+            bool any = false;
+            for (int i = 0; i < 4; ++i) {
+                if (!dirty[(size_t)i] || slots[(size_t)i].path.empty())
+                    continue;
+                const auto slot = static_cast<Slot>(i);
+                // Copy-on-write: first crop of inherited art becomes this slot's custom file.
+                if (!themeshop::customize::hasCustomImage(slot)) {
+                    if (!themeshop::customize::importImage(slot, slots[(size_t)i].path))
+                        continue;
+                }
+                themeshop::customize::savePresentation(slot, drafts[(size_t)i]);
+                themeshop::customize::bakeDisplay(slot);
+                any = true;
+            }
+            if (!any) {
+                m_customizePendingSlot = -1;
+                return;
+            }
+            if (!m_config.customizeBackgroundOverride) {
+                m_config.customizeBackgroundOverride = true;
+                m_config.save();
+            }
+            m_forceThemeResourceReload = true;
+            rebuildThemeFromColors();
+            syncLockCustomizeWallpaper();
+            refreshCustomizeThemeShopState();
+            if (m_themeShop)
+                m_themeShop->rebuildCurrentTab();
+            m_customizePendingSlot = -1;
+        });
+    if (!m_heroCustomize->showForWallpapers(slots, slotIndex)) {
+        m_customizePendingSlot = -1;
+        return;
+    }
+    focusManager().setFocus(m_heroCustomize.get());
+}
+
+void WiiUMenuApp::clearCustomizeWallpaperSlot(int slotIndex) {
+    slotIndex = std::clamp(slotIndex, 0, 3);
+    themeshop::customize::clearImage(
+        static_cast<themeshop::customize::WallpaperSlot>(slotIndex));
+    m_forceThemeResourceReload = true;
+    rebuildThemeFromColors();
+    syncLockCustomizeWallpaper();
+    refreshCustomizeThemeShopState();
+    if (m_themeShop)
+        m_themeShop->rebuildCurrentTab();
+}
+
+void WiiUMenuApp::openCustomizePaletteAdjust(int colorIndex) {
+    if (!m_paletteCustomize)
+        return;
+    colorIndex = std::clamp(colorIndex, 0, PaletteCustomizeScreen::kColorCount - 1);
+    ThemeColorSet colors = themeshop::customize::hasSavedPalette()
+        ? themeshop::customize::loadPalette()
+        : m_activeColors;
+    if (m_overlayLayer) {
+        m_overlayLayer->removeChild(m_paletteCustomize.get());
+        m_overlayLayer->addChild(m_paletteCustomize);
+        if (m_lockScreen) {
+            m_overlayLayer->removeChild(m_lockScreen.get());
+            m_overlayLayer->addChild(m_lockScreen);
+        }
+    }
+    m_paletteCustomize->setCanvasSize(m_homeLayout.logicalW(), m_homeLayout.logicalH());
+    m_paletteCustomize->onChanged([this](const ThemeColorSet& draft) {
+        // Live preview while editing (Cancel restores via another onChanged).
+        if (m_themeShop)
+            m_themeShop->setCustomizePaletteState(draft);
+        if (m_config.customizePaletteOverride) {
+            m_activeColors = draft;
+            rebuildThemeFromColors();
+        }
+    });
+    m_paletteCustomize->onSaved([this](const ThemeColorSet& colors) {
+        themeshop::customize::savePalette(colors);
+        if (!m_config.customizePaletteOverride) {
+            m_config.customizePaletteOverride = true;
+            m_config.save();
+            if (m_themeShop)
+                m_themeShop->setCustomizePaletteOverrideState(true);
+        }
+        m_activeColors = colors;
+        rebuildThemeFromColors();
+        refreshCustomizeThemeShopState();
+        if (m_themeShop)
+            m_themeShop->rebuildCurrentTab();
+    });
+    m_paletteCustomize->onCancelled([this]() {
+        refreshCustomizeThemeShopState();
+        if (m_themeShop)
+            m_themeShop->rebuildCurrentTab();
+        if (m_config.customizePaletteOverride)
+            rebuildThemeFromColors();
+    });
+    m_paletteCustomize->show(colors, colorIndex);
+    focusManager().setFocus(m_paletteCustomize.get());
+}
+
+void WiiUMenuApp::syncLockCustomizeWallpaper() {
+    if (!m_lockScreen)
+        return;
+    m_lockCustomizeWallpaper.reset();
+    if (!m_config.customizeBackgroundOverride) {
+        m_lockScreen->setCustomWallpaper(nullptr);
+        return;
+    }
+    ThemePreset theme;
+    if (ThemePreset* preset = findPresetPtr(m_activePresetName))
+        theme = *preset;
+    const bool portrait = m_homeLayout.isPortrait();
+    const auto home = themeshop::customize::resolveHome(portrait, theme);
+    const auto lock = themeshop::customize::resolveLock(portrait, theme);
+    // Only paint a Lock-specific texture when it differs from the HOME backdrop.
+    if (lock.path.empty() || lock.path == home.path || !lock.fromCustom) {
+        m_lockScreen->setCustomWallpaper(nullptr);
+        return;
+    }
+    auto tex = std::make_unique<nxui::Texture>();
+    if (!tex->loadFromFile(app().gpu(), app().renderer(), lock.path, 1280)) {
+        m_lockScreen->setCustomWallpaper(nullptr);
+        return;
+    }
+    m_lockCustomizeWallpaper = std::move(tex);
+    m_lockScreen->setCustomWallpaper(
+        m_lockCustomizeWallpaper.get(),
+        lock.presentation.fill,
+        lock.presentation.focusX,
+        lock.presentation.focusY);
+}
+
 ThemePreset WiiUMenuApp::buildEffectiveThemePreset() {
     ThemePreset effective;
     if (ThemePreset* preset = findPresetPtr(m_activePresetName))
@@ -4574,6 +5311,11 @@ ThemePreset WiiUMenuApp::buildEffectiveThemePreset() {
 
     effective.mode = m_activeMode;
     effective.colors = m_activeColors;
+    if (m_config.customizePaletteOverride) {
+        if (themeshop::customize::hasSavedPalette())
+            effective.colors = themeshop::customize::loadPalette();
+        m_activeColors = effective.colors;
+    }
     return effective;
 }
 
@@ -4588,10 +5330,29 @@ void WiiUMenuApp::applyThemeResources(const ThemePreset& preset) {
         preset,
         !preset.fonts.smallPath.empty() ? preset.fonts.smallPath : preset.fonts.regularPath);
     const std::string themeIconsBase = resolveThemeAssetPath(preset, preset.icons.basePath);
-    const std::string landscapeBackgroundPath =
+    std::string landscapeBackgroundPath =
         resolveThemeAssetPath(preset, preset.background.imagePath);
-    const std::string portraitBackgroundPath =
+    std::string portraitBackgroundPath =
         resolveThemeAssetPath(preset, preset.background.imagePortraitPath);
+    float customFocusX = preset.background.imageFocusX;
+    float customFocusY = preset.background.imageFocusY;
+    bool customCover = preset.background.imageCover;
+    if (m_config.customizeBackgroundOverride) {
+        const auto resolved = themeshop::customize::resolveHome(
+            m_homeLayout.isPortrait(), preset);
+        if (!resolved.path.empty()) {
+            if (m_homeLayout.isPortrait())
+                portraitBackgroundPath = resolved.path;
+            else
+                landscapeBackgroundPath = resolved.path;
+            // When portrait resolves to landscape file, still prefer that path.
+            if (m_homeLayout.isPortrait() && resolved.path == landscapeBackgroundPath)
+                portraitBackgroundPath = resolved.path;
+            customFocusX = resolved.presentation.focusX;
+            customFocusY = resolved.presentation.focusY;
+            customCover = resolved.presentation.fill;
+        }
+    }
     const bool preferPortraitWallpaper = m_homeLayout.isPortrait()
         && !portraitBackgroundPath.empty()
         && pathExists(portraitBackgroundPath);
@@ -4616,15 +5377,31 @@ void WiiUMenuApp::applyThemeResources(const ThemePreset& preset) {
 
     bool settingsLayoutNeedsRebuild = false;
 
-    const bool regularFontExists = !regularFontPath.empty() && pathExists(regularFontPath);
-    const bool smallFontExists = !smallFontPath.empty() && pathExists(smallFontPath);
+    std::string effectiveRegularFontPath = regularFontPath;
+    std::string effectiveSmallFontPath = smallFontPath;
+    if (m_config.customizeBackgroundOverride) {
+        const std::string fontId = themeshop::customize::loadUiFontId();
+        if (!fontId.empty()) {
+            const auto entries = switchu::lockfonts::buildEntries(m_allPresets);
+            const std::string resolvedFont = switchu::lockfonts::resolvePath(
+                fontId, entries, SD_ASSETS, regularFontPath);
+            if (!resolvedFont.empty() && pathExists(resolvedFont)) {
+                effectiveRegularFontPath = resolvedFont;
+                effectiveSmallFontPath = resolvedFont;
+            }
+        }
+    }
+    const bool regularFontExists =
+        !effectiveRegularFontPath.empty() && pathExists(effectiveRegularFontPath);
+    const bool smallFontExists =
+        !effectiveSmallFontPath.empty() && pathExists(effectiveSmallFontPath);
     // When a theme omits fonts, prefer Nintendo shared faces (JP/CN/KO) over DejaVu.
     const bool sharedFontsReady = nxui::shared_fonts::ensureLoaded();
     const std::string desiredRegularFontPath = regularFontExists
-        ? regularFontPath
+        ? effectiveRegularFontPath
         : (sharedFontsReady ? std::string("pl:shared") : fallbackFontPath);
     const std::string desiredSmallFontPath = smallFontExists
-        ? smallFontPath
+        ? effectiveSmallFontPath
         : (sharedFontsReady ? std::string("pl:shared") : fallbackFontPath);
     const bool regularFontNeedsReload = forceResourceReload || m_loadedRegularFontPath != desiredRegularFontPath;
     const bool smallFontNeedsReload = forceResourceReload || m_loadedSmallFontPath != desiredSmallFontPath;
@@ -4653,12 +5430,12 @@ void WiiUMenuApp::applyThemeResources(const ThemePreset& preset) {
     if (regularFontNeedsReload) {
         bool regularFontLoaded = false;
         if (regularFontExists) {
-            regularFontLoaded = m_fontNormal.load(gpu, ren, regularFontPath, 24);
+            regularFontLoaded = m_fontNormal.load(gpu, ren, effectiveRegularFontPath, 24);
             if (regularFontLoaded)
                 nxui::shared_fonts::attachFallbacks(m_fontNormal);
         }
         DebugLog::log("[theme-apply] regular font: path=%s exists=%d reloaded=%d loaded=%d",
-                      safeLogPath(regularFontPath),
+                      safeLogPath(effectiveRegularFontPath),
                       regularFontExists ? 1 : 0,
                       1,
                       regularFontLoaded ? 1 : 0);
@@ -4694,7 +5471,7 @@ void WiiUMenuApp::applyThemeResources(const ThemePreset& preset) {
         }
     } else {
         DebugLog::log("[theme-apply] regular font: path=%s exists=%d reloaded=%d loaded=%d",
-                      safeLogPath(regularFontPath),
+                      safeLogPath(effectiveRegularFontPath),
                       regularFontExists ? 1 : 0,
                       0,
                       1);
@@ -4703,12 +5480,12 @@ void WiiUMenuApp::applyThemeResources(const ThemePreset& preset) {
     if (smallFontNeedsReload) {
         bool smallFontLoaded = false;
         if (smallFontExists) {
-            smallFontLoaded = m_fontSmall.load(gpu, ren, smallFontPath, 18);
+            smallFontLoaded = m_fontSmall.load(gpu, ren, effectiveSmallFontPath, 18);
             if (smallFontLoaded)
                 nxui::shared_fonts::attachFallbacks(m_fontSmall);
         }
         DebugLog::log("[theme-apply] small font: path=%s exists=%d reloaded=%d loaded=%d",
-                      safeLogPath(smallFontPath),
+                      safeLogPath(effectiveSmallFontPath),
                       smallFontExists ? 1 : 0,
                       1,
                       smallFontLoaded ? 1 : 0);
@@ -4733,7 +5510,7 @@ void WiiUMenuApp::applyThemeResources(const ThemePreset& preset) {
             settingsLayoutNeedsRebuild = true;
     } else {
         DebugLog::log("[theme-apply] small font: path=%s exists=%d reloaded=%d loaded=%d",
-                      safeLogPath(smallFontPath),
+                      safeLogPath(effectiveSmallFontPath),
                       smallFontExists ? 1 : 0,
                       0,
                       1);
@@ -4785,16 +5562,28 @@ void WiiUMenuApp::applyThemeResources(const ThemePreset& preset) {
         backgroundConfig.cornerRoundness = preset.background.cornerRoundness;
         backgroundConfig.imageOpacity = preset.background.imageOpacity;
         // Portrait fills the tall canvas; landscape keeps the preset fit mode.
-        backgroundConfig.imageCover = m_homeLayout.isPortrait()
-            ? true
-            : preset.background.imageCover;
-        backgroundConfig.imageFocusX = preset.background.imageFocusX;
-        // Landscape wallpaper on Flip-Grip: slight upper bias. Dedicated portrait
-        // art keeps the author focus (default center).
-        if (m_homeLayout.isPortrait() && !preferPortraitWallpaper)
-            backgroundConfig.imageFocusY = 0.42f;
-        else
-            backgroundConfig.imageFocusY = preset.background.imageFocusY;
+        // Customize override supplies its own cover/focus from the crop bake.
+        const bool useCustomFocus = m_config.customizeBackgroundOverride
+            && (themeshop::customize::hasCustomImage(
+                    themeshop::customize::WallpaperSlot::HomeLandscape)
+                || themeshop::customize::hasCustomImage(
+                    themeshop::customize::WallpaperSlot::HomePortrait));
+        if (useCustomFocus) {
+            backgroundConfig.imageCover = m_homeLayout.isPortrait() ? true : customCover;
+            backgroundConfig.imageFocusX = customFocusX;
+            backgroundConfig.imageFocusY = customFocusY;
+        } else {
+            backgroundConfig.imageCover = m_homeLayout.isPortrait()
+                ? true
+                : preset.background.imageCover;
+            backgroundConfig.imageFocusX = preset.background.imageFocusX;
+            // Landscape wallpaper on Flip-Grip: slight upper bias. Dedicated portrait
+            // art keeps the author focus (default center).
+            if (m_homeLayout.isPortrait() && !preferPortraitWallpaper)
+                backgroundConfig.imageFocusY = 0.42f;
+            else
+                backgroundConfig.imageFocusY = preset.background.imageFocusY;
+        }
         backgroundConfig.shapesEnabled = m_config.backgroundShapesEnabled;
         m_background->setConfig(backgroundConfig);
         m_background->setRect(m_homeLayout.isPortrait()
@@ -4847,6 +5636,7 @@ void WiiUMenuApp::applyThemeResources(const ThemePreset& preset) {
     if (needsGpuResourceReload)
         ren.reclaimReleasedTextureSlotsAfterIdle();
 
+    syncLockCustomizeWallpaper();
     DebugLog::log("[theme-apply] resources done: preset=%s", presetRef.c_str());
 }
 
@@ -5064,6 +5854,8 @@ void WiiUMenuApp::applyTheme() {
         m_steamGridDbPicker->setTheme(&m_theme);
     if (m_heroCustomize)
         m_heroCustomize->setTheme(&m_theme);
+    if (m_paletteCustomize)
+        m_paletteCustomize->setTheme(&m_theme);
     if (m_folderOptions)
         m_folderOptions->setTheme(&m_theme);
     if (m_controllerTest)

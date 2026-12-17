@@ -147,6 +147,11 @@ struct AppConfig {
     bool themeLockClockFontOverride = true;
     // Theme Shop → Interface: applying a theme with icons may switch icon pack.
     bool themeIconPackOverride = true;
+    // Theme Shop → Customize: independent layers over the active theme.
+    bool customizeBackgroundOverride = false;
+    bool customizePaletteOverride = false;
+    // Customize tab page: 0 = Background, 1 = Palette.
+    int rememberedCustomizePage = 0;
     // Theme Shop → Sounds: applying a theme with bundled music.
     // Override on = replace the current playlist (legacy). Off = keep the
     // user's library; optionally append theme tracks and/or start them.

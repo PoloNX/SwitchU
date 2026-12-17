@@ -6,6 +6,7 @@
 #include "widgets/FolderPalette.hpp"
 #include "widgets/LockClockFonts.hpp"
 #include "themeshop/ThemeHttp.hpp"
+#include "themeshop/ThemeCustomize.hpp"
 #include <nxui/core/Animation.hpp>
 #include <nxui/core/I18n.hpp>
 #include <nxui/core/SharedFonts.hpp>
@@ -700,6 +701,7 @@ bool WiiUMenuApp::settingsLikeWindowActive() const {
         || (m_steamGridDbPicker && m_steamGridDbPicker->isActive())
         || (m_controllerTest && m_controllerTest->isActive())
         || (m_heroCustomize && m_heroCustomize->isActive())
+        || (m_paletteCustomize && m_paletteCustomize->isActive())
         || (m_textEntry && m_textEntry->isActive());
 }
 
@@ -2152,6 +2154,7 @@ void WiiUMenuApp::reflowHomeShell() {
     if (m_themeShop) m_themeShop->setCanvasSize(canvasW, canvasH);
     if (m_steamGridDbPicker) m_steamGridDbPicker->setCanvasSize(canvasW, canvasH);
     if (m_heroCustomize) m_heroCustomize->setCanvasSize(canvasW, canvasH);
+    if (m_paletteCustomize) m_paletteCustomize->setCanvasSize(canvasW, canvasH);
     if (m_controllerTest) m_controllerTest->setCanvasSize(canvasW, canvasH);
     if (m_profileCarousel) m_profileCarousel->setCanvasSize(canvasW, canvasH);
     if (m_textEntry) m_textEntry->setCanvasSize(canvasW, canvasH);
@@ -9495,6 +9498,8 @@ void WiiUMenuApp::buildGrid() {
                 m_config.rememberMenuPosition ? m_config.rememberedThemeShopTab : -1);
             PerfProbe probeShow("themeshop.open show()", 8);
             m_themeShop->show();
+            // Thumbs skip GPU decode while inactive (boot hitch); load now that shop is open.
+            refreshCustomizeThemeShopState();
         }
         focusManager().setFocus(m_themeShop.get());
     };
@@ -9627,7 +9632,10 @@ void WiiUMenuApp::buildGrid() {
     m_steamGridDbPicker->setTheme(&m_theme);
     m_steamGridDbPicker->setCanvasSize(m_homeLayout.logicalW(), m_homeLayout.logicalH());
     m_steamGridDbPicker->onClosed([this]() {
-        if (m_gameOptions && m_gameOptions->isActive())
+        m_customizePendingSlot = -1;
+        if (m_themeShop && m_themeShop->isActive())
+            focusManager().setFocus(m_themeShop.get());
+        else if (m_gameOptions && m_gameOptions->isActive())
             focusManager().setFocus(m_gameOptions.get());
         else if (m_folderOptions && m_folderOptions->isActive())
             focusManager().setFocus(m_folderOptions.get());
@@ -9644,21 +9652,71 @@ void WiiUMenuApp::buildGrid() {
     m_heroCustomize->setTheme(&m_theme);
     m_heroCustomize->setCanvasSize(m_homeLayout.logicalW(), m_homeLayout.logicalH());
     m_heroCustomize->onClosed([this]() {
-        if (m_gameOptions && m_gameOptions->isActive())
+        if (m_themeShop && m_themeShop->isActive() && m_customizePendingSlot >= 0) {
+            m_customizePendingSlot = -1;
+            focusManager().setFocus(m_themeShop.get());
+        } else if (m_gameOptions && m_gameOptions->isActive())
             focusManager().setFocus(m_gameOptions.get());
         else if (m_folderOptions && m_folderOptions->isActive())
             focusManager().setFocus(m_folderOptions.get());
+        else if (m_themeShop && m_themeShop->isActive())
+            focusManager().setFocus(m_themeShop.get());
     });
     m_heroCustomize->onSaved([this](std::uint64_t titleId, bool posterPresentation) {
         onArtworkCropSaved(titleId, posterPresentation);
     });
     if (m_overlayLayer)
         m_overlayLayer->addChild(m_heroCustomize);
+    m_paletteCustomize = std::make_shared<PaletteCustomizeScreen>();
+    m_paletteCustomize->setFont(&m_fontNormal);
+    m_paletteCustomize->setSmallFont(&m_fontSmall);
+    m_paletteCustomize->setTheme(&m_theme);
+    m_paletteCustomize->setCanvasSize(m_homeLayout.logicalW(), m_homeLayout.logicalH());
+    m_paletteCustomize->onClosed([this]() {
+        if (m_themeShop && m_themeShop->isActive())
+            focusManager().setFocus(m_themeShop.get());
+    });
+    if (m_overlayLayer)
+        m_overlayLayer->addChild(m_paletteCustomize);
     m_steamGridDbPicker->onSearch([this]() { editSteamGridDbPickerQuery(); });
     m_steamGridDbPicker->onReload([this](SteamGridDbManager::ArtworkKind kind) {
         startSteamGridDbBrowse(kind);
     });
     m_steamGridDbPicker->onApplyLocal([this](const std::string& path) {
+        if (m_customizePendingSlot >= 0) {
+            const auto slot = static_cast<themeshop::customize::WallpaperSlot>(
+                m_customizePendingSlot);
+            const bool ok = themeshop::customize::importImage(slot, path);
+            m_customizePendingSlot = -1;
+            if (m_steamGridDbPicker)
+                m_steamGridDbPicker->setSteamGridDbAvailable(
+                    !m_config.steamGridDbApiKey.empty());
+            if (ok) {
+                if (!m_config.customizeBackgroundOverride) {
+                    m_config.customizeBackgroundOverride = true;
+                    m_config.save();
+                    if (m_themeShop)
+                        m_themeShop->setCustomizeBackgroundOverrideState(true);
+                }
+                m_forceThemeResourceReload = true;
+                rebuildThemeFromColors();
+                syncLockCustomizeWallpaper();
+                refreshCustomizeThemeShopState();
+                if (m_themeShop)
+                    m_themeShop->rebuildCurrentTab();
+                if (m_steamGridDbPicker && m_steamGridDbPicker->isActive())
+                    m_steamGridDbPicker->hide();
+                if (m_themeShop && m_themeShop->isActive())
+                    focusManager().setFocus(m_themeShop.get());
+            } else if (m_steamGridDbPicker && m_steamGridDbPicker->isActive()) {
+                DebugLog::log("[customize] local wallpaper import failed path=%s",
+                              path.c_str());
+                m_steamGridDbPicker->setMessage(
+                    "Couldn't import wallpaper", false);
+                focusManager().setFocus(m_steamGridDbPicker.get());
+            }
+            return;
+        }
         applyLocalArtwork(path);
     });
     m_steamGridDbPicker->onApply(
@@ -10232,6 +10290,8 @@ void WiiUMenuApp::enterLockView(bool instant) {
     // them before Lock so they cannot paint above the lock screen.
     if (m_heroCustomize && m_heroCustomize->isActive())
         m_heroCustomize->hide();
+    if (m_paletteCustomize && m_paletteCustomize->isActive())
+        m_paletteCustomize->hide();
     if (m_steamGridDbPicker && m_steamGridDbPicker->isActive())
         m_steamGridDbPicker->hide();
 
@@ -11589,6 +11649,8 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
         && !(m_controllerTest && m_controllerTest->isActive())
         && !(m_heroCustomize && m_heroCustomize->isActive()
             && m_heroCustomize->isAdjusting())
+        && !(m_paletteCustomize && m_paletteCustomize->isActive()
+            && m_paletteCustomize->isAdjusting())
         && !(m_launchAnim && m_launchAnim->isPlaying())
         && !m_hintCapsules.empty()) {
         armHomeChordShortcut(HomeChordShortcut::ActionHints);
@@ -12733,7 +12795,10 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
     const bool overlayTouchOk = !debugTouchBlocked && !textEntryActive
         && !lockAuthActive && !dialogActiveNow;
 
-    if (overlayTouchOk && m_themeShop && m_themeShop->isActive())
+    if (overlayTouchOk && m_themeShop && m_themeShop->isActive()
+        && !(m_heroCustomize && m_heroCustomize->isActive())
+        && !(m_paletteCustomize && m_paletteCustomize->isActive())
+        && !(m_steamGridDbPicker && m_steamGridDbPicker->isActive()))
         m_themeShop->handleTouch(app().input());
 
     if (overlayTouchOk && m_settings && m_settings->isActive()
@@ -12748,6 +12813,8 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
 
     if (overlayTouchOk && m_heroCustomize && m_heroCustomize->isActive())
         m_heroCustomize->handleFrame(app().input());
+    if (overlayTouchOk && m_paletteCustomize && m_paletteCustomize->isActive())
+        m_paletteCustomize->handleFrame(app().input());
 
     if (overlayTouchOk && m_steamGridDbPicker && m_steamGridDbPicker->isActive())
         m_steamGridDbPicker->handleTouch(app().input());
@@ -12860,11 +12927,13 @@ std::vector<WiiUMenuApp::ActionHint> WiiUMenuApp::buildActionHints() {
     const bool screenSizeAdjust = m_settings && m_settings->isScreenSizeAdjusting();
     const bool artworkAdjust = m_heroCustomize && m_heroCustomize->isActive()
         && m_heroCustomize->isAdjusting();
+    const bool paletteAdjust = m_paletteCustomize && m_paletteCustomize->isActive()
+        && m_paletteCustomize->isAdjusting();
     // Controller Test: always expand Hold close / Touch test. L3/R3 are part of
     // the button grid here, so the Info toggle is unreachable / misleading —
     // a hidden legend soft-locks players who don't know to hold B.
     if (!m_config.actionHintsVisible
-        && !controllerTest && !screenSizeAdjust && !artworkAdjust)
+        && !controllerTest && !screenSizeAdjust && !artworkAdjust && !paletteAdjust)
         hints.clear();
     const bool textEntry = m_textEntry && m_textEntry->isActive();
     // Cap screen hints so Info (always last) is not dropped by kHintMaxItems.
@@ -13020,6 +13089,22 @@ std::vector<WiiUMenuApp::ActionHint> WiiUMenuApp::buildScreenActionHints() {
             add(buttonGlyph(nxui::Button::A) + buttonGlyph(nxui::Button::B),
                 i18n.tr("hint.done", "Done"));
         } else {
+            add(buttonGlyph(nxui::Button::A), i18n.tr("hint.select", "Select"));
+            add(buttonGlyph(nxui::Button::B), i18n.tr("hint.back", "Back"));
+        }
+        return hints;
+    }
+
+    if (m_paletteCustomize && m_paletteCustomize->isActive()) {
+        if (m_paletteCustomize->isAdjusting()) {
+            add(buttonGlyph(nxui::Button::DLeft) + buttonGlyph(nxui::Button::DRight),
+                i18n.tr("hint.adjust", "Adjust"));
+            add(buttonGlyph(nxui::Button::Y), i18n.tr("hint.reset", "Reset"));
+            add(buttonGlyph(nxui::Button::A) + buttonGlyph(nxui::Button::B),
+                i18n.tr("hint.done", "Done"));
+        } else {
+            add(buttonGlyph(nxui::Button::ZL) + buttonGlyph(nxui::Button::ZR),
+                i18n.tr("hint.page", "Page"));
             add(buttonGlyph(nxui::Button::A), i18n.tr("hint.select", "Select"));
             add(buttonGlyph(nxui::Button::B), i18n.tr("hint.back", "Back"));
         }
@@ -13461,6 +13546,18 @@ void WiiUMenuApp::renderActionHintBar(nxui::Renderer& ren) {
         // to their footer first, nested overlays never reach the wrap below.
         if (m_heroCustomize && m_heroCustomize->isActive()) {
             const nxui::Rect footer = m_heroCustomize->legendFooterRect();
+            float x = footer.x + (footer.width - rowW) * 0.5f;
+            const float y = footer.y + (footer.height - kHintCapH) * 0.5f
+                + (1.f - reveal) * 4.f;
+            for (size_t i = 0; i < slots.size(); ++i) {
+                if (!keep[i]) continue;
+                drawChip(*slots[i].cap, x, y);
+                x += slots[i].cap->width + kHintCapGap;
+            }
+            return;
+        }
+        if (m_paletteCustomize && m_paletteCustomize->isActive()) {
+            const nxui::Rect footer = m_paletteCustomize->legendFooterRect();
             float x = footer.x + (footer.width - rowW) * 0.5f;
             const float y = footer.y + (footer.height - kHintCapH) * 0.5f
                 + (1.f - reveal) * 4.f;

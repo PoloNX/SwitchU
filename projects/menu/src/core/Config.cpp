@@ -190,6 +190,10 @@ bool AppConfig::load() {
     lockScreenWipeDir = std::clamp(lockScreenWipeDir, 0, 3);
     readJsonOpt(j, "themeLockClockFontOverride", themeLockClockFontOverride);
     readJsonOpt(j, "themeIconPackOverride", themeIconPackOverride);
+    readJsonOpt(j, "customizeBackgroundOverride", customizeBackgroundOverride);
+    readJsonOpt(j, "customizePaletteOverride", customizePaletteOverride);
+    readJsonOpt(j, "rememberedCustomizePage", rememberedCustomizePage);
+    rememberedCustomizePage = std::clamp(rememberedCustomizePage, 0, 1);
     readJsonOpt(j, "themeMusicOverride", themeMusicOverride);
     readJsonOpt(j, "themeMusicAddToPlaylist", themeMusicAddToPlaylist);
     readJsonOpt(j, "themeMusicPlayOnApply", themeMusicPlayOnApply);
@@ -415,6 +419,9 @@ bool AppConfig::save() const {
     j["lockScreenWipeDir"] = std::clamp(lockScreenWipeDir, 0, 3);
     j["themeLockClockFontOverride"] = themeLockClockFontOverride;
     j["themeIconPackOverride"] = themeIconPackOverride;
+    j["customizeBackgroundOverride"] = customizeBackgroundOverride;
+    j["customizePaletteOverride"] = customizePaletteOverride;
+    j["rememberedCustomizePage"] = std::clamp(rememberedCustomizePage, 0, 1);
     j["themeMusicOverride"] = themeMusicOverride;
     j["themeMusicAddToPlaylist"] = themeMusicAddToPlaylist;
     j["themeMusicPlayOnApply"] = themeMusicPlayOnApply;

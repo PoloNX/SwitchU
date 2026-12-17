@@ -1782,6 +1782,8 @@ void WiiUMenuApp::closeActiveOverlays(bool closeFolders) {
         m_steamGridDbPicker->hide();
     if (m_heroCustomize && m_heroCustomize->isActive())
         m_heroCustomize->hide();
+    if (m_paletteCustomize && m_paletteCustomize->isActive())
+        m_paletteCustomize->hide();
     // Returning from a suspended title must keep the open folder — closing then
     // focusTitle(game) reopens it and re-captures a dimmed frosted backdrop.
     if (closeFolders && m_openFolderId != 0)
@@ -1844,6 +1846,11 @@ nxui::Widget* WiiUMenuApp::focusRoot() {
     if (m_userSelect && m_userSelect->isActive()) return m_userSelect.get();
     if (m_heroCustomize && m_heroCustomize->isActive())
         return m_heroCustomize.get();
+    // Must beat Theme Shop route: palette sits on the overlay layer (sibling of
+    // Theme Shop), so without this focusRoot stays on Theme Shop / HOME and
+    // D-pad + page arrows keep driving the shell behind the editor.
+    if (m_paletteCustomize && m_paletteCustomize->isActive())
+        return m_paletteCustomize.get();
     if (m_steamGridDbPicker && m_steamGridDbPicker->isActive())
         return m_steamGridDbPicker.get();
     switch (m_navigator.route()) {
@@ -2450,6 +2457,9 @@ void WiiUMenuApp::tickHomeChordShortcutGuards(float dt) {
             return;
         if (m_heroCustomize && m_heroCustomize->isActive()
             && m_heroCustomize->isAdjusting())
+            return;
+        if (m_paletteCustomize && m_paletteCustomize->isActive()
+            && m_paletteCustomize->isAdjusting())
             return;
         if (m_launchAnim && m_launchAnim->isPlaying())
             return;
@@ -3129,16 +3139,9 @@ void WiiUMenuApp::showGameContextMenu(GlossyIcon* icon) {
         openSteamGridDbPicker(target);
     });
     m_gameOptions->onAdjustArtwork([this, titleId](const ArtTarget& target) {
-        using Kind = SteamGridDbManager::ArtworkKind;
-        if (target.kind == Kind::Hero)
-            openHeroCustomize(titleId);
-        else if (target.kind == Kind::Logo)
+        if (target.kind == SteamGridDbManager::ArtworkKind::Logo)
             return;
-        else if (target.slot())
-            openSlotCustomize(titleId, target.cols, target.rows);
-        else if (target.kind == Kind::GridWide || target.kind == Kind::Poster
-                 || target.kind == Kind::Icon || target.kind == Kind::GridSquare)
-            openParentCustomize(titleId, target.kind);
+        openArtworkCustomize(titleId, target);
     });
     m_gameOptions->onClearArtwork([this, titleId](const ArtTarget& target) {
         requestClearSteamGridDbArtwork(titleId, target);
@@ -3285,16 +3288,10 @@ void WiiUMenuApp::showFolderContextMenu(std::uint32_t folderId) {
     });
     m_folderOptions->onAdjustArtwork([this, folderId, name](const ArtTarget& target) {
         const std::uint64_t pseudo = folderTitleId(folderId);
-        using Kind = SteamGridDbManager::ArtworkKind;
-        if (target.kind == Kind::Hero)
-            openHeroCustomize(pseudo, name);
-        else if (target.kind == Kind::Logo)
+        if (target.kind == SteamGridDbManager::ArtworkKind::Logo)
             return;
-        else if (target.slot())
-            openSlotCustomize(pseudo, target.cols, target.rows);
-        else if (target.kind == Kind::GridWide || target.kind == Kind::Poster
-                 || target.kind == Kind::Icon || target.kind == Kind::GridSquare)
-            openParentCustomize(pseudo, target.kind);
+        openArtworkCustomize(pseudo, target);
+        (void)name;
     });
     m_folderOptions->onClearArtwork([this, folderId](const ArtTarget& target) {
         requestClearSteamGridDbArtwork(folderTitleId(folderId), target);

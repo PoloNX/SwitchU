@@ -41,4 +41,9 @@ private:
                                         ThemeShopScreen::SettingItem& item);
 };
 
+class CustomizeTab {
+public:
+    static ThemeShopScreen::Tab build(ThemeShopScreen& screen);
+};
+
 } // namespace themeshop::tabs
