@@ -188,6 +188,10 @@ bool HeroCustomizeScreen::showForParent(std::uint64_t titleId, const std::string
         label = "Poster";
         savePoster = true;
         presentation = SteamGridDbManager::posterPresentation(titleId);
+        // HOME letterboxes uncapped posters (decodeFit + contain). Open Adjust
+        // in Fit so short art shows empty margins until the user zooms / Fill.
+        if (!SteamGridDbManager::hasPosterPresentation(titleId))
+            presentation.fill = false;
         break;
     case Kind::GridWide:
         if (!SteamGridDbManager::hasGridWide(titleId)) return false;
@@ -285,6 +289,9 @@ void HeroCustomizeScreen::toggleFit() {
 
 void HeroCustomizeScreen::resetActiveSlot() {
     activeSlot() = Presentation{};
+    // Poster reset returns to HOME's uncapped contain, not Cover.
+    if (m_savePosterPresentation)
+        activeSlot().fill = false;
 }
 
 void HeroCustomizeScreen::activateFocused() {
@@ -504,7 +511,20 @@ nxui::Rect HeroCustomizeScreen::previewFrame(const nxui::Rect& content) const {
 
     float w = 0.f;
     float h = 0.f;
-    if (m_mode == Mode::Slot && m_slotCols > 0 && m_slotRows > 0) {
+    if (m_savePosterPresentation) {
+        // Single-row Poster carousel is exact 2:3 (IconGrid kPosterBaseW × 1.5).
+        // Do not use a 2×3 grid span — cell pads make that slightly wider than 2:3.
+        constexpr float kPosterBaseW = 284.f;
+        constexpr float kPosterAspect = 2.f / 3.f;
+        w = kPosterBaseW;
+        h = kPosterBaseW / kPosterAspect;
+        if (w > availW || h > availH) {
+            const float scale = std::min(availW / std::max(1.f, w),
+                                         availH / std::max(1.f, h));
+            w *= scale;
+            h *= scale;
+        }
+    } else if (m_mode == Mode::Slot && m_slotCols > 0 && m_slotRows > 0) {
         // 1:1 with the live HOME span (cell + pad) so 3x2 / 4x2 match the shelf.
         // Only scale down when the modal cannot fit the real tile.
         w = m_homeCellW * static_cast<float>(m_slotCols)
