@@ -146,8 +146,8 @@ nxui::Rect SteamGridDbPickerScreen::panelRect() const {
 }
 
 float SteamGridDbPickerScreen::contentTop() const {
-    // Portrait stacks Search + "X Change name" — leave room under the header.
-    return isPortraitCanvas() ? panelRect().y + 248.f : 220.f;
+    // Header: title + tabs, search field, optional status line.
+    return isPortraitCanvas() ? panelRect().y + 236.f : 208.f;
 }
 
 float SteamGridDbPickerScreen::footerY() const {
@@ -170,21 +170,42 @@ float zoomScale(int level) {
 }
 } // namespace
 
+float SteamGridDbPickerScreen::destinationAspect() const {
+    using Kind = SteamGridDbManager::ArtworkKind;
+    if (m_slotCols > 0 && m_slotRows > 0)
+        return steamgriddb::slots::gameTileAspect(m_slotCols, m_slotRows);
+    switch (m_result.kind) {
+    case Kind::Poster:
+        return 2.f / 3.f;
+    case Kind::Icon:
+    case Kind::GridSquare:
+        return 1.f;
+    case Kind::Logo:
+        return 460.f / 215.f; // SGDB logo canvas is wide; cards stay short
+    case Kind::Hero:
+        return 16.f / 9.f;
+    case Kind::GridWide:
+    default:
+        return steamgriddb::slots::gameTileAspect(2, 1);
+    }
+}
+
 void SteamGridDbPickerScreen::previewCanvasSize(int& outW, int& outH) const {
     const float zoom = zoomScale(m_zoomLevel);
     using Kind = SteamGridDbManager::ArtworkKind;
-    if (m_result.kind == Kind::Poster) {
-        outW = std::max(96, (int)(180.f * zoom));
-        outH = std::max(144, (int)(270.f * zoom));
-    } else if (m_result.kind == Kind::Icon
-               || m_result.kind == Kind::GridSquare) {
-        outW = outH = std::max(96, (int)(180.f * zoom));
-    } else if (m_result.kind == Kind::Logo) {
+    if (m_result.kind == Kind::Logo) {
         outW = std::max(160, (int)(280.f * zoom));
         outH = std::max(48, (int)(80.f * zoom));
+        return;
+    }
+    const float aspect = std::max(0.2f, destinationAspect());
+    const float longSide = (aspect >= 1.f ? 280.f : 270.f) * zoom;
+    if (aspect >= 1.f) {
+        outW = std::max(96, (int)longSide);
+        outH = std::max(72, (int)(longSide / aspect));
     } else {
-        outW = std::max(160, (int)(280.f * zoom));
-        outH = std::max(90, (int)(158.f * zoom));
+        outH = std::max(96, (int)longSide);
+        outW = std::max(64, (int)(longSide * aspect));
     }
 }
 
@@ -196,16 +217,20 @@ void SteamGridDbPickerScreen::cardMetrics(float& outW, float& outH, float& outGa
     outGapX = 14.f;
     outGapY = 12.f;
     const bool portrait = isPortraitCanvas();
-    if (m_result.kind == Kind::Poster) {
+    const float aspect = std::max(0.2f, destinationAspect());
+    const bool squareish = aspect > 0.85f && aspect < 1.15f;
+    const bool tall = aspect < 0.85f;
+
+    if (tall) {
         outColumns = portrait
             ? (m_zoomLevel >= 3 ? 2 : 3)
             : (m_zoomLevel >= 4 ? 2 : (m_zoomLevel >= 3 ? 3 : 4));
         outRows = portrait
             ? (m_zoomLevel >= 3 ? 2 : 3)
             : (m_zoomLevel >= 3 ? 1 : 2);
-        outW = 168.f * zoom;
         outH = 252.f * zoom;
-    } else if (m_result.kind == Kind::Icon
+        outW = outH * aspect;
+    } else if (squareish || m_result.kind == Kind::Icon
                || m_result.kind == Kind::GridSquare) {
         outColumns = portrait
             ? (m_zoomLevel >= 3 ? 2 : 3)
@@ -224,6 +249,7 @@ void SteamGridDbPickerScreen::cardMetrics(float& outW, float& outH, float& outGa
         outW = 250.f * zoom;
         outH = 110.f * zoom;
     } else {
+        // Wide / hero / custom wide spans — match HOME tile aspect.
         outColumns = portrait
             ? (m_zoomLevel >= 3 ? 1 : 2)
             : (m_zoomLevel >= 4 ? 2 : (m_zoomLevel >= 3 ? 3 : 4));
@@ -231,7 +257,7 @@ void SteamGridDbPickerScreen::cardMetrics(float& outW, float& outH, float& outGa
             ? (m_zoomLevel >= 3 ? 3 : 4)
             : (m_zoomLevel >= 3 ? 2 : 3);
         outW = 250.f * zoom;
-        outH = 130.f * zoom;
+        outH = outW / aspect;
     }
 
     // Fit inside the panel so zoom never spills past the rounded window.
@@ -248,15 +274,12 @@ void SteamGridDbPickerScreen::cardMetrics(float& outW, float& outH, float& outGa
     else
         outH = std::min(outH, availH);
 
-    if (m_result.kind == Kind::Poster) {
-        constexpr float kAspect = 2.f / 3.f; // w/h
-        if (outW / std::max(1.f, outH) > kAspect)
-            outW = outH * kAspect;
+    // Lock aspect after fit (logos keep a short contain frame).
+    if (m_result.kind != Kind::Logo) {
+        if (outW / std::max(1.f, outH) > aspect)
+            outW = outH * aspect;
         else
-            outH = outW / kAspect;
-    } else if (m_result.kind == Kind::Icon) {
-        const float side = std::min(outW, outH);
-        outW = outH = side;
+            outH = outW / aspect;
     }
 }
 
@@ -736,6 +759,23 @@ nxui::Rect SteamGridDbPickerScreen::containRect(const nxui::Texture& texture,
             area.y + (area.height - height) * 0.5f, width, height};
 }
 
+nxui::Rect SteamGridDbPickerScreen::coverSrcRect(const nxui::Texture& texture,
+                                                 const nxui::Rect& area) {
+    if (!texture.valid() || area.width <= 1.f || area.height <= 1.f)
+        return {0.f, 0.f, texture.valid() ? texture.width() : 0.f,
+                texture.valid() ? texture.height() : 0.f};
+    const float tw = texture.width();
+    const float th = texture.height();
+    const float destAspect = area.width / area.height;
+    const float srcAspect = tw / std::max(1.f, th);
+    if (srcAspect > destAspect) {
+        const float srcW = th * destAspect;
+        return {(tw - srcW) * 0.5f, 0.f, srcW, th};
+    }
+    const float srcH = tw / destAspect;
+    return {0.f, (th - srcH) * 0.5f, tw, srcH};
+}
+
 std::string SteamGridDbPickerScreen::kindLabel() const {
     std::string label = m_result.kind == SteamGridDbManager::ArtworkKind::Hero ? "Hero"
          : m_result.kind == SteamGridDbManager::ArtworkKind::Logo ? "Logo"
@@ -763,7 +803,7 @@ void SteamGridDbPickerScreen::onRender(nxui::Renderer& renderer) {
     renderer.drawRect(rect(), nxui::Color(0.f, 0.f, 0.f, 0.62f));
     const nxui::Rect panel = panelRect();
     const float textX = panel.x + 38.f;
-    const float titleY = panel.y + 24.f;
+    const float titleY = panel.y + 22.f;
     const float gridTop = contentTop();
     const float footY = footerY();
     renderer.drawRoundedRect(panel, m_theme->panelBase.withAlpha(0.98f), 28.f);
@@ -773,25 +813,28 @@ void SteamGridDbPickerScreen::onRender(nxui::Renderer& renderer) {
     nxui::Font* bodyFont = m_smallFont ? m_smallFont : m_font;
     auto& i18n = nxui::I18n::instance();
     const bool filesMode = m_source == Source::Files;
+    const bool portrait = isPortraitCanvas();
+
+    // Title = game name; kind/span as a quiet badge underneath.
     if (titleFont) {
-        const std::string sourceName = filesMode
-            ? i18n.tr("picker.source.files", "Files")
-            : i18n.tr("picker.source.sgdb", "SteamGridDB");
-        renderer.drawText(sourceName + " - " + kindLabel(), {textX, titleY}, titleFont,
-                          m_theme->textPrimary, isPortraitCanvas() ? 0.92f : 1.f);
-        if (!m_result.title.empty())
-            renderer.drawText(m_result.title, {textX, titleY + 42.f}, titleFont,
-                              m_theme->textSecondary, 0.82f);
+        const std::string heading = !m_result.title.empty()
+            ? m_result.title
+            : i18n.tr("picker.title.artwork", "Artwork");
+        renderer.drawText(heading, {textX, titleY}, titleFont,
+                          m_theme->textPrimary, portrait ? 0.90f : 1.f);
+        const std::string badge = kindLabel();
+        renderer.drawText(badge, {textX, titleY + 38.f}, titleFont,
+                          m_theme->textSecondary, 0.72f);
     }
     if (bodyFont) {
-        // Source tabs: L = SteamGridDB, R = Files (touch taps work too).
-        constexpr float kTabScale = 0.9f;
-        constexpr float kTabH = 34.f;
+        // Source tabs: short labels; L/R + touch.
+        constexpr float kTabScale = 0.88f;
+        constexpr float kTabH = 32.f;
         const int tabs = tabCount();
         std::string tabLabels[3];
         if (m_squareMode) {
-            tabLabels[0] = i18n.tr("picker.source.icon", "SteamGridDB · Icon");
-            tabLabels[1] = i18n.tr("picker.source.square", "SteamGridDB · 1×1");
+            tabLabels[0] = i18n.tr("picker.tab.icon", "Icon");
+            tabLabels[1] = i18n.tr("picker.tab.square", "1×1");
             tabLabels[2] = i18n.tr("picker.source.files", "Files");
         } else {
             tabLabels[0] = i18n.tr("picker.source.sgdb", "SteamGridDB");
@@ -801,11 +844,11 @@ void SteamGridDbPickerScreen::onRender(nxui::Renderer& renderer) {
         constexpr float tabGap = 8.f;
         float tabsW = tabGap * (tabs - 1);
         for (int i = 0; i < tabs; ++i) {
-            tabW[i] = bodyFont->measure(tabLabels[i]).x * kTabScale + 32.f;
+            tabW[i] = bodyFont->measure(tabLabels[i]).x * kTabScale + 28.f;
             tabsW += tabW[i];
         }
-        const float tabsX = isPortraitCanvas() ? textX : panel.right() - 38.f - tabsW;
-        const float tabsY = isPortraitCanvas() ? panel.y + 214.f : titleY - 2.f;
+        const float tabsX = portrait ? textX : panel.right() - 38.f - tabsW;
+        const float tabsY = portrait ? panel.y + 198.f : titleY;
         float cursorX = tabsX;
         const int active = activeTab();
         for (int i = 0; i < tabs; ++i) {
@@ -814,8 +857,11 @@ void SteamGridDbPickerScreen::onRender(nxui::Renderer& renderer) {
             const nxui::Rect chip{cursorX, tabsY, tabW[i], kTabH};
             m_tabRects[(size_t)i] = chip;
             renderer.drawRoundedRect(chip,
-                selected ? m_theme->cursorNormal.withAlpha(0.85f)
-                         : m_theme->panelBorder.withAlpha(0.22f), 12.f);
+                selected ? m_theme->cursorNormal.withAlpha(0.88f)
+                         : m_theme->panelBorder.withAlpha(0.18f), 11.f);
+            if (selected)
+                renderer.drawRoundedRectOutline(chip, m_theme->cursorNormal.withAlpha(0.55f),
+                                                11.f, 1.25f);
             const float tw = bodyFont->measure(tabLabels[i]).x * kTabScale;
             const float th = bodyFont->measure(tabLabels[i]).y * kTabScale;
             renderer.drawText(tabLabels[i],
@@ -827,34 +873,58 @@ void SteamGridDbPickerScreen::onRender(nxui::Renderer& renderer) {
                               kTabScale);
             cursorX += tabW[i] + tabGap;
         }
-        // Keep search controls at near-native small-font size (old 0.72 scale
-        // made the query / Change name row almost unreadable on TV).
-        const std::string searchLine = filesMode
-            ? std::string("Folder  ") + steamgriddb::local::kLocalArtworkRoot
-            : "Search  " + m_searchQuery;
-        const float searchY = titleY + 86.f;
-        renderer.drawText(searchLine, {textX, searchY}, bodyFont,
-                          m_theme->textPrimary, 1.f);
-        const float searchW = bodyFont->measure(searchLine).x;
+
+        // Search / folder as an inset field so it reads as a control, not chrome text.
+        constexpr float kFieldH = 40.f;
+        const float fieldY = titleY + 74.f;
+        const float fieldW = portrait
+            ? (panel.width - 76.f)
+            : std::min(620.f, panel.width - tabsW - 120.f);
+        const nxui::Rect field{textX, fieldY, fieldW, kFieldH};
+        renderer.drawFrostedInset(field,
+                                  m_theme->panelHighlight.withAlpha(0.10f),
+                                  m_theme->panelBorder.withAlpha(0.35f),
+                                  m_theme->panelHighlight.withAlpha(0.18f),
+                                  12.f, 1.f);
+        const std::string fieldText = filesMode
+            ? std::string(steamgriddb::local::kLocalArtworkRoot)
+            : (m_searchQuery.empty()
+                   ? i18n.tr("picker.search.placeholder", "Search SteamGridDB…")
+                   : m_searchQuery);
+        const float fieldScale = 0.95f;
+        std::string shown = fieldText;
+        const float maxTextW = field.width - 24.f - (filesMode ? 0.f : 110.f);
+        if (bodyFont->measure(shown).x * fieldScale > maxTextW) {
+            while (shown.size() > 1
+                   && bodyFont->measure(shown + "…").x * fieldScale > maxTextW)
+                shown.pop_back();
+            shown += "…";
+        }
+        const float textH = bodyFont->measure(shown).y * fieldScale;
+        renderer.drawText(shown,
+                          {field.x + 14.f, field.y + (kFieldH - textH) * 0.5f},
+                          bodyFont,
+                          m_searchQuery.empty() && !filesMode
+                              ? m_theme->textSecondary
+                              : m_theme->textPrimary,
+                          fieldScale);
         if (!filesMode) {
-            // Portrait is too narrow for "Search <long title>" + "X Change name"
-            // on one row — always stack the hint under the query.
-            if (isPortraitCanvas()) {
-                renderer.drawText("X  Change name", {textX, searchY + 36.f}, bodyFont,
-                                  m_theme->cursorNormal, 1.f);
-            } else {
-                renderer.drawText("X  Change name", {textX + searchW + 28.f, searchY},
-                                  bodyFont, m_theme->cursorNormal, 1.f);
-            }
+            const std::string changeHint = i18n.tr("picker.search.change", "X  Rename");
+            const float hintScale = 0.88f;
+            const float hintW = bodyFont->measure(changeHint).x * hintScale;
+            renderer.drawText(changeHint,
+                              {field.right() - hintW - 14.f,
+                               field.y + (kFieldH - bodyFont->measure(changeHint).y * hintScale) * 0.5f},
+                              bodyFont, m_theme->cursorNormal, hintScale);
         }
     }
     const bool showStatusPanel = !filesMode && !m_loading && !m_pickingGame
         && !m_result.success
         && m_result.candidates.empty() && m_gameMatches.empty() && !m_message.empty();
-    const float messageY = titleY + (isPortraitCanvas() ? 162.f : 126.f);
+    const float messageY = titleY + (portrait ? 150.f : 122.f);
     if (!showStatusPanel && bodyFont && !m_message.empty() && !m_loading) {
         renderer.drawText(m_message, {textX, messageY}, bodyFont,
-                          m_theme->textSecondary, 0.95f);
+                          m_theme->textSecondary, 0.92f);
     }
 
     if (m_loading) {
@@ -952,13 +1022,14 @@ void SteamGridDbPickerScreen::onRender(nxui::Renderer& renderer) {
     cardMetrics(cardW, cardH, gapX, gapY, columns, rows);
     const int pageSize = std::max(1, columns * rows);
     const int page = count > 0 ? m_selected / pageSize : 0;
+    const int pageCount = count > 0 ? (count + pageSize - 1) / pageSize : 1;
     const int start = page * pageSize;
     const float gridW = columns * cardW + (columns - 1) * gapX;
-    const float gridH = rows * cardH + (rows - 1) * gapY;
     const float gridLeft = panel.x + kPickerGridPadX;
     const float gridAvailW = panel.width - kPickerGridPadX * 2.f;
     const float originX = gridLeft + std::max(0.f, (gridAvailW - gridW) * 0.5f);
     const float originY = gridTop;
+    const bool coverFill = m_result.kind != SteamGridDbManager::ArtworkKind::Logo;
     // Mask the gallery to the panel interior (focus ring included).
     const nxui::Rect clip{
         panel.x + 12.f,
@@ -973,7 +1044,8 @@ void SteamGridDbPickerScreen::onRender(nxui::Renderer& renderer) {
         if (local < (int)m_visibleRects.size())
             m_visibleRects[(size_t)local] = card;
         if (index >= count) continue;
-        renderer.drawRoundedRect(card, m_theme->panelBorder.withAlpha(0.22f), 16.f);
+        constexpr float kCardRadius = 14.f;
+        renderer.drawRoundedRect(card, m_theme->panelBorder.withAlpha(0.20f), kCardRadius);
         const PreviewSlot* slotPtr = nullptr;
         if (filesMode) {
             if (m_localPageStart == start && local < (int)m_localSlots.size())
@@ -982,36 +1054,64 @@ void SteamGridDbPickerScreen::onRender(nxui::Renderer& renderer) {
             slotPtr = &m_slots[(size_t)index];
         }
         if (slotPtr && slotPtr->ready && slotPtr->texture.valid()) {
-            const nxui::Rect imageArea = card.shrunk(6.f);
-            renderer.drawTexture(&slotPtr->texture, containRect(slotPtr->texture, imageArea),
-                                 nxui::Color::white());
-        } else {
-            renderer.drawRoundedRect(card.shrunk(12.f),
-                                     m_theme->panelHighlight.withAlpha(0.10f), 12.f);
-        }
-        if (filesMode && bodyFont && index < (int)m_localFiles.size()) {
-            std::string name = std::filesystem::path(m_localFiles[(size_t)index])
-                                   .filename().string();
-            constexpr float kNameScale = 0.62f;
-            const float maxW = card.width - 16.f;
-            if (bodyFont->measure(name).x * kNameScale > maxW) {
-                while (name.size() > 1
-                       && bodyFont->measure(name + "...").x * kNameScale > maxW)
-                    name.pop_back();
-                name += "...";
+            const nxui::Rect imageArea = card.shrunk(4.f);
+            if (coverFill) {
+                renderer.drawTextureSubRounded(
+                    &slotPtr->texture, coverSrcRect(slotPtr->texture, imageArea),
+                    imageArea, kCardRadius - 2.f, nxui::Color::white());
+            } else {
+                renderer.drawTextureRounded(
+                    &slotPtr->texture, containRect(slotPtr->texture, imageArea),
+                    kCardRadius - 2.f, nxui::Color::white());
             }
-            const float th = bodyFont->measure(name).y * kNameScale;
-            const nxui::Rect strip{card.x + 6.f, card.bottom() - th - 12.f,
-                                   card.width - 12.f, th + 8.f};
-            renderer.drawRoundedRect(strip, nxui::Color(0.f, 0.f, 0.f, 0.55f), 8.f);
-            renderer.drawText(name, {strip.x + 6.f, strip.y + 4.f}, bodyFont,
-                              nxui::Color::white(), kNameScale);
+        } else {
+            renderer.drawRoundedRect(card.shrunk(10.f),
+                                     m_theme->panelHighlight.withAlpha(0.10f), 10.f);
         }
-        if (index == m_selected)
+        // Dimension / filename strip on the focused card (and always for Files).
+        const bool focused = index == m_selected;
+        if (bodyFont && (focused || filesMode)) {
+            std::string caption;
+            if (filesMode && index < (int)m_localFiles.size()) {
+                caption = std::filesystem::path(m_localFiles[(size_t)index])
+                              .filename().string();
+            } else if (!filesMode && slotPtr) {
+                const auto& c = slotPtr->candidate;
+                if (c.width > 0 && c.height > 0)
+                    caption = std::to_string(c.width) + "×" + std::to_string(c.height);
+            }
+            if (!caption.empty()) {
+                constexpr float kNameScale = 0.62f;
+                const float maxW = card.width - 16.f;
+                if (bodyFont->measure(caption).x * kNameScale > maxW) {
+                    while (caption.size() > 1
+                           && bodyFont->measure(caption + "…").x * kNameScale > maxW)
+                        caption.pop_back();
+                    caption += "…";
+                }
+                const float th = bodyFont->measure(caption).y * kNameScale;
+                const nxui::Rect strip{card.x + 5.f, card.bottom() - th - 10.f,
+                                       card.width - 10.f, th + 7.f};
+                renderer.drawRoundedRect(strip, nxui::Color(0.f, 0.f, 0.f, 0.58f), 7.f);
+                renderer.drawText(caption, {strip.x + 6.f, strip.y + 3.5f}, bodyFont,
+                                  nxui::Color::white(), kNameScale);
+            }
+        }
+        if (focused)
             renderer.drawRoundedRectOutline(card.expanded(3.f), m_theme->cursorNormal,
-                                            18.f, 3.5f);
+                                            kCardRadius + 2.f, 3.5f);
     }
     renderer.popClipRect();
+
+    if (bodyFont && count > 0) {
+        const std::string meta = std::to_string(count)
+            + i18n.tr("picker.meta.results", " results")
+            + "  ·  "
+            + i18n.tr("picker.meta.page", "Page ")
+            + std::to_string(page + 1) + "/" + std::to_string(pageCount);
+        renderer.drawText(meta, {textX, footY - 6.f}, bodyFont,
+                          m_theme->textSecondary, 0.82f);
+    }
     if (filesMode && count == 0 && bodyFont) {
         renderer.drawText(
             i18n.tr("picker.files.empty", "No images found in sdmc:/config/SwitchU/artwork"),
@@ -1021,8 +1121,6 @@ void SteamGridDbPickerScreen::onRender(nxui::Renderer& renderer) {
                     "Copy JPG, PNG or WebP files there (max 12 MiB, 3840x2160)."),
             {textX, gridTop + 44.f}, bodyFont, m_theme->textSecondary, 0.85f);
     }
-    (void)gridH;
-    (void)footY;
 }
 
 void SteamGridDbPickerScreen::moveSelection(int dx, int dy) {

@@ -267,7 +267,7 @@ void appendTileSizeItems(std::vector<Item>& items, int selectedIndex,
     // portrait on the right — each column small → large by cell count.
     // Interleave so halfWidth pairs land side-by-side.
     static constexpr TileSpan kLandscape[] = {
-        {1, 1}, {2, 1}, {2, 2}, {4, 1}, {3, 2}, {4, 2},
+        {1, 1}, {2, 1}, {3, 1}, {2, 2}, {4, 1}, {3, 2}, {4, 2},
     };
     static constexpr TileSpan kPortrait[] = {
         {1, 2}, {1, 3}, {2, 3},

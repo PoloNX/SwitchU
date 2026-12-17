@@ -4461,8 +4461,9 @@ void WiiUMenuApp::pollRecentWidgetAssets() {
     }
 }
 
-void WiiUMenuApp::ensureGameArtwork(std::uint64_t titleId) {
-    if (titleId == 0 || m_gameArtwork.count(titleId)) return;
+void WiiUMenuApp::ensureGameArtwork(std::uint64_t titleId, bool forceReload) {
+    if (titleId == 0) return;
+    if (!forceReload && m_gameArtwork.count(titleId)) return;
     if ((m_gameArtworkDecode && m_gameArtworkDecode->titleId == titleId) ||
         (m_gameArtworkReady && m_gameArtworkReady->titleId == titleId) ||
         std::find(m_gameArtworkDecodeQueue.begin(), m_gameArtworkDecodeQueue.end(),
@@ -4996,7 +4997,14 @@ void WiiUMenuApp::syncWidgetPageAssets() {
     m_widgetAssetKeepScratch.assign(icons.size(), 0);
     auto& current = m_widgetAssetCurrentScratch;
     auto& keep = m_widgetAssetKeepScratch;
-    const bool dynamicLine = m_appLayoutMode == AppLayoutMode::DynamicLine;
+    // PrefetchThenMorph flips m_appLayoutMode immediately while the CURRENT
+    // grid (wide/tall faces) stays on-screen until commit. Drive residency off
+    // visualMode so we do not clear those faces into a blank wait (~150–220ms).
+    const bool morphing =
+        m_layoutTransition.kind == LayoutTransitionKind::PrefetchThenMorph;
+    const bool dynamicLine = morphing
+        ? (m_layoutTransition.visualMode == AppLayoutMode::DynamicLine)
+        : (m_appLayoutMode == AppLayoutMode::DynamicLine);
     const int page = dynamicLine
         ? std::max(0, m_grid->focusedGlobalIndex())
         : m_grid->currentPage();
@@ -5033,6 +5041,15 @@ void WiiUMenuApp::syncWidgetPageAssets() {
         // changes therefore never decode a GIF in the middle of the slide.
         markPage(page - 1, false);
         markPage(page + 1, false);
+        // Infinite scroll: last↔first is also adjacent — without this, wrap
+        // releases wide/tall faces and the tile flashes streamer Poster/icon
+        // for ~40–100ms while they re-decode.
+        if (infiniteScrollActive() && totalPages > 1) {
+            if (page == 0)
+                markPage(totalPages - 1, false);
+            if (page == totalPages - 1)
+                markPage(0, false);
+        }
     }
 
     // Each wide card owns a 640x360 hero (+ logo); each tall 2x3 owns a
@@ -5049,15 +5066,23 @@ void WiiUMenuApp::syncWidgetPageAssets() {
             continue;
         const int cols = icon->gridSpanColumns();
         const int rows = icon->gridSpanRows();
-        // 2x1 / 4x2 landscape + 2x3 tall tiles own dedicated GPU art
-        // (applications and multi-cell folder faces).
-        if (!switchu::widgets::isLandscapeWideGameTile(cols, rows)
-            && !switchu::widgets::isTallPosterGameTile(cols, rows))
+        // Prefer layout size over the icon's live span so a one-frame 1×1
+        // during Tile Size / reflow does not drop resident wide/tall faces.
+        const auto layoutSize = gameGridSize(icon->titleId(), AppLayoutMode::Grid);
+        const bool wantsFace =
+            switchu::widgets::isLandscapeWideGameTile(cols, rows)
+            || switchu::widgets::isTallPosterGameTile(cols, rows)
+            || switchu::widgets::isLandscapeWideGameTile(layoutSize)
+            || switchu::widgets::isTallPosterGameTile(layoutSize);
+        if (!wantsFace)
             continue;
         if (current[i]) {
             currentGameArtwork.insert(icon->titleId());
             retainedGameArtwork.insert(icon->titleId());
         } else if (sliding && keep[i]) {
+            retainedGameArtwork.insert(icon->titleId());
+        } else if (keep[i] && infiniteScrollActive()) {
+            // Wrap-adjacent pages stay marked keep even when not sliding yet.
             retainedGameArtwork.insert(icon->titleId());
         }
         if (icon == m_editSourceIcon)
@@ -5073,6 +5098,10 @@ void WiiUMenuApp::syncWidgetPageAssets() {
     if (m_layoutTransition.kind == LayoutTransitionKind::PrefetchThenMorph
         && m_layoutTransition.focusId != 0) {
         focusTid = m_layoutTransition.focusId;
+        // Hold every already-resident face through the morph so neighbours
+        // do not release→redecode and flash streamer art mid-transition.
+        for (const auto& entry : m_gameArtwork)
+            retainedGameArtwork.insert(entry.first);
     } else if (dynamicLine) {
         if (auto* cur = m_grid->focusManager().current();
             cur && cur->tag() == "glossy_icon")
@@ -5128,7 +5157,9 @@ void WiiUMenuApp::syncWidgetPageAssets() {
                       static_cast<unsigned long long>(app().gpu().imageMemoryUsed()),
                       static_cast<unsigned long long>(app().gpu().imageMemoryBudget()));
     }
-    if (m_appLayoutMode == AppLayoutMode::Grid) {
+    // Bind/clear faces from the *visual* layout (see dynamicLine above), not
+    // the already-flipped destination mode during PrefetchThenMorph.
+    if (!dynamicLine) {
         for (std::size_t i = 0; i < icons.size(); ++i) {
             auto* icon = icons[i].get();
             if (!icon || !current[i]
@@ -5167,14 +5198,24 @@ void WiiUMenuApp::syncWidgetPageAssets() {
                     if (wide)
                         icon->setWideGameTextures(artwork->second.hero.get(),
                                                   artwork->second.logo.get());
+                    else
+                        icon->setWideGameTextures(nullptr, nullptr);
                     if (tall)
                         icon->setTallGamePoster(artwork->second.poster.get());
+                    else
+                        icon->setTallGamePoster(nullptr);
                 }
             } else {
+                // Face was erased (size demoted) or not yet decoded — drop
+                // stale pointers so we never draw freed textures.
+                icon->setWideGameTextures(nullptr, nullptr);
+                icon->setTallGamePoster(nullptr);
                 ensureGameArtwork(icon->titleId());
             }
         }
-    } else {
+    } else if (!morphing) {
+        // Destination single-row is live — drop grid faces. Skip while still
+        // morphing FROM grid so commit can swap art atomically.
         for (std::size_t i = 0; i < icons.size(); ++i) {
             auto* icon = icons[i].get();
             if (icon
@@ -5921,7 +5962,9 @@ void WiiUMenuApp::beginLayoutArtPrefetch() {
         m_layoutTransition.focusId = focusId;
     }
 
-    const bool preferPoster = preferSingleRowPosters();
+    // Destination art kind (mode already flipped). preferSingleRowPosters()
+    // stays on visualMode during this wait so on-screen folders do not flip.
+    const bool preferPoster = preferPosterForMode(m_appLayoutMode);
     const bool hasPoster = focusId != 0 && SteamGridDbManager::hasPoster(focusId);
     const bool hasPosterCrop = focusId != 0
         && SteamGridDbManager::hasPosterPresentation(focusId);
@@ -5972,19 +6015,33 @@ void WiiUMenuApp::beginLayoutArtPrefetch() {
         }
     }
 
-    // Grid→line on a warm 2x3: keep the tall crop through the morph. Poster
-    // presentation is a separate crop — installing it at commit flashes a
-    // different framing while the cell is still resizing. Morph now; swap to
-    // the single-row Poster decode after the layout animation settles.
+    // Grid→line on a warm tall/wide face: keep that crop through the morph.
+    // Waiting on the single-row Poster shadow (150–350ms) only hitching the
+    // toggle; commit installs the Poster when ready (wide/tall continuity
+    // covers the morph frames).
     if (preferPoster && focusId != 0) {
         const auto size = gameGridSize(focusId, AppLayoutMode::Grid);
         const auto art = m_gameArtwork.find(focusId);
-        if (switchu::widgets::isTallPosterGameTile(size)
-            && art != m_gameArtwork.end()
-            && art->second.poster && art->second.poster->valid()) {
-            DebugLog::log("[layout-prefetch] branch=morphSoon (tall continuity)");
-            morphSoon();
-            return;
+        if (art != m_gameArtwork.end()) {
+            if (switchu::widgets::isTallPosterGameTile(size)
+                && art->second.poster && art->second.poster->valid()) {
+                DebugLog::log("[layout-prefetch] branch=morphSoon (tall continuity)");
+                morphSoon();
+                return;
+            }
+            if (switchu::widgets::isLandscapeWideGameTile(size)
+                && art->second.hero && art->second.hero->valid()) {
+                DebugLog::log("[layout-prefetch] branch=morphSoon (wide continuity)");
+                // Still kick the Poster shadow so commit often has it ready.
+                m_iconStreamer.startShadowPrefetch(
+                    preferPoster, {focusId},
+                    [this](uint64_t titleId) {
+                        return AppListLoader::loadIconData(
+                            titleId, preferPosterIconData(titleId));
+                    });
+                morphSoon();
+                return;
+            }
         }
     }
 
@@ -6117,15 +6174,18 @@ bool WiiUMenuApp::tryCommitInPlaceLayoutMorph(std::uint64_t focused) {
     for (const auto& icon : icons) {
         if (!icon)
             continue;
-        // Capture tall face before clearing — Poster crop often differs from
-        // the 2x3 slot crop; keep these pixels on m_tex through the morph.
-        nxui::Texture* tallContinuity = nullptr;
+        // Keep the grid face on m_tex through the morph when shadow Poster is
+        // not installed yet (tall crop or wide hero). Avoids a blank gap.
+        nxui::Texture* faceContinuity = nullptr;
         if (preferPoster && icon->entryKind() == GridEntryKind::Application
             && icon->titleId() != 0) {
             const auto art = m_gameArtwork.find(icon->titleId());
-            if (art != m_gameArtwork.end() && art->second.poster
-                && art->second.poster->valid())
-                tallContinuity = art->second.poster.get();
+            if (art != m_gameArtwork.end()) {
+                if (art->second.poster && art->second.poster->valid())
+                    faceContinuity = art->second.poster.get();
+                else if (art->second.hero && art->second.hero->valid())
+                    faceContinuity = art->second.hero.get();
+            }
         }
         // In-place morph reuses grid tiles — drop wide/tall spans / dedicated
         // faces so single-row shows poster (or icon), never grid card art.
@@ -6135,8 +6195,8 @@ bool WiiUMenuApp::tryCommitInPlaceLayoutMorph(std::uint64_t focused) {
             icon->setWideGameTextures(nullptr, nullptr);
             icon->setTallGamePoster(nullptr);
         }
-        if (tallContinuity) {
-            icon->setTexture(tallContinuity);
+        if (faceContinuity) {
+            icon->setTexture(faceContinuity);
             m_iconStreamer.invalidateTitleArt(icon->titleId());
         }
         bool posterTile = false;
@@ -6493,21 +6553,28 @@ void WiiUMenuApp::setAppLayoutMode(AppLayoutMode mode) {
 }
 
 bool WiiUMenuApp::preferSingleRowPosters() const {
+    // PrefetchThenMorph flips m_appLayoutMode immediately while the old grid
+    // is still painted. Keep poster-vs-icon decisions on the visual layout so
+    // 1×1 folders do not swap to 2×3 peeks (and hitch) during the wait.
+    if (m_layoutTransition.kind == LayoutTransitionKind::PrefetchThenMorph)
+        return preferPosterForMode(m_layoutTransition.visualMode);
     return preferPosterForMode(m_appLayoutMode);
 }
 
 bool WiiUMenuApp::preferPosterIconData(std::uint64_t titleId) const {
     if (titleId == 0)
         return false;
-    // Grid 2x3 / legacy 1x2 use dedicated 400x600 game-artwork posters (same
-    // treatment as 4x2 hero). IconStreamer keeps a cheap icon as interim
-    // fallback — never the shared 320x480 single-row fit budget.
+    // Streamer/shadow loads follow the *destination* layout (m_appLayoutMode),
+    // not preferSingleRowPosters() which freezes on visualMode during morph.
+    // Grid tall/wide tiles use dedicated game-artwork faces — never the
+    // single-row Poster interim (cover-fits badly into wide cells).
     if (m_appLayoutMode == AppLayoutMode::Grid) {
         const auto size = gameGridSize(titleId, AppLayoutMode::Grid);
-        if (switchu::widgets::isTallPosterGameTile(size))
+        if (switchu::widgets::isTallPosterGameTile(size)
+            || switchu::widgets::isLandscapeWideGameTile(size))
             return false;
     }
-    return preferSingleRowPosters();
+    return preferPosterForMode(m_appLayoutMode);
 }
 
 std::uint64_t WiiUMenuApp::resolveFolderCoverTitleId(
@@ -12708,13 +12775,17 @@ std::vector<WiiUMenuApp::ActionHint> WiiUMenuApp::buildActionHints() {
     if (hints.empty())
         return hints;
     const bool controllerTest = m_controllerTest && m_controllerTest->isActive();
-    // Adjust Screen Size: the legend is the only place its controls are shown,
-    // so it is always expanded (like Controller Test) and R3 cannot hide it.
+    // Adjust Screen Size / Adjust Artwork: the legend is the only place those
+    // controls are shown, so keep it expanded (like Controller Test); R3 cannot
+    // hide it while adjusting.
     const bool screenSizeAdjust = m_settings && m_settings->isScreenSizeAdjusting();
+    const bool artworkAdjust = m_heroCustomize && m_heroCustomize->isActive()
+        && m_heroCustomize->isAdjusting();
     // Controller Test: always expand Hold close / Touch test. L3/R3 are part of
     // the button grid here, so the Info toggle is unreachable / misleading —
     // a hidden legend soft-locks players who don't know to hold B.
-    if (!m_config.actionHintsVisible && !controllerTest && !screenSizeAdjust)
+    if (!m_config.actionHintsVisible
+        && !controllerTest && !screenSizeAdjust && !artworkAdjust)
         hints.clear();
     const bool textEntry = m_textEntry && m_textEntry->isActive();
     // Cap screen hints so Info (always last) is not dropped by kHintMaxItems.
@@ -12726,8 +12797,7 @@ std::vector<WiiUMenuApp::ActionHint> WiiUMenuApp::buildActionHints() {
     // is under test and cannot hide/show the legend. Keyboard keeps Info so
     // the dense shortcut row can be tucked with R3.
     const bool skipInfo =
-        (m_heroCustomize && m_heroCustomize->isActive()
-            && m_heroCustomize->isAdjusting())
+        artworkAdjust
         || controllerTest
         || screenSizeAdjust;
     if (!skipInfo) {

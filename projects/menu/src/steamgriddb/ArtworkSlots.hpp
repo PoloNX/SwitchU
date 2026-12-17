@@ -37,8 +37,10 @@ struct TileSpan {
 };
 
 // Canonical order shared by the Tile Size tab and every sizeIndex clamp.
-inline constexpr std::array<TileSpan, 9> kGameTileSizes{{
+// Append-only: existing sizeIndex values in layouts must not shift.
+inline constexpr std::array<TileSpan, 10> kGameTileSizes{{
     {1, 1}, {2, 1}, {4, 2}, {2, 2}, {2, 3}, {4, 1}, {1, 2}, {1, 3}, {3, 2},
+    {3, 1},
 }};
 inline constexpr int kGameTileSizeCount = static_cast<int>(kGameTileSizes.size());
 inline constexpr int kStandardTileSizeCount = 5;
@@ -65,7 +67,8 @@ inline bool parseSpanKey(const std::string& key, int& cols, int& rows) {
 
 inline constexpr ArtFamily familyForSpan(int cols, int rows) {
     if ((cols == 2 && rows == 1) || (cols == 4 && rows == 2) ||
-        (cols == 4 && rows == 1) || (cols == 3 && rows == 2))
+        (cols == 4 && rows == 1) || (cols == 3 && rows == 2) ||
+        (cols == 3 && rows == 1))
         return ArtFamily::Wide;
     if ((cols == 2 && rows == 3) || (cols == 1 && rows == 2) ||
         (cols == 1 && rows == 3))

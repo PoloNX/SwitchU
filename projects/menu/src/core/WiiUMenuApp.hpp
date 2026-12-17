@@ -262,7 +262,10 @@ private:
     void ensureRecentWidgetAssets(std::uint64_t titleId);
     void pollRecentWidgetAssets();
     void syncRecentWidgetTextures();
-    void ensureGameArtwork(std::uint64_t titleId);
+    /// Queue tall/wide face decode. `forceReload` re-decodes even when a face
+    /// is already resident (Tile Size change) without dropping the old GPU
+    /// textures until the replacement uploads.
+    void ensureGameArtwork(std::uint64_t titleId, bool forceReload = false);
     void startNextGameArtworkDecode();
     void pollGameArtworkAssets();
     void syncGameArtworkTextures(std::uint64_t titleId);

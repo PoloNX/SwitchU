@@ -108,6 +108,9 @@ private:
     static DecodedImage decodePreview(const std::vector<std::uint8_t>& bytes,
                                       int maxW, int maxH);
     static nxui::Rect containRect(const nxui::Texture& texture, const nxui::Rect& area);
+    /// Source UV for cover-fill into `area` (center crop).
+    static nxui::Rect coverSrcRect(const nxui::Texture& texture, const nxui::Rect& area);
+    float destinationAspect() const;
     void schedulePreviews();
     void syncLocalPage();
     void scheduleLocalThumb(std::size_t index);

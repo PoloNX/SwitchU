@@ -15,7 +15,7 @@ public:
         int colorIndex = 0;
         // Internal capacity: Small / Medium / Large.
         int sizeIndex = 1;
-        // HOME grid span: canonical index (1x1, 2x1, 4x2, 2x2, 2x3, 4x1, 1x2, 1x3, 3x2).
+        // HOME grid span: canonical index into kGameTileSizes.
         int tileSizeIndex = 0;
         int styleIndex = 0;
         // 0 = Auto, 1 = Grid, 2 = Single-row. Global for all folders.

@@ -31,6 +31,12 @@ inline constexpr void folderPeekGridForSpan(int spanColumns, int spanRows,
         outRows = 1;
         return;
     }
+    // 3×1 sits between 2×1 and 4×1 — four peeks in one row.
+    if (spanColumns == 3 && spanRows == 1) {
+        outColumns = 4;
+        outRows = 1;
+        return;
+    }
     // 4×1 is a single-row strip — six peeks in one row fill the empty space.
     if (spanColumns == 4 && spanRows == 1) {
         outColumns = 6;
@@ -62,7 +68,7 @@ struct FolderStyleDrawArgs {
     /// Small member icons when no custom folder poster/hero is set.
     std::array<nxui::Texture*, kFolderPeekMax> peekCovers{};
     int peekCoverCount = 0;
-    /// Peek mosaic for the folder tile (2×1→3×1, 4×1→6×1, 4×2→5×2, else span).
+    /// Peek mosaic for the folder tile (2×1→3×1, 3×1→4×1, 4×1→6×1, 4×2→5×2, else span).
     int peekColumns = 2;
     int peekRows = 3;
     bool showCover = false;

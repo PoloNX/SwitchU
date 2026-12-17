@@ -2920,13 +2920,24 @@ void WiiUMenuApp::showGameContextMenu(GlossyIcon* icon) {
     game.gameCard = icon->isGameCard();
     game.suspended = m_launcher.isAppSuspended(titleId);
     game.canMove = m_openFolderId == 0;
-    game.canResize = m_openFolderId == 0;
+    // Tile Size only applies on the HOME grid — folders force 1×1 slots, and
+    // single-row (Dynamic Line) always uses a fixed 1×1 strip cell.
+    game.canResize = m_openFolderId == 0
+        && m_appLayoutMode != AppLayoutMode::DynamicLine;
     game.giftWrapNewInstalls = m_config.giftWrapNewInstalls;
     game.canRewrapTitle = !m_giftStore.isGifted(titleId);
     const auto currentSize = gameGridSize(titleId, AppLayoutMode::Grid);
     game.sizeIndex = steamgriddb::slots::sizeIndexForSpan(currentSize.columns,
                                                           currentSize.rows);
     game.art = buildArtworkState(titleId, game.sizeIndex);
+    // Single-row faces are often posters — the Game Options header is a fixed
+    // 1×1 chip, so prefer square / system icon so it is not squashed.
+    if (m_appLayoutMode == AppLayoutMode::DynamicLine) {
+        if (game.art.squareThumb)
+            game.icon = game.art.squareThumb;
+        else if (game.art.systemIconThumb)
+            game.icon = game.art.systemIconThumb;
+    }
 
     auto buildFolderEntries = [this, titleId]() {
         std::vector<GameOptionsScreen::FolderEntry> entries;
@@ -3057,8 +3068,9 @@ void WiiUMenuApp::showGameContextMenu(GlossyIcon* icon) {
         m_gameSizes[titleId] = requested;
         if (switchu::widgets::isLandscapeWideGameTile(requested)
             || switchu::widgets::isTallPosterGameTile(requested)) {
-            m_gameArtwork.erase(titleId);
-            ensureGameArtwork(titleId);
+            // Soft reload: keep the previous GPU face on the tile until the
+            // new crop uploads — erase-first flashed streamer Poster/icon.
+            ensureGameArtwork(titleId, /*forceReload=*/true);
         } else {
             m_gameArtwork.erase(titleId);
         }
@@ -3189,8 +3201,7 @@ void WiiUMenuApp::showFolderContextMenu(std::uint32_t folderId) {
         m_gameSizes[pseudo] = requested;
         if (switchu::widgets::isLandscapeWideGameTile(requested)
             || switchu::widgets::isTallPosterGameTile(requested)) {
-            m_gameArtwork.erase(pseudo);
-            ensureGameArtwork(pseudo);
+            ensureGameArtwork(pseudo, /*forceReload=*/true);
         } else {
             m_gameArtwork.erase(pseudo);
         }

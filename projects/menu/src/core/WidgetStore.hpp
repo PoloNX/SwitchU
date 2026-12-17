@@ -26,8 +26,10 @@ struct WidgetSize {
 
 /// Wide game faces: 2×1, 4×2 (2:1), plus non-standard 4×1 and 3×2.
 inline constexpr bool isLandscapeWideGameTile(int columns, int rows) {
+    // Keep in sync with steamgriddb::slots::familyForSpan → ArtFamily::Wide.
     return (columns == 2 && rows == 1) || (columns == 4 && rows == 2) ||
-           (columns == 4 && rows == 1) || (columns == 3 && rows == 2);
+           (columns == 4 && rows == 1) || (columns == 3 && rows == 2) ||
+           (columns == 3 && rows == 1);
 }
 
 inline constexpr bool isLandscapeWideGameTile(WidgetSize size) {

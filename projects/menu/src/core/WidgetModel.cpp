@@ -80,7 +80,7 @@ std::vector<WidgetSize> gameTileDemotionChain(WidgetSize preferred) {
         (preferred.columns == 1 && (preferred.rows >= 1 && preferred.rows <= 3)) ||
         (preferred.columns == 2 &&
          (preferred.rows == 1 || preferred.rows == 2 || preferred.rows == 3)) ||
-        (preferred.columns == 3 && preferred.rows == 2) ||
+        (preferred.columns == 3 && (preferred.rows == 1 || preferred.rows == 2)) ||
         (preferred.columns == 4 && (preferred.rows == 1 || preferred.rows == 2));
 
     std::vector<WidgetSize> chain;
@@ -97,6 +97,9 @@ std::vector<WidgetSize> gameTileDemotionChain(WidgetSize preferred) {
             pushUnique({2, 2});
             pushUnique({2, 1});
         } else if (preferred.columns == 4 && preferred.rows == 1) {
+            pushUnique({3, 1});
+            pushUnique({2, 1});
+        } else if (preferred.columns == 3 && preferred.rows == 1) {
             pushUnique({2, 1});
         } else if (preferred.columns == 2 && preferred.rows == 2) {
             pushUnique({2, 1});
