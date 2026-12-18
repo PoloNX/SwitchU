@@ -84,7 +84,7 @@ ThemeShopScreen::Tab CustomizeTab::build(ThemeShopScreen& screen) {
                                "Override current theme");
             it.description = i18n.tr(
                 "themeshop.customize.override_background_desc",
-                "Keeps your wallpaper when switching themes.");
+                "Use your wallpapers on top of the active theme. Applying a theme turns this off.");
             it.type = ItemType::Toggle;
             it.boolVal = screen.m_customizeBackgroundOverride;
             it.anim01 = it.boolVal ? 1.f : 0.f;
@@ -166,7 +166,7 @@ ThemeShopScreen::Tab CustomizeTab::build(ThemeShopScreen& screen) {
                                "Override current theme");
             it.description = i18n.tr(
                 "themeshop.customize.override_palette_desc",
-                "Keeps your colors when switching themes.");
+                "Use your colors and light/dark on top of the active theme. Applying a theme turns this off.");
             it.type = ItemType::Toggle;
             it.boolVal = screen.m_customizePaletteOverride;
             it.anim01 = it.boolVal ? 1.f : 0.f;
@@ -174,6 +174,26 @@ ThemeShopScreen::Tab CustomizeTab::build(ThemeShopScreen& screen) {
                 screen.m_customizePaletteOverride = self.boolVal;
                 if (screen.m_customizePaletteOverrideCb)
                     screen.m_customizePaletteOverrideCb(self.boolVal);
+            };
+            t.items.push_back(std::move(it));
+        }
+
+        {
+            SettingItem it;
+            it.label = i18n.tr("themeshop.customize.theme_mode", "Theme mode");
+            it.description = i18n.tr(
+                "themeshop.customize.theme_mode_desc",
+                "Light or dark chrome for your custom palette.");
+            it.type = ItemType::Selector;
+            it.options = {
+                i18n.tr("themeshop.customize.mode_dark", "Dark"),
+                i18n.tr("themeshop.customize.mode_light", "Light"),
+            };
+            it.intVal = screen.m_customizeModeIndex ? 1 : 0;
+            it.onChange = [&screen](SettingItem& self) {
+                screen.m_customizeModeIndex = self.intVal ? 1 : 0;
+                if (screen.m_customizeModeCb)
+                    screen.m_customizeModeCb(screen.m_customizeModeIndex);
             };
             t.items.push_back(std::move(it));
         }

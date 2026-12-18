@@ -56,6 +56,12 @@ void savePalette(const ThemeColorSet& colors);
 bool hasSavedPalette();
 void clearPalette();
 
+/// Light/Dark rides with the palette override layer (Customize → Palette).
+nxui::ThemeMode loadMode(nxui::ThemeMode fallback = nxui::ThemeMode::Dark);
+void saveMode(nxui::ThemeMode mode);
+bool hasSavedMode();
+void clearMode();
+
 std::string loadUiFontId();
 std::string loadUiFontSmallId();
 void saveUiFontIds(const std::string& regularId, const std::string& smallId);

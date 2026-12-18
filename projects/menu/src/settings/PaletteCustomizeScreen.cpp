@@ -536,9 +536,16 @@ void PaletteCustomizeScreen::drawSchematicPreview(nxui::Renderer& ren,
     const nxui::Color bg = hsl(bH, bS, bL);
     const nxui::Color bgAcc = hsl(baH, baS, baL);
     const nxui::Color shape = hsl(sH, sS, sL, 0.55f);
-    const nxui::Color panel = nxui::Color::lerp(bg, nxui::Color::white(), 0.14f).withAlpha(0.96f);
-    const nxui::Color tile = nxui::Color::lerp(bg, nxui::Color::white(), 0.08f).withAlpha(0.88f);
-    const nxui::Color text = nxui::Color(0.96f, 0.97f, 0.99f, 0.92f);
+    const bool light = m_theme && m_theme->mode == nxui::ThemeMode::Light;
+    const nxui::Color panel = light
+        ? nxui::Color::lerp(bg, nxui::Color::white(), 0.55f).withAlpha(0.96f)
+        : nxui::Color::lerp(bg, nxui::Color::white(), 0.14f).withAlpha(0.96f);
+    const nxui::Color tile = light
+        ? nxui::Color::white().withAlpha(0.72f)
+        : nxui::Color::lerp(bg, nxui::Color::white(), 0.08f).withAlpha(0.88f);
+    const nxui::Color text = light
+        ? nxui::Color(0.08f, 0.09f, 0.12f, 0.88f)
+        : nxui::Color(0.96f, 0.97f, 0.99f, 0.92f);
 
     const float radius = 14.f;
     ren.drawRoundedRect(bounds, bg, radius);

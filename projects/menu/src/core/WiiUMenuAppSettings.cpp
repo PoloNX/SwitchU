@@ -3362,15 +3362,39 @@ void WiiUMenuApp::createThemeShop() {
         if (enabled) {
             if (themeshop::customize::hasSavedPalette())
                 m_activeColors = themeshop::customize::loadPalette();
-            else {
+            else
                 themeshop::customize::savePalette(m_activeColors);
-            }
+            if (themeshop::customize::hasSavedMode())
+                m_activeMode = themeshop::customize::loadMode(m_activeMode);
+            else
+                themeshop::customize::saveMode(m_activeMode);
         } else if (ThemePreset* preset = findPresetPtr(m_activePresetName)) {
             m_activeColors = preset->colors;
+            m_activeMode = preset->mode;
         }
         m_config.save();
         rebuildThemeFromColors();
         refreshCustomizeThemeShopState();
+    });
+    m_themeShop->onCustomizeModeChange([this](int modeIndex) {
+        const nxui::ThemeMode mode = modeIndex
+            ? nxui::ThemeMode::Light
+            : nxui::ThemeMode::Dark;
+        themeshop::customize::saveMode(mode);
+        m_activeMode = mode;
+        // Mode rides with the palette override layer.
+        if (!m_config.customizePaletteOverride) {
+            m_config.customizePaletteOverride = true;
+            if (!themeshop::customize::hasSavedPalette())
+                themeshop::customize::savePalette(m_activeColors);
+            m_config.save();
+            if (m_themeShop)
+                m_themeShop->setCustomizePaletteOverrideState(true);
+        }
+        rebuildThemeFromColors();
+        refreshCustomizeThemeShopState();
+        if (m_themeShop)
+            m_themeShop->rebuildCurrentTab();
     });
     m_themeShop->onCustomizePageChange([this](int page) {
         m_config.rememberedCustomizePage = std::clamp(page, 0, 1);
@@ -4623,6 +4647,20 @@ void WiiUMenuApp::activateThemePreset(ThemePreset* preset, bool applyBundledSoun
     m_activeMode = preset->mode;
     m_config.themePreset = m_activePresetName;
 
+    // Applying a theme means "use this package." Customize layers stay on disk
+    // but toggles turn off so wallpaper/palette/mode do not silently fight it.
+    if (m_config.customizeBackgroundOverride || m_config.customizePaletteOverride) {
+        DebugLog::log("[theme-apply] clearing Customize overrides (bg=%d palette=%d)",
+                      m_config.customizeBackgroundOverride ? 1 : 0,
+                      m_config.customizePaletteOverride ? 1 : 0);
+        m_config.customizeBackgroundOverride = false;
+        m_config.customizePaletteOverride = false;
+        if (m_themeShop) {
+            m_themeShop->setCustomizeBackgroundOverrideState(false);
+            m_themeShop->setCustomizePaletteOverrideState(false);
+        }
+    }
+
     // Themes that ship icons become the active Icons-library pack (unless opted out).
     if (m_config.themeIconPackOverride) {
         std::string folder = themeFolderFromPreset(*preset);
@@ -4951,6 +4989,13 @@ void WiiUMenuApp::refreshCustomizeThemeShopState() {
         ? themeshop::customize::loadPalette()
         : m_activeColors;
     m_themeShop->setCustomizePaletteState(palette);
+
+    const nxui::ThemeMode mode = m_config.customizePaletteOverride
+            && themeshop::customize::hasSavedMode()
+        ? themeshop::customize::loadMode(m_activeMode)
+        : m_activeMode;
+    m_themeShop->setCustomizeModeState(
+        mode == nxui::ThemeMode::Light ? 1 : 0);
 
     // Font choices: Theme default + lock/UI font registry.
     std::vector<std::string> ids;
@@ -5317,6 +5362,10 @@ ThemePreset WiiUMenuApp::buildEffectiveThemePreset() {
         if (themeshop::customize::hasSavedPalette())
             effective.colors = themeshop::customize::loadPalette();
         m_activeColors = effective.colors;
+        if (themeshop::customize::hasSavedMode()) {
+            effective.mode = themeshop::customize::loadMode(effective.mode);
+            m_activeMode = effective.mode;
+        }
     }
     return effective;
 }

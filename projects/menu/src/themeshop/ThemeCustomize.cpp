@@ -383,6 +383,37 @@ void clearPalette() {
     writeMeta(meta);
 }
 
+nxui::ThemeMode loadMode(nxui::ThemeMode fallback) {
+    const auto meta = readMeta();
+    const auto it = meta.find("mode");
+    if (it == meta.end() || !it->is_string())
+        return fallback;
+    const std::string v = it->get<std::string>();
+    if (v == "light" || v == "Light")
+        return nxui::ThemeMode::Light;
+    if (v == "dark" || v == "Dark")
+        return nxui::ThemeMode::Dark;
+    return fallback;
+}
+
+void saveMode(nxui::ThemeMode mode) {
+    auto meta = readMeta();
+    meta["mode"] = (mode == nxui::ThemeMode::Light) ? "light" : "dark";
+    writeMeta(meta);
+}
+
+bool hasSavedMode() {
+    const auto meta = readMeta();
+    const auto it = meta.find("mode");
+    return it != meta.end() && it->is_string() && !it->get<std::string>().empty();
+}
+
+void clearMode() {
+    auto meta = readMeta();
+    meta.erase("mode");
+    writeMeta(meta);
+}
+
 std::string loadUiFontId() {
     return readMeta().value("uiFontId", "");
 }

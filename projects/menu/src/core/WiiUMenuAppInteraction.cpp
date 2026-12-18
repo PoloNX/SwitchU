@@ -2161,6 +2161,13 @@ void WiiUMenuApp::launchAlbumAppletMode() {
                     scheduleLeaveCapture([this]() { m_launcher.launchAlbum(); });
                 }, true},
                 {i18n.tr("game.close_title", "Close software"), [this]() {
+                    auto& loc = nxui::I18n::instance();
+                    if (m_dialog) {
+                        m_dialog->showBusy(
+                            loc.tr("game.closing_software", "Closing Software…"),
+                            {});
+                        focusManager().setFocus(m_dialog.get());
+                    }
                     if (m_grid)
                         m_iconStreamer.startSoftLanding(3.0f, 1, 2.0f, 2);
                     m_launcher.terminateApplication();
@@ -2886,14 +2893,17 @@ void WiiUMenuApp::wireGlobalActions() {
                 {i18n.tr("button.cancel", "Cancel"), [this]() {}, true},
                 // closeOnPress=false: keep the confirm fully opaque until the
                 // menu-exit handoff kills us — a fade mid-close freezes half-dissolved.
+                // Swap to a busy "Closing Software…" state so repeats feel acknowledged.
                 {i18n.tr("button.close", "Close"),  [this]() {
+                    auto& loc = nxui::I18n::instance();
+                    if (m_dialog) {
+                        m_dialog->showBusy(
+                            loc.tr("game.closing_software", "Closing Software…"),
+                            {});
+                        focusManager().setFocus(m_dialog.get());
+                    }
                     if (m_grid)
                         m_iconStreamer.startSoftLanding(3.0f, 1, 2.0f, 2);
-                    if (m_settings) {
-                        m_settings->requestToast(
-                            nxui::I18n::instance().tr("game.closing", "Closing…"),
-                            4.0f);
-                    }
                     m_launcher.terminateApplication();
                 }, false}
             },

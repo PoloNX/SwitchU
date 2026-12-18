@@ -125,6 +125,7 @@ public:
         m_customizePaletteChangeCb = std::move(cb);
     }
     void onCustomizePaletteReset(VoidCb cb) { m_customizePaletteResetCb = std::move(cb); }
+    void onCustomizeModeChange(IntCb cb) { m_customizeModeCb = std::move(cb); }
     void setCustomizeBackgroundOverrideState(bool enabled) {
         m_customizeBackgroundOverride = enabled;
     }
@@ -136,6 +137,10 @@ public:
     }
     void setCustomizePaletteState(const ThemeColorSet& colors) {
         m_customizePalette = colors;
+    }
+    /// 0 = Dark, 1 = Light (Customize → Palette).
+    void setCustomizeModeState(int modeIndex) {
+        m_customizeModeIndex = modeIndex ? 1 : 0;
     }
     void setCustomizeFontChoices(std::vector<std::string> ids,
                                  std::vector<std::string> labels,
@@ -615,6 +620,7 @@ private:
     IntCb m_customizePaletteAdjustCb;
     std::function<void(const ThemeColorSet&)> m_customizePaletteChangeCb;
     VoidCb m_customizePaletteResetCb;
+    IntCb m_customizeModeCb;
     BoolCb m_themeMusicOverrideCb;
     BoolCb m_themeMusicAddToPlaylistCb;
     BoolCb m_themeMusicPlayOnApplyCb;
@@ -675,6 +681,7 @@ private:
     float m_customizeSat = 0.55f;
     float m_customizeLight = 0.55f;
     ThemeColorSet m_customizePalette{};
+    int m_customizeModeIndex = 0; // 0 Dark, 1 Light
     nxui::Texture* m_customizeThumbs[4] = {};
     bool m_customizeHasImage[4] = {};
     std::vector<std::string> m_customizeFontIds;
