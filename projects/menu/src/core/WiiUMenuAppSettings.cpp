@@ -5239,13 +5239,11 @@ void WiiUMenuApp::openCustomizePaletteAdjust(int colorIndex) {
     }
     m_paletteCustomize->setCanvasSize(m_homeLayout.logicalW(), m_homeLayout.logicalH());
     m_paletteCustomize->onChanged([this](const ThemeColorSet& draft) {
-        // Live preview while editing (Cancel restores via another onChanged).
+        // Keep Customize tab row thumbs in sync only — do NOT rebuildThemeFromColors
+        // here. Full theme apply (resources + sidebar icons) made every HSL nudge
+        // hitch; the editor's schematic preview is the live scrub feedback.
         if (m_themeShop)
             m_themeShop->setCustomizePaletteState(draft);
-        if (m_config.customizePaletteOverride) {
-            m_activeColors = draft;
-            rebuildThemeFromColors();
-        }
     });
     m_paletteCustomize->onSaved([this](const ThemeColorSet& colors) {
         themeshop::customize::savePalette(colors);
@@ -5262,9 +5260,13 @@ void WiiUMenuApp::openCustomizePaletteAdjust(int colorIndex) {
             m_themeShop->rebuildCurrentTab();
     });
     m_paletteCustomize->onCancelled([this]() {
+        // Restore draft was already emitted via onChanged(original) inside cancel.
         refreshCustomizeThemeShopState();
         if (m_themeShop)
             m_themeShop->rebuildCurrentTab();
+        // HOME may still show a prior Save — no live apply while scrubbing, so
+        // Cancel only needs a rebuild if override is on and colors differ from
+        // what's currently applied (always safe to refresh).
         if (m_config.customizePaletteOverride)
             rebuildThemeFromColors();
     });

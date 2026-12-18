@@ -74,7 +74,7 @@ private:
     nxui::Rect controlsColumn(const nxui::Rect& content) const;
     /// Chip + sliders frame (excludes Save/Cancel) — the A-enter adjust target.
     nxui::Rect editorFrameRect(const nxui::Rect& content) const;
-    nxui::Rect chipRect(const nxui::Rect& content) const;
+    nxui::Rect previewSceneRect(const nxui::Rect& content) const;
     nxui::Rect hueTrackRect(const nxui::Rect& content) const;
     nxui::Rect satTrackRect(const nxui::Rect& content) const;
     nxui::Rect lightTrackRect(const nxui::Rect& content) const;
@@ -90,6 +90,8 @@ private:
                       bool focused) const;
     void drawValueTrack(nxui::Renderer& ren, const nxui::Rect& track, float value01,
                         bool focused, bool saturation) const;
+    /// Tiny HOME-ish postcard tinted from the draft palette (no theme rebuild).
+    void drawSchematicPreview(nxui::Renderer& ren, const nxui::Rect& bounds) const;
 
     nxui::Font* m_font = nullptr;
     nxui::Font* m_smallFont = nullptr;

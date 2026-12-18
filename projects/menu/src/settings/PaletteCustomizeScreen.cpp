@@ -410,12 +410,12 @@ nxui::Rect PaletteCustomizeScreen::editorFrameRect(const nxui::Rect& content) co
     return {content.x, content.y, content.width, bodyH};
 }
 
-nxui::Rect PaletteCustomizeScreen::chipRect(const nxui::Rect& content) const {
+nxui::Rect PaletteCustomizeScreen::previewSceneRect(const nxui::Rect& content) const {
     const nxui::Rect preview = previewColumn(content);
-    const float size = std::min(preview.width, preview.height) * 0.78f;
-    return {preview.x + (preview.width - size) * 0.5f,
-            preview.y + (preview.height - size) * 0.5f,
-            size, size};
+    constexpr float kInset = 10.f;
+    return {preview.x + kInset, preview.y + kInset,
+            std::max(40.f, preview.width - kInset * 2.f),
+            std::max(40.f, preview.height - kInset * 2.f)};
 }
 
 nxui::Rect PaletteCustomizeScreen::hueTrackRect(const nxui::Rect& content) const {
@@ -508,6 +508,124 @@ void PaletteCustomizeScreen::drawActionButton(nxui::Renderer& ren, const nxui::R
         ren.drawText(label,
                      {r.x + (r.width - tw) * 0.5f, r.y + (r.height - 18.f) * 0.5f},
                      m_font, m_theme->textPrimary, scale);
+    }
+}
+
+void PaletteCustomizeScreen::drawSchematicPreview(nxui::Renderer& ren,
+                                                  const nxui::Rect& bounds) const {
+    // Resolve draft colours the same way ThemePreset::toTheme does (cursor may
+    // fall back to accent). Pure draw — no textures, no rebuildThemeFromColors.
+    auto hsl = [](float h, float s, float l, float a = 1.f) {
+        return nxui::Color::fromHSL(std::clamp(h, 0.f, 1.f),
+                                    std::clamp(s, 0.f, 1.f),
+                                    std::clamp(l, 0.f, 1.f), a);
+    };
+    float cH = 0.f, cS = 0.f, cL = 0.f;
+    getSlotHsl(m_draft, 0, cH, cS, cL);
+    float aH = 0.f, aS = 0.f, aL = 0.f;
+    getSlotHsl(m_draft, 1, aH, aS, aL);
+    float bH = 0.f, bS = 0.f, bL = 0.f;
+    getSlotHsl(m_draft, 2, bH, bS, bL);
+    float baH = 0.f, baS = 0.f, baL = 0.f;
+    getSlotHsl(m_draft, 3, baH, baS, baL);
+    float sH = 0.f, sS = 0.f, sL = 0.f;
+    getSlotHsl(m_draft, 4, sH, sS, sL);
+
+    const nxui::Color cursor = hsl(cH, cS, cL);
+    const nxui::Color accent = hsl(aH, aS, aL);
+    const nxui::Color bg = hsl(bH, bS, bL);
+    const nxui::Color bgAcc = hsl(baH, baS, baL);
+    const nxui::Color shape = hsl(sH, sS, sL, 0.55f);
+    const nxui::Color panel = nxui::Color::lerp(bg, nxui::Color::white(), 0.14f).withAlpha(0.96f);
+    const nxui::Color tile = nxui::Color::lerp(bg, nxui::Color::white(), 0.08f).withAlpha(0.88f);
+    const nxui::Color text = nxui::Color(0.96f, 0.97f, 0.99f, 0.92f);
+
+    const float radius = 14.f;
+    ren.drawRoundedRect(bounds, bg, radius);
+    // BG Accent strip (sidebar / secondary wash).
+    const float railW = std::max(10.f, bounds.width * 0.12f);
+    ren.drawRoundedRect({bounds.x, bounds.y, railW + 6.f, bounds.height},
+                        bgAcc.withAlpha(0.92f), radius);
+    ren.drawRect({bounds.x + railW, bounds.y, 6.f, bounds.height},
+                 bgAcc.withAlpha(0.55f));
+
+    // Soft shape blobs (background decoration).
+    const float blobR = std::min(bounds.width, bounds.height) * 0.14f;
+    ren.drawCircle({bounds.right() - blobR * 1.4f, bounds.y + blobR * 1.3f},
+                   blobR, shape, 28);
+    ren.drawCircle({bounds.x + railW + blobR * 1.6f, bounds.bottom() - blobR * 1.2f},
+                   blobR * 0.75f, shape.withAlpha(0.40f), 24);
+
+    // Content plate.
+    const float pad = 10.f;
+    const nxui::Rect plate = {
+        bounds.x + railW + pad,
+        bounds.y + pad,
+        std::max(40.f, bounds.width - railW - pad * 2.f),
+        std::max(40.f, bounds.height - pad * 2.f)
+    };
+    ren.drawRoundedRect(plate, panel, 12.f);
+
+    // 2×2 fake tiles.
+    const float gap = 7.f;
+    const float tileW = (plate.width - gap * 3.f) * 0.5f;
+    const float tileH = (plate.height - gap * 3.f - 22.f) * 0.5f;
+    const float gridX = plate.x + gap;
+    const float gridY = plate.y + gap + 4.f;
+    nxui::Rect tiles[4];
+    for (int i = 0; i < 4; ++i) {
+        const int col = i % 2;
+        const int row = i / 2;
+        tiles[i] = {
+            gridX + static_cast<float>(col) * (tileW + gap),
+            gridY + static_cast<float>(row) * (tileH + gap),
+            tileW, tileH
+        };
+        ren.drawRoundedRect(tiles[i], tile, 8.f);
+        ren.drawRoundedRect(tiles[i].shrunk(tiles[i].width * 0.18f),
+                            nxui::Color::lerp(tile, nxui::Color::white(), 0.12f).withAlpha(0.55f),
+                            6.f);
+    }
+
+    // Cursor ring on the focused tile (slot 0).
+    {
+        const nxui::Rect& focus = tiles[0];
+        const float pulse = 0.72f + 0.28f * std::sin(m_uiTime * 4.5f);
+        ren.drawRoundedRectOutline(focus.expanded(3.f), cursor.withAlpha(pulse), 10.f, 2.4f);
+        if (m_colorIndex == 0)
+            ren.drawRoundedRectOutline(focus.expanded(6.f), cursor.withAlpha(0.45f * pulse), 12.f, 1.6f);
+    }
+
+    // Accent action pill (slot 1).
+    {
+        const float btnW = std::min(72.f, plate.width * 0.42f);
+        const float btnH = 16.f;
+        const nxui::Rect btn = {
+            plate.right() - btnW - gap,
+            plate.bottom() - btnH - gap,
+            btnW, btnH
+        };
+        ren.drawRoundedRect(btn, accent.withAlpha(m_colorIndex == 1 ? 1.f : 0.88f), 8.f);
+        if (m_colorIndex == 1)
+            ren.drawRoundedRectOutline(btn.expanded(3.f), accent, 10.f, 1.8f);
+    }
+
+    // Slot callouts — soft outline around the element that owns the active tab.
+    auto callout = [&](const nxui::Rect& r, bool on, float rad) {
+        if (!on) return;
+        ren.drawRoundedRectOutline(r.expanded(2.f),
+                                   nxui::Color(1.f, 1.f, 1.f, 0.55f), rad, 1.5f);
+    };
+    callout({bounds.x, bounds.y, railW + 6.f, bounds.height}, m_colorIndex == 3, radius);
+    callout(plate, m_colorIndex == 2, 12.f);
+    if (m_colorIndex == 4) {
+        ren.drawCircle({bounds.right() - blobR * 1.4f, bounds.y + blobR * 1.3f},
+                       blobR + 4.f, nxui::Color(1.f, 1.f, 1.f, 0.35f), 28);
+    }
+
+    if (m_smallFont) {
+        ren.drawText("Preview", {plate.x + gap, plate.y + 2.f}, m_smallFont,
+                     text.withAlpha(0.70f), 0.62f);
     }
 }
 
@@ -700,7 +818,6 @@ void PaletteCustomizeScreen::onRender(nxui::Renderer& renderer) {
     const nxui::Rect content = contentRect(panel);
     float h = 0.f, s = 0.f, l = 0.f;
     readActive(h, s, l);
-    const nxui::Color chip = nxui::Color::fromHSL(h, s, l, 1.f);
 
     const nxui::Rect editor = editorFrameRect(content);
     const bool editorFocused = (m_focus == FocusItem::Editor && !m_adjusting) || m_adjusting;
@@ -715,11 +832,7 @@ void PaletteCustomizeScreen::onRender(nxui::Renderer& renderer) {
         renderer.drawRoundedRectOutline(editor, m_theme->panelBorder.withAlpha(0.28f), 18.f, 1.4f);
     }
 
-    const nxui::Rect chipR = chipRect(content);
-    const float radius = chipR.width * 0.5f;
-    renderer.drawCircle(chipR.center(), radius, nxui::Color(0.f, 0.f, 0.f, 0.35f), 36);
-    renderer.drawCircle(chipR.center(), radius - 3.f, chip, 36);
-    renderer.drawRoundedRectOutline(chipR, m_theme->panelBorder.withAlpha(0.55f), radius, 1.6f);
+    drawSchematicPreview(renderer, previewSceneRect(content));
 
     if (m_smallFont) {
         constexpr float kLabelScale = 0.80f;
