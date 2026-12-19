@@ -181,6 +181,7 @@ public:
     void onInfiniteScrollDynamicLineChange(BoolCb cb) {
         m_infiniteScrollDynamicLineCb = std::move(cb);
     }
+    void onPageEdgeJumpHoldChange(BoolCb cb) { m_pageEdgeJumpHoldCb = std::move(cb); }
     void onGiftWrapNewInstallsChange(BoolCb cb) { m_giftWrapNewInstallsCb = std::move(cb); }
     void onRememberMenuPositionChange(BoolCb cb) {
         m_rememberMenuPositionCb = std::move(cb);
@@ -292,6 +293,7 @@ public:
     void setInfiniteScrollDynamicLineState(bool enabled) {
         m_infiniteScrollDynamicLine = enabled;
     }
+    void setPageEdgeJumpHoldState(bool enabled) { m_pageEdgeJumpHold = enabled; }
     void setGiftWrapNewInstallsState(bool enabled) {
         m_giftWrapNewInstalls = enabled;
     }
@@ -631,6 +633,7 @@ private:
     BoolCb m_showPageArrowsCb;
     BoolCb m_infiniteScrollGridCb;
     BoolCb m_infiniteScrollDynamicLineCb;
+    BoolCb m_pageEdgeJumpHoldCb;
     BoolCb m_giftWrapNewInstallsCb;
     BoolCb m_rememberMenuPositionCb;
     BoolCb m_backgroundShapesCb;
@@ -708,6 +711,7 @@ private:
     bool m_showPageArrows = true;
     bool m_infiniteScrollGrid = false;
     bool m_infiniteScrollDynamicLine = false;
+    bool m_pageEdgeJumpHold = false;
     bool m_giftWrapNewInstalls = true;
     bool m_rememberMenuPosition = false;
     bool m_backgroundShapesEnabled = true;

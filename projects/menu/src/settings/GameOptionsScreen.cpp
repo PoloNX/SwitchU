@@ -72,6 +72,131 @@ void GameOptionsScreen::buildTabs() {
     // tabs, otherwise every language change duplicates the rail.
     m_tabs.clear();
 
+    if (m_game.systemChrome) {
+        Tab artwork;
+        artwork.name = i18n.tr("game.artwork_tab", "Artwork");
+        artwork.glyph = TabGlyph::SteamGridDb;
+        {
+            settings::artwork::State state = m_game.art;
+            state.currentSizeIndex = 0;
+            if (!state.systemIconThumb && m_game.icon)
+                state.systemIconThumb = m_game.icon;
+            settings::artwork::Callbacks callbacks;
+            callbacks.select = [this](const ArtTarget& target) {
+                if (m_selectArtworkCb) m_selectArtworkCb(target);
+            };
+            callbacks.adjust = [this](const ArtTarget& target) {
+                if (m_adjustArtworkCb) m_adjustArtworkCb(target);
+            };
+            callbacks.clear = [this](const ArtTarget& target) {
+                if (m_clearArtworkCb) m_clearArtworkCb(target);
+            };
+            settings::artwork::appendArtworkItems(
+                artwork.items, state, callbacks, /*iconOnly=*/true);
+        }
+        m_tabs.push_back(std::move(artwork));
+
+        Tab rail;
+        rail.name = i18n.tr("siderail.tab", "Siderail");
+        rail.glyph = TabGlyph::Interface;
+        if (m_game.canMove) {
+            SettingItem move;
+            move.label = i18n.tr("game.move", "Move");
+            move.buttonLabel = i18n.tr("button.move", "Move");
+            move.description = i18n.tr(
+                "siderail.move_desc", "Reorder this button on the side rails.");
+            move.type = ItemType::Action;
+            move.onChange = [this](SettingItem&) { if (m_moveCb) m_moveCb(); };
+            rail.items.push_back(std::move(move));
+        }
+        {
+            SettingItem tint;
+            tint.label = i18n.tr("clock.rail_pack_tint", "Side rail pack tint");
+            tint.description = i18n.tr(
+                "siderail.pack_tint_desc",
+                "Apply the active icon pack tint to side rail glyphs.");
+            tint.type = ItemType::Toggle;
+            tint.boolVal = m_game.railPackTint;
+            tint.anim01 = tint.boolVal ? 1.f : 0.f;
+            tint.onChange = [this](SettingItem& self) {
+                m_game.railPackTint = self.boolVal;
+                if (m_railPackTintCb) m_railPackTintCb(self.boolVal);
+            };
+            rail.items.push_back(std::move(tint));
+        }
+        for (const auto& entry : m_game.systemVisibility) {
+            SettingItem row;
+            row.label = entry.label;
+            row.description = entry.visible
+                ? i18n.tr("siderail.shown_desc", "Shown on the side rails.")
+                : i18n.tr("siderail.hidden_desc",
+                          "Hidden — turn on to restore to a free rail slot.");
+            row.type = ItemType::Toggle;
+            row.boolVal = entry.visible;
+            row.anim01 = row.boolVal ? 1.f : 0.f;
+            row.halfWidth = true;
+            row.compactRow = true;
+            const int sysIndex = entry.systemIndex;
+            row.onChange = [this, sysIndex](SettingItem& self) {
+                if (m_systemVisibilityCb)
+                    m_systemVisibilityCb(sysIndex, self.boolVal);
+                for (auto& e : m_game.systemVisibility) {
+                    if (e.systemIndex == sysIndex) {
+                        e.visible = self.boolVal;
+                        break;
+                    }
+                }
+                rebuildTabsPreservingFocus();
+            };
+            rail.items.push_back(std::move(row));
+        }
+        m_tabs.push_back(std::move(rail));
+
+        if (m_game.showAlbumSettings) {
+            Tab album;
+            album.name = i18n.tr("album.settings.tab", "Album Settings");
+            album.glyph = TabGlyph::Storage;
+            {
+                SettingItem hint;
+                hint.type = ItemType::Info;
+                hint.label = i18n.tr(
+                    "album.settings.desc",
+                    "Choose the default action when pressing Album.\n"
+                    "Hold R + Album to open the original Nintendo Album.\n"
+                    "Hold touch on Album at any time for the quick menu.");
+                album.items.push_back(std::move(hint));
+            }
+            const int cur = std::clamp(m_game.albumAction, 0, 2);
+            auto pushChoice = [&](int mode, const char* key, const char* fallback) {
+                SettingItem choice;
+                choice.type = ItemType::Choice;
+                choice.choiceGroup = "album_action";
+                choice.label = i18n.tr(key, fallback);
+                choice.intVal = mode;
+                choice.boolVal = (mode == cur);
+                choice.anim01 = choice.boolVal ? 1.f : 0.f;
+                choice.onChange = [this, mode](SettingItem&) {
+                    m_game.albumAction = mode;
+                    if (m_albumActionCb) m_albumActionCb(mode);
+                };
+                album.items.push_back(std::move(choice));
+            };
+            pushChoice(0, "album.settings.applet",
+                       "Launch hbmenu in Applet Mode");
+            pushChoice(1, "album.settings.fullram",
+                       "Launch hbmenu with Full RAM");
+            pushChoice(2, "album.settings.menu",
+                       "Show menu with options");
+            m_tabs.push_back(std::move(album));
+        }
+
+        m_cachedTabContentWidgets.clear();
+        m_cachedTabContentWidgets.resize(m_tabs.size());
+        rebuildTabBar();
+        rebuildContentItems();
+        return;
+    }
+
     Tab data;
     data.name = i18n.tr("game.data_management", "Data Management");
     data.glyph = TabGlyph::Storage;
@@ -187,6 +312,39 @@ void GameOptionsScreen::buildTabs() {
         settings::artwork::appendArtworkItems(artwork.items, state, callbacks);
     }
     m_tabs.push_back(std::move(artwork));
+
+    if (m_game.sideRailChrome) {
+        Tab rail;
+        rail.name = i18n.tr("siderail.tab", "Siderail");
+        rail.glyph = TabGlyph::Interface;
+        if (m_game.canMove) {
+            SettingItem move;
+            move.label = i18n.tr("game.move", "Move");
+            move.buttonLabel = i18n.tr("button.move", "Move");
+            move.description = i18n.tr(
+                "siderail.move_desc", "Reorder this button on the side rails.");
+            move.type = ItemType::Action;
+            move.onChange = [this](SettingItem&) { if (m_moveCb) m_moveCb(); };
+            rail.items.push_back(std::move(move));
+        }
+        {
+            SettingItem tint;
+            tint.label = i18n.tr("clock.rail_pack_tint", "Side rail pack tint");
+            tint.description = i18n.tr(
+                "siderail.title_pack_tint_desc",
+                "Apply the active icon pack tint to this title on the side rail.");
+            tint.type = ItemType::Toggle;
+            tint.boolVal = m_game.railPackTint;
+            tint.anim01 = tint.boolVal ? 1.f : 0.f;
+            tint.onChange = [this](SettingItem& self) {
+                m_game.railPackTint = self.boolVal;
+                if (m_railPackTintCb) m_railPackTintCb(self.boolVal);
+            };
+            rail.items.push_back(std::move(tint));
+        }
+        m_tabs.push_back(std::move(rail));
+    }
+
     // Folders second-to-last (4/5 on HOME, 3/4 when Tile Size is hidden).
     {
         Tab foldersTab;

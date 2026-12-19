@@ -337,6 +337,14 @@ void applyGrayscaleColorize(std::uint8_t* rgba, int w, int h, const HslAdjust& a
 
 } // namespace
 
+void applyHslAdjustToRgba(std::uint8_t* rgba, int w, int h, const HslAdjust& adj) {
+    applyHslAdjust(rgba, w, h, adj);
+}
+
+void buildColourContrastMaskInPlace(std::uint8_t* rgba, int w, int h) {
+    buildColourCoverageMask(rgba, w, h);
+}
+
 ColourIconForce resolveColourIconContrast(float iconMeanLuma,
                                           float backdropLuma,
                                           ColourIconForce previous) {

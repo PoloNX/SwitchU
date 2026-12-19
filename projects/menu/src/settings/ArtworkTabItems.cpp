@@ -85,13 +85,13 @@ ArtTarget adjustTargetForCurrent(int sizeIndex) {
 }
 
 void appendArtworkItems(std::vector<Item>& items, const State& state,
-                        const Callbacks& callbacks) {
+                        const Callbacks& callbacks, bool iconOnly) {
     auto& i18n = nxui::I18n::instance();
     using namespace steamgriddb::slots;
 
     const TileSpan current = spanForSizeIndex(state.currentSizeIndex);
     const ArtFamily family = familyForSpan(current.cols, current.rows);
-    const bool hideCurrent = (current.cols == 1 && current.rows == 1);
+    const bool hideCurrent = iconOnly || (current.cols == 1 && current.rows == 1);
 
     if (!hideCurrent) {
         Item row;
@@ -181,10 +181,18 @@ void appendArtworkItems(std::vector<Item>& items, const State& state,
         const bool hasCustom = state.hasGridSquare || state.hasIcon;
         icon.extraHeight = 4.f;
         applyChips(icon, hasCustom, hasCustom);
+        if (iconOnly) {
+            icon.description = i18n.tr(
+                "siderail.system_icon_desc",
+                "Glyph shown on the side rail.");
+        }
         bindTarget(icon, {ArtworkKind::Icon, 0, 0}, callbacks);
         // Clear on {Icon,0,0} also drops gridsquare.img (see clearSteamGridDbArtwork).
         items.push_back(std::move(icon));
     }
+
+    if (iconOnly)
+        return;
 
     {
         Item poster;

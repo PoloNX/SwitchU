@@ -49,7 +49,8 @@ struct Callbacks {
 };
 
 void appendArtworkItems(std::vector<TabbedOverlayScreen::SettingItem>& items,
-                        const State& state, const Callbacks& callbacks);
+                        const State& state, const Callbacks& callbacks,
+                        bool iconOnly = false);
 
 /// Tile Size tab: optional Preview toggle + 2-column size grid (small→large).
 /// intVal on choices = canonical size index into kGameTileSizes.

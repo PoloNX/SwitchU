@@ -117,11 +117,20 @@ void OverlayDialog::buildWidgetTree() {
     const float msgGap = (msgH > 0.f)
         ? (btnCount > 0 ? kMsgBtnGap : kTitleMsgGap)
         : 0.f;
-    m_panelH = kPanelPadY
-             + (titleH > 0.f ? titleH + kTitleMsgGap : 0.f)
-             + (msgH   > 0.f ? msgH   + msgGap       : 0.f)
-             + buttonStackH
-             + kPanelPadY;
+    // Busy (Closing Software…): keep a comfortable panel and center the title
+    // so it does not sit top-heavy after buttons disappear.
+    constexpr float kBusyMinPanelH = 168.f;
+    if (m_busy) {
+        const float natural = kPanelPadY * 2.f + titleH
+            + (msgH > 0.f ? kTitleMsgGap + msgH : 0.f);
+        m_panelH = std::max(kBusyMinPanelH, natural);
+    } else {
+        m_panelH = kPanelPadY
+                 + (titleH > 0.f ? titleH + kTitleMsgGap : 0.f)
+                 + (msgH   > 0.f ? msgH   + msgGap       : 0.f)
+                 + buttonStackH
+                 + kPanelPadY;
+    }
 
     setAxis(nxui::Axis::COLUMN);
     setRect(panelRect());
@@ -147,8 +156,14 @@ void OverlayDialog::buildWidgetTree() {
         m_titleLabel->setLineSpacing(1.04f);
         m_titleLabel->setHAlign(nxui::Label::HAlign::Center);
         m_titleLabel->setVAlign(nxui::Label::VAlign::Center);
-        m_titleLabel->setRect({0, 0, contentW, titleH});
-        m_titleLabel->setMarginBottom(kTitleMsgGap);
+        if (m_busy && msgH <= 0.f && btnCount <= 0) {
+            const float contentH = std::max(titleH, m_panelH - kPanelPadY * 2.f);
+            m_titleLabel->setRect({0, 0, contentW, contentH});
+            m_titleLabel->setMarginBottom(0.f);
+        } else {
+            m_titleLabel->setRect({0, 0, contentW, titleH});
+            m_titleLabel->setMarginBottom(kTitleMsgGap);
+        }
         addChild(m_titleLabel);
     }
 

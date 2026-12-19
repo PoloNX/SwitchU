@@ -116,7 +116,8 @@ SteamGridDbPickerScreen::SteamGridDbPickerScreen(nxui::GpuDevice& gpu,
 }
 
 void SteamGridDbPickerScreen::adjustZoom(int delta) {
-    if (m_loading || m_pickingGame) return;
+    // Files thumbs decode in the background — zoom must stay responsive.
+    if ((m_loading && m_source != Source::Files) || m_pickingGame) return;
     const int previous = m_zoomLevel;
     m_zoomLevel = std::clamp(m_zoomLevel + delta, 0, 4);
     if (m_zoomLevel == previous) return;
@@ -297,7 +298,15 @@ void SteamGridDbPickerScreen::showLoading(std::uint64_t titleId,
                                           SteamGridDbManager::ArtworkKind kind,
                                           bool preserveGameMatches,
                                           std::optional<Source> initialSource,
-                                          int slotCols, int slotRows) {
+                                          int slotCols, int slotRows,
+                                          std::optional<std::string> localBrowseRoot) {
+    if (localBrowseRoot.has_value()) {
+        m_localBrowseRoot = localBrowseRoot->empty()
+            ? steamgriddb::local::kLocalArtworkRoot
+            : *localBrowseRoot;
+    } else if (!preserveGameMatches) {
+        m_localBrowseRoot = steamgriddb::local::kLocalArtworkRoot;
+    }
     ++m_generation;
     for (auto& slot : m_slots) {
         if (slot.state) slot.state->cancelled.store(true);
@@ -343,11 +352,11 @@ void SteamGridDbPickerScreen::showLoading(std::uint64_t titleId,
     m_source = source;
     if (m_source == Source::Files) {
         m_loading = false;
-        m_localDir = steamgriddb::local::kLocalArtworkRoot;
+        m_localDir = m_localBrowseRoot;
         refreshLocalFiles();
     } else {
         m_localEntries.clear();
-        m_localDir = steamgriddb::local::kLocalArtworkRoot;
+        m_localDir = m_localBrowseRoot;
         m_loading = true;
         m_message = "Searching SteamGridDB...";
     }
@@ -359,7 +368,7 @@ void SteamGridDbPickerScreen::showLoading(std::uint64_t titleId,
 
 bool SteamGridDbPickerScreen::localDirIsRoot() const {
     return m_localDir.empty()
-        || m_localDir == steamgriddb::local::kLocalArtworkRoot;
+        || m_localDir == m_localBrowseRoot;
 }
 
 void SteamGridDbPickerScreen::enterLocalDirectory(const std::string& path) {
@@ -372,17 +381,18 @@ void SteamGridDbPickerScreen::leaveLocalDirectory() {
     if (localDirIsRoot()) return;
     std::error_code ec;
     const auto parent = std::filesystem::path(m_localDir).parent_path().string();
-    if (parent.empty() || parent == "sdmc:" || parent == "sdmc:/")
-        m_localDir = steamgriddb::local::kLocalArtworkRoot;
+    if (parent.empty() || parent == "sdmc:" || parent == "sdmc:/"
+        || parent.size() < m_localBrowseRoot.size())
+        m_localDir = m_localBrowseRoot;
     else
         m_localDir = parent;
     refreshLocalFiles();
 }
 
 void SteamGridDbPickerScreen::refreshLocalFiles() {
-    steamgriddb::local::ensureLocalArtworkRoot();
+    steamgriddb::local::ensureLocalBrowseRoot(m_localBrowseRoot);
     if (m_localDir.empty())
-        m_localDir = steamgriddb::local::kLocalArtworkRoot;
+        m_localDir = m_localBrowseRoot;
     m_localEntries = steamgriddb::local::listLocalArtworkEntries(m_localDir);
     m_localPageStart = -1;
     m_selected = 0;
@@ -424,8 +434,11 @@ int SteamGridDbPickerScreen::activeTab() const {
 }
 
 void SteamGridDbPickerScreen::selectTab(int index) {
-    if (m_loading) return;
     index = std::clamp(index, 0, tabCount() - 1);
+    // Files tab escapes an in-flight SGDB search; other tabs wait for it.
+    const bool toFiles = (index == tabCount() - 1);
+    if (m_loading && m_source != Source::Files && !toFiles)
+        return;
     m_tabFocusIndex = index;
     using Kind = SteamGridDbManager::ArtworkKind;
     if (index == tabCount() - 1) {
@@ -470,7 +483,10 @@ void SteamGridDbPickerScreen::setBrowseKind(SteamGridDbManager::ArtworkKind next
 }
 
 void SteamGridDbPickerScreen::switchSource(Source source) {
-    if (m_loading || source == m_source) return;
+    if (source == m_source) return;
+    // Allow escaping a stuck SGDB search into Files; other switches wait.
+    if (m_loading && !(source == Source::Files && m_source == Source::SteamGridDb))
+        return;
     auto& i18n = nxui::I18n::instance();
     if (source == Source::SteamGridDb && !m_sgdbAvailable) {
         m_message = i18n.tr("settings.steamgriddb.need_key", "Configure an API key first.");
@@ -485,7 +501,8 @@ void SteamGridDbPickerScreen::switchSource(Source source) {
             if (slot.state) slot.state->cancelled.store(true);
         m_source = Source::Files;
         m_pickingGame = false;
-        m_localDir = steamgriddb::local::kLocalArtworkRoot;
+        m_loading = false;
+        m_localDir = m_localBrowseRoot;
         refreshLocalFiles();
         return;
     }
@@ -585,7 +602,8 @@ void SteamGridDbPickerScreen::hide() {
     for (auto& slot : m_localSlots)
         if (slot.state) slot.state->cancelled.store(true);
     m_localEntries.clear();
-    m_localDir = steamgriddb::local::kLocalArtworkRoot;
+    m_localBrowseRoot = steamgriddb::local::kLocalArtworkRoot;
+    m_localDir = m_localBrowseRoot;
     m_localPageStart = -1;
     m_chromeFocus = ChromeFocus::Gallery;
     if (m_closedCb) m_closedCb();
@@ -1219,9 +1237,11 @@ void SteamGridDbPickerScreen::onRender(nxui::Renderer& renderer) {
                           m_theme->textSecondary, 0.82f);
     }
     if (filesMode && count == 0 && bodyFont) {
+        const std::string emptyMsg =
+            i18n.tr("picker.files.empty_prefix", "No images found in ")
+            + m_localBrowseRoot;
         renderer.drawText(
-            i18n.tr("picker.files.empty",
-                    "No images found in sdmc:/switch/SwitchU/artwork"),
+            emptyMsg,
             {textX, gridTop + 8.f}, bodyFont, m_theme->textPrimary, 0.95f);
         renderer.drawText(
             i18n.tr("picker.files.formats",
@@ -1231,7 +1251,9 @@ void SteamGridDbPickerScreen::onRender(nxui::Renderer& renderer) {
 }
 
 void SteamGridDbPickerScreen::moveSelection(int dx, int dy) {
-    if (m_loading) return;
+    // Allow gallery / chrome movement while thumbs decode. Only block during a
+    // full-panel search/apply wait (spinner covers the grid anyway).
+    if (m_loading && m_source != Source::Files) return;
 
     if (m_chromeFocus == ChromeFocus::Tabs) {
         if (dy > 0) {
@@ -1335,7 +1357,9 @@ void SteamGridDbPickerScreen::activateSelection() {
 }
 
 void SteamGridDbPickerScreen::handleTouch(nxui::Input& input) {
-    if (!m_active || m_loading || !input.touchUp()) return;
+    if (!m_active || !input.touchUp()) return;
+    // Files stays interactive while thumbs decode; SGDB search still blocks.
+    if (m_loading && m_source != Source::Files) return;
 
     for (int i = 0; i < tabCount(); ++i) {
         if (m_tabRects[(size_t)i].contains(input.touchX(), input.touchY())) {

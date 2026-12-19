@@ -111,6 +111,7 @@ bool AppConfig::load() {
     readJsonOpt(j, "showPageArrows", showPageArrows);
     readJsonOpt(j, "infiniteScrollGrid", infiniteScrollGrid);
     readJsonOpt(j, "infiniteScrollDynamicLine", infiniteScrollDynamicLine);
+    readJsonOpt(j, "pageEdgeJumpHold", pageEdgeJumpHold);
     readJsonOpt(j, "giftWrapNewInstalls", giftWrapNewInstalls);
     readJsonOpt(j, "rememberMenuPosition", rememberMenuPosition);
     readJsonOpt(j, "rememberedSettingsTab", rememberedSettingsTab);
@@ -373,6 +374,7 @@ bool AppConfig::save() const {
     j["showPageArrows"] = showPageArrows;
     j["infiniteScrollGrid"] = infiniteScrollGrid;
     j["infiniteScrollDynamicLine"] = infiniteScrollDynamicLine;
+    j["pageEdgeJumpHold"] = pageEdgeJumpHold;
     j["giftWrapNewInstalls"] = giftWrapNewInstalls;
     j["rememberMenuPosition"] = rememberMenuPosition;
     j["rememberedSettingsTab"] = std::max(0, rememberedSettingsTab);

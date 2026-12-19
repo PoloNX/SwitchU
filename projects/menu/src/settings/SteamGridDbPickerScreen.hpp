@@ -35,11 +35,14 @@ public:
 
     /// initialSource empty: the title's last used tab. slotCols/slotRows > 0 targets
     /// one tile-size slot override instead of the family parent.
+    /// localBrowseRoot: Files tab root (nullopt keeps prior on preserveGameMatches,
+    /// else defaults to artwork/). Side-rail Icon picks pass icons/.
     void showLoading(std::uint64_t titleId, const std::string& title,
                      const std::string& query, SteamGridDbManager::ArtworkKind kind,
                      bool preserveGameMatches = false,
                      std::optional<Source> initialSource = std::nullopt,
-                     int slotCols = 0, int slotRows = 0);
+                     int slotCols = 0, int slotRows = 0,
+                     std::optional<std::string> localBrowseRoot = std::nullopt);
     /// False when no API key is set: the SteamGridDB tab is disabled.
     void setSteamGridDbAvailable(bool available) { m_sgdbAvailable = available; }
     Source source() const { return m_source; }
@@ -158,6 +161,7 @@ private:
     std::array<PreviewSlot, 18> m_slots;
     std::array<PreviewSlot, 18> m_localSlots; // thumbs for the current Files page
     std::vector<steamgriddb::local::LocalEntry> m_localEntries;
+    std::string m_localBrowseRoot = steamgriddb::local::kLocalArtworkRoot;
     std::string m_localDir = steamgriddb::local::kLocalArtworkRoot;
     int m_localPageStart = -1;
     Source m_source = Source::SteamGridDb;

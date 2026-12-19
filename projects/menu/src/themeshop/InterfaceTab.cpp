@@ -138,6 +138,24 @@ ThemeShopScreen::Tab themeshop::tabs::InterfaceTab::build(ThemeShopScreen& scree
 
     {
         SettingItem it;
+        it.label = i18n.tr("settings.display.page_edge_jump",
+                           "Hold ZL/ZR for first/last page");
+        it.description = i18n.tr(
+            "settings.display.page_edge_jump_desc",
+            "Hold ZL or ZR to jump to the first or last HOME page. Tap still turns one page.");
+        it.type = ItemType::Toggle;
+        it.boolVal = screen.m_pageEdgeJumpHold;
+        it.anim01 = it.boolVal ? 1.f : 0.f;
+        it.onChange = [&screen](SettingItem& self) {
+            screen.m_pageEdgeJumpHold = self.boolVal;
+            if (screen.m_pageEdgeJumpHoldCb)
+                screen.m_pageEdgeJumpHoldCb(self.boolVal);
+        };
+        t.items.push_back(std::move(it));
+    }
+
+    {
+        SettingItem it;
         it.label = i18n.tr("themeshop.options.sort_large_tiles", "Sort Large Tiles Too");
         it.description = i18n.tr("themeshop.options.sort_large_tiles_desc",
                                  "A-Z and Recent also move applications that use a larger tile size.");

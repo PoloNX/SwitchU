@@ -5,6 +5,7 @@
 #include "screen_fit.hpp"
 #ifdef SWITCHU_MENU
 #include <switchu/control_cache.hpp>
+#include <switchu/pctl_honor.hpp>
 #endif
 
 #include <algorithm>
@@ -371,15 +372,30 @@ void WiiUMenuApp::detachEditSourceIcon() {
 }
 
 void WiiUMenuApp::syncEditJiggle() {
-    if (!m_grid)
-        return;
-    const auto& icons = m_grid->allIcons();
-    for (std::size_t i = 0; i < icons.size(); ++i) {
-        if (!icons[i])
-            continue;
-        const bool on = m_editMode && icons[i].get() != m_editSourceIcon;
-        icons[i]->setJiggle(on, static_cast<float>(i) * 1.7f);
+    float seed = 0.f;
+    if (m_grid) {
+        const auto& icons = m_grid->allIcons();
+        for (std::size_t i = 0; i < icons.size(); ++i) {
+            if (!icons[i])
+                continue;
+            const bool on = m_editMode && icons[i].get() != m_editSourceIcon;
+            icons[i]->setJiggle(on, seed);
+            seed += 1.7f;
+        }
     }
+    // Rails wobble in the same move mode (source face stays dim, no jiggle).
+    auto jiggleRail = [&](const std::vector<std::shared_ptr<AppletButton>>& buttons) {
+        for (const auto& btn : buttons) {
+            if (!btn)
+                continue;
+            const bool isSource = btn.get() == m_editSourceRailButton;
+            const bool on = m_editMode && !isSource;
+            btn->setJiggle(on, seed);
+            seed += 1.7f;
+        }
+    };
+    jiggleRail(m_sidebar.leftButtons());
+    jiggleRail(m_sidebar.rightButtons());
 }
 
 void WiiUMenuApp::reattachEditSourceIcon() {
@@ -587,7 +603,13 @@ void WiiUMenuApp::updateEditGhost(float dt) {
     }
 
     bool discreteTarget = false;
-    if (m_grid && m_editTargetIndex >= 0) {
+    if (m_editTargetRailSide >= 0) {
+        const nxui::Rect r = m_sidebar.slotScreenRect(
+            m_editTargetRailSide, m_editTargetRailSlot);
+        if (r.width > 1.f && r.height > 1.f)
+            m_editGhostTargetRect = r;
+        discreteTarget = true;
+    } else if (m_grid && m_editTargetIndex >= 0) {
         const int target = m_editTargetIndex;
         m_editGhostTargetRect = m_grid->gridSpanRect(
             target, m_editGhostIcon->gridSpanColumns(),
@@ -598,6 +620,8 @@ void WiiUMenuApp::updateEditGhost(float dt) {
     } else if (auto* cur = focusManager().current()) {
         if (cur->tag() == "glossy_icon")
             m_editGhostTargetRect = cur->focusRect().expanded(4.f);
+        else if (isRailButton(cur))
+            m_editGhostTargetRect = cur->focusRect();
     }
 
     m_editGhostPulse += dt;
@@ -631,10 +655,18 @@ void WiiUMenuApp::updateEditGhost(float dt) {
 }
 
 void WiiUMenuApp::unbindEditActions() {
+    unbindEditRailActions();
     if (!m_editBoundIcon)
         return;
     m_editBoundIcon->clearActions();
     m_editBoundIcon = nullptr;
+}
+
+void WiiUMenuApp::unbindEditRailActions() {
+    if (!m_editBoundRailButton)
+        return;
+    m_editBoundRailButton->clearActions();
+    m_editBoundRailButton = nullptr;
 }
 
 void WiiUMenuApp::bindEditActions(GlossyIcon* icon) {
@@ -676,8 +708,25 @@ void WiiUMenuApp::bindEditActions(GlossyIcon* icon) {
     });
 }
 
+void WiiUMenuApp::setEditRailSlotsVisible(bool show) {
+    // Idle: pack + center occupied. Move: empties sit under occupied (compacted).
+    // Remount only when safe — rail edit keeps its source button pointer alive.
+    if (show && !m_editSourceRailButton) {
+        if (switchu::siderail::compactState(m_sideRail)) {
+            m_sidebar.setState(m_sideRail);
+            remountSidebarButtons();
+            syncSideRailTitleIcons();
+        }
+    }
+    m_sidebar.setShowEmptySlots(show);
+}
+
 void WiiUMenuApp::enterEditMode() {
     auto* cur = focusManager().current();
+    if (isRailButton(cur)) {
+        enterEditModeFromRail();
+        return;
+    }
     if (!isEditableIcon(cur))
         return;
 
@@ -696,6 +745,12 @@ void WiiUMenuApp::enterEditMode() {
         m_layoutDirty = true;
     }
     m_editMode = true;
+    m_editFromRail = false;
+    m_editOriginRailSide = -1;
+    m_editOriginRailSlot = -1;
+    m_editTargetRailSide = -1;
+    m_editTargetRailSlot = -1;
+    m_editHeldRailSlot = {};
     m_editSourceIndex = m_grid ? m_grid->focusedGlobalIndex() : -1;
     m_editTargetIndex = m_editSourceIndex;
     m_editHeldTitleId = icon->titleId();
@@ -703,6 +758,7 @@ void WiiUMenuApp::enterEditMode() {
     m_editOriginFolderIndex = m_openFolderId != 0 ? m_editSourceIndex : -1;
     m_editOriginRootSlot = m_openFolderId == 0 ? m_editSourceIndex : -1;
     m_editHeldTitle = icon->title();
+    setEditRailSlotsVisible(m_openFolderId == 0);
     startEditGhost(icon);
     bindEditActions(icon);
     syncEditJiggle();
@@ -717,6 +773,23 @@ void WiiUMenuApp::exitEditMode() {
     if (!m_editMode)
         return;
 
+    // Cancel only restores when enter vacated the origin (legacy path). Unified
+    // rail move keeps the source slot occupied and dims the face instead.
+    if (m_editFromRail && m_editOriginRailSide >= 0 && m_editOriginRailSlot >= 0
+        && !m_editHeldRailSlot.empty()) {
+        auto& side = m_editOriginRailSide == 0 ? m_sideRail.left : m_sideRail.right;
+        auto& origin = side[static_cast<std::size_t>(m_editOriginRailSlot)];
+        if (origin.empty())
+            origin = m_editHeldRailSlot;
+    }
+
+    if (m_editSourceRailButton) {
+        m_editSourceRailButton->setOpacity(1.f);
+        m_editSourceRailButton->setPanelOpacity(1.f);
+        m_editSourceRailButton->setJiggle(false);
+        m_editSourceRailButton = nullptr;
+    }
+
     m_editMode = false;
     unbindEditActions();
     m_editSourceIndex = -1;
@@ -726,7 +799,14 @@ void WiiUMenuApp::exitEditMode() {
     m_editOriginFolderId = 0;
     m_editHeldTitleId = 0;
     m_editHeldTitle.clear();
+    m_editFromRail = false;
+    m_editOriginRailSide = -1;
+    m_editOriginRailSlot = -1;
+    m_editTargetRailSide = -1;
+    m_editTargetRailSlot = -1;
+    m_editHeldRailSlot = {};
     stopEditGhost();
+    setEditRailSlotsVisible(false);
     syncEditJiggle();
 
     auto* cur = focusManager().current();
@@ -734,6 +814,9 @@ void WiiUMenuApp::exitEditMode() {
         auto* icon = static_cast<GlossyIcon*>(cur);
         m_titlePill->setText(icon->title());
         m_titlePill->setVisible(true);
+    } else if (isRailButton(cur)) {
+        // Keep focus on the rail; title pill hides for chrome.
+        m_titlePill->hideAnimated();
     } else {
         m_titlePill->hideAnimated();
     }
@@ -1275,11 +1358,63 @@ int WiiUMenuApp::resolveEditFolderDropAnchor(int cell) const {
 }
 
 bool WiiUMenuApp::activateEditModeTarget() {
-    if (!m_editMode || !m_grid)
+    if (!m_editMode)
         return false;
+
+    if (m_editTargetRailSide >= 0)
+        return commitEditToRailTarget();
+
+    // Systems cannot be dropped on the grid.
+    if (m_editHeldRailSlot.isSystem()
+        || switchu::siderail::isSystemTitleId(m_editHeldTitleId)) {
+        m_audio.playSfx(Sfx::ModalHide);
+        return false;
+    }
 
     if (m_editHeldTitleId == 0)
         return false;
+
+    if (!m_grid)
+        return false;
+
+    // Dropping a rail title onto the grid.
+    if (m_editFromRail && m_editTargetRailSide < 0) {
+        const std::uint64_t tid = m_editHeldTitleId;
+        if (tid == 0)
+            return false;
+        int target = m_editTargetIndex;
+        if (target < 0 || target >= m_model.count())
+            return false;
+        switchu::siderail::clearTitle(m_sideRail, tid);
+        auto& slots = mutableLayoutSlots();
+        while (static_cast<int>(slots.size()) <= target)
+            slots.push_back(0);
+        const std::uint64_t displaced = slots[static_cast<std::size_t>(target)];
+        slots[static_cast<std::size_t>(target)] = tid;
+        if (displaced != 0 && displaced != tid) {
+            auto empty = std::find(slots.begin(), slots.end(), 0ULL);
+            if (empty != slots.end())
+                *empty = displaced;
+            else
+                slots.push_back(displaced);
+        }
+        m_folderStore.setOnHome(
+            tid, switchu::folders::FolderStore::HomeSurface::Landscape, true);
+        if (!m_config.separatePortraitLayout)
+            m_folderStore.setOnHome(
+                tid, switchu::folders::FolderStore::HomeSurface::Portrait, true);
+        m_editHeldRailSlot = {};
+        m_editFromRail = false;
+        m_editOriginRailSide = -1;
+        m_editOriginRailSlot = -1;
+        exitEditMode();
+        applySideRailState(true);
+        saveMenuLayout();
+        m_folderStore.save();
+        applyDisplayModel(buildRootFolderModel(), tid, false);
+        m_audio.playSfx(Sfx::ConfirmPositive);
+        return true;
+    }
 
     int target = m_editTargetIndex;
     if (target < 0 || target >= m_model.count()) {
@@ -1441,7 +1576,69 @@ bool WiiUMenuApp::activateEditModeTarget() {
 }
 
 bool WiiUMenuApp::moveFocusedIcon(nxui::FocusDirection dir) {
-    if (!m_editMode || !m_grid)
+    if (!m_editMode)
+        return false;
+
+    // Already targeting a rail slot: move within/across rails, or back to grid.
+    if (m_editTargetRailSide >= 0) {
+        if (dir == nxui::FocusDirection::UP || dir == nxui::FocusDirection::DOWN) {
+            const int delta = dir == nxui::FocusDirection::UP ? -1 : 1;
+            const auto& side = m_editTargetRailSide == 0 ? m_sideRail.left
+                                                        : m_sideRail.right;
+            int next = m_editTargetRailSlot + delta;
+            while (next >= 0 && next < switchu::siderail::kSlotsPerSide) {
+                // With empty slots shown every index is a valid hole.
+                if (m_sidebar.showEmptySlots()
+                    || !side[static_cast<std::size_t>(next)].empty()
+                    || next == m_editOriginRailSlot) {
+                    return setEditTargetRail(m_editTargetRailSide, next);
+                }
+                next += delta;
+            }
+            return false;
+        }
+        // Inward (toward screen center): systems hop rail→rail; titles enter
+        // the grid and must cross it to reach the other rail.
+        if ((dir == nxui::FocusDirection::RIGHT && m_editTargetRailSide == 0)
+            || (dir == nxui::FocusDirection::LEFT && m_editTargetRailSide == 1)) {
+            const bool isSystem = m_editHeldRailSlot.isSystem()
+                || switchu::siderail::isSystemTitleId(m_editHeldTitleId);
+            if (isSystem)
+                return moveEditTowardRail(dir == nxui::FocusDirection::LEFT);
+
+            m_editTargetRailSide = -1;
+            m_editTargetRailSlot = -1;
+            if (!m_grid)
+                return false;
+            const int perPage = std::max(1, m_grid->iconsPerPage());
+            const int cols = std::max(1, m_grid->columns());
+            const int page = m_grid->currentPage();
+            int land = page * perPage;
+            if (dir == nxui::FocusDirection::LEFT)
+                land = page * perPage + cols - 1;
+            land = std::clamp(land, 0, std::max(0, m_model.count() - 1));
+            m_editTargetIndex = land;
+            if (m_grid->focusGlobalIndex(land)) {
+                if (auto* focused = m_grid->focusManager().current()) {
+                    focusManager().setFocus(focused);
+                    if (focused->tag() == "glossy_icon")
+                        bindEditActions(static_cast<GlossyIcon*>(focused));
+                }
+            }
+            m_editGhostTargetRect = m_grid->gridSpanRect(land, 1, 1);
+            if (m_editGhostIcon) {
+                m_editGhostRect.set(m_editGhostTargetRect, kEditGhostMoveDuration,
+                                    nxui::Easing::outCubic);
+                m_editGhostRectInit = true;
+            }
+            updateCursor();
+            m_audio.playSfx(Sfx::Navigate);
+            return true;
+        }
+        return false;
+    }
+
+    if (!m_grid)
         return false;
 
     const int from = m_editTargetIndex;
@@ -1456,12 +1653,24 @@ bool WiiUMenuApp::moveFocusedIcon(nxui::FocusDirection dir) {
             ++target;
         else
             return false;
-        if (target < 0 || target >= m_model.count() ||
-            !m_grid->focusGlobalIndex(target))
+        if (target < 0) {
+            moveEditTowardRail(true);
             return false;
+        }
+        if (target >= m_model.count()) {
+            moveEditTowardRail(false);
+            return false;
+        }
+        if (!m_grid->focusGlobalIndex(target))
+            return false;
+        m_editTargetRailSide = -1;
+        m_editTargetRailSlot = -1;
         m_editTargetIndex = target;
-        if (auto* focused = m_grid->focusManager().current())
+        if (auto* focused = m_grid->focusManager().current()) {
             focusManager().setFocus(focused);
+            if (focused->tag() == "glossy_icon")
+                bindEditActions(static_cast<GlossyIcon*>(focused));
+        }
         m_editGhostTargetRect = m_grid->gridSpanRect(target, 1, 1);
         updateCursor();
         return true;
@@ -1486,21 +1695,33 @@ bool WiiUMenuApp::moveFocusedIcon(nxui::FocusDirection dir) {
         case nxui::FocusDirection::LEFT:
             if (col > 0)
                 target = from - 1;
-            else if (page > 0)
-                // A wide tile cannot be anchored in the last column: land on the
-                // rightmost column where its whole footprint still fits.
-                target = (page - 1) * perPage + row * cols +
-                         std::max(0, cols - spanColumns);
-            else
+            else {
+                // Edge: navigate onto the left rail (no auto-commit). Long hold pages.
+                m_editEdgeHoldArmed = true;
+                if (m_editEdgeHoldDir != -1) {
+                    m_editEdgeHoldDir = -1;
+                    m_editEdgeHoldSec = 0.f;
+                    m_editEdgeHoldPaged = false;
+                }
+                if (m_editEdgeHoldSec < kHomeChordTapMaxSec)
+                    moveEditTowardRail(true);
                 return false;
+            }
             break;
         case nxui::FocusDirection::RIGHT:
             if (col + spanColumns < cols)
                 target = from + 1;
-            else if (page + 1 < totalPages)
-                target = (page + 1) * perPage + row * cols;
-            else
+            else {
+                m_editEdgeHoldArmed = true;
+                if (m_editEdgeHoldDir != 1) {
+                    m_editEdgeHoldDir = 1;
+                    m_editEdgeHoldSec = 0.f;
+                    m_editEdgeHoldPaged = false;
+                }
+                if (m_editEdgeHoldSec < kHomeChordTapMaxSec)
+                    moveEditTowardRail(false);
                 return false;
+            }
             break;
         case nxui::FocusDirection::UP:
             if (row > 0)
@@ -1519,6 +1740,12 @@ bool WiiUMenuApp::moveFocusedIcon(nxui::FocusDirection dir) {
     if (target < 0 || target >= m_model.count() || target == from)
         return false;
 
+    m_editEdgeHoldArmed = false;
+    m_editEdgeHoldDir = 0;
+    m_editEdgeHoldSec = 0.f;
+    m_editEdgeHoldPaged = false;
+    m_editTargetRailSide = -1;
+    m_editTargetRailSlot = -1;
     m_editTargetIndex = target;
     const int targetPage = target / perPage;
     if (targetPage != m_grid->currentPage()) {
@@ -1623,8 +1850,38 @@ void WiiUMenuApp::wireFocusCallback() {
             m_titlePill->setText(icon->title());
             m_titlePill->setVisible(true);
         } else if (cur) {
-            if (m_editMode)
+            // Rail faces are valid move targets — do NOT cancel edit when the
+            // ghost crosses grid ↔ rail (that was aborting every rail drop).
+            if (m_editMode && isRailButton(cur)) {
+                int side = -1, slot = -1;
+                if (resolveFocusedRailSlot(side, slot)) {
+                    m_editTargetRailSide = side;
+                    m_editTargetRailSlot = slot;
+                    m_editTargetIndex = -1;
+                    bindEditRailActions(static_cast<AppletButton*>(cur));
+                    const nxui::Rect slotRect = m_sidebar.slotScreenRect(side, slot);
+                    if (slotRect.width > 1.f && slotRect.height > 1.f) {
+                        m_editGhostTargetRect = slotRect;
+                        if (m_editGhostIcon) {
+                            m_editGhostRect.set(slotRect, kEditGhostMoveDuration,
+                                                nxui::Easing::outCubic);
+                            m_editGhostRectInit = true;
+                        }
+                    }
+                }
+                auto& i18n = nxui::I18n::instance();
+                if (!m_editHeldTitle.empty()) {
+                    m_titlePill->setText(i18n.tr("game.move_prefix", "Move: ")
+                                         + m_editHeldTitle);
+                    m_titlePill->setVisible(true);
+                }
+                updateCursor();
+                return;
+            }
+            if (m_editMode) {
+                // Left the grid/rail move surface (HUD chrome, etc.) — cancel.
                 exitEditMode();
+            }
             for (auto& btn : m_sidebar.leftButtons()) {
                 if (btn.get() == cur) { m_titlePill->setText(btn->label()); m_titlePill->setVisible(true); return; }
             }
@@ -1750,6 +2007,30 @@ void WiiUMenuApp::markSuspendedIcon(uint64_t titleId) {
     }
 }
 
+void WiiUMenuApp::beginCloseSoftwareBusy() {
+    // Paint "Closing Software…" for a couple of frames before terminate —
+    // otherwise the UI freezes on the still-visible Close confirmation buttons.
+    auto& loc = nxui::I18n::instance();
+    if (m_dialog) {
+        m_dialog->showBusy(
+            loc.tr("game.closing_software", "Closing Software…"),
+            {});
+        focusManager().setFocus(m_dialog.get());
+    }
+    if (m_grid)
+        m_iconStreamer.startSoftLanding(3.0f, 1, 2.0f, 2);
+    m_pendingCloseSoftwareTerminateFrames = 2;
+}
+
+void WiiUMenuApp::tickPendingCloseSoftwareTerminate() {
+    if (m_pendingCloseSoftwareTerminateFrames <= 0)
+        return;
+    --m_pendingCloseSoftwareTerminateFrames;
+    if (m_pendingCloseSoftwareTerminateFrames > 0)
+        return;
+    m_launcher.terminateApplication();
+}
+
 void WiiUMenuApp::closeActiveOverlays(bool closeFolders) {
     // Transfer input ownership before starting any exit animation. An overlay
     // that is still visually fading out must never win focusRoot().
@@ -1760,6 +2041,8 @@ void WiiUMenuApp::closeActiveOverlays(bool closeFolders) {
         m_userSelect->hide();
     if (m_contextMenu && m_contextMenu->isActive())
         m_contextMenu->hide();
+    if (m_homeLayoutMenu && m_homeLayoutMenu->isActive())
+        m_homeLayoutMenu->hide();
     if (m_dialog && m_dialog->isActive())
         m_dialog->hide();
     if (m_quickSettings && m_quickSettings->isActive())
@@ -2010,8 +2293,29 @@ void WiiUMenuApp::openFocusedSelectionProperties() {
         return;
 
     auto* current = focusManager().current();
-    if (current && current == m_sidebar.albumButton()) {
-        showAlbumSettingsDialog();
+    if (isRailButton(current)) {
+        int side = -1, slot = -1;
+        if (!resolveFocusedRailSlot(side, slot)) {
+            DebugLog::log("[plus] rail focus unresolved");
+            return;
+        }
+        const auto& railSide = side == 0 ? m_sideRail.left : m_sideRail.right;
+        const auto& slotData = railSide[static_cast<std::size_t>(slot)];
+        DebugLog::log("[plus] rail side=%d slot=%d kind=%d tid=0x%016llX",
+                      side, slot, static_cast<int>(slotData.kind),
+                      static_cast<unsigned long long>(slotData.titleId));
+        if (slotData.isTitle()) {
+            nxui::Texture* icon = nullptr;
+            auto it = m_sideRailTitleIcons.find(slotData.titleId);
+            if (it != m_sideRailTitleIcons.end())
+                icon = it->second.get();
+            else if (auto* btn = m_sidebar.findButtonForTitle(slotData.titleId))
+                icon = btn->icon();
+            showRailTitleOptions(slotData.titleId, icon);
+            return;
+        }
+        // System chrome: tailored OverlayDialog (Game Options has no system tabs yet).
+        showSideRailOptions();
         return;
     }
     if (!current || current->tag() != "glossy_icon" || !m_grid)
@@ -2161,16 +2465,7 @@ void WiiUMenuApp::launchAlbumAppletMode() {
                     scheduleLeaveCapture([this]() { m_launcher.launchAlbum(); });
                 }, true},
                 {i18n.tr("game.close_title", "Close software"), [this]() {
-                    auto& loc = nxui::I18n::instance();
-                    if (m_dialog) {
-                        m_dialog->showBusy(
-                            loc.tr("game.closing_software", "Closing Software…"),
-                            {});
-                        focusManager().setFocus(m_dialog.get());
-                    }
-                    if (m_grid)
-                        m_iconStreamer.startSoftLanding(3.0f, 1, 2.0f, 2);
-                    m_launcher.terminateApplication();
+                    beginCloseSoftwareBusy();
                 }, false},
             },
             2,
@@ -2273,6 +2568,953 @@ void WiiUMenuApp::showAlbumActionMenu() {
     m_audio.playSfx(Sfx::ModalShow);
     focusManager().setFocus(m_contextMenu.get());
 #endif
+}
+
+bool WiiUMenuApp::isRailButton(nxui::Widget* w) const {
+    if (!w)
+        return false;
+    for (const auto& btn : m_sidebar.leftButtons()) {
+        if (btn.get() == w)
+            return true;
+    }
+    for (const auto& btn : m_sidebar.rightButtons()) {
+        if (btn.get() == w)
+            return true;
+    }
+    return false;
+}
+
+void WiiUMenuApp::activateRailTitle(std::uint64_t titleId) {
+    if (titleId == 0 || m_editMode)
+        return;
+    AppEntry* entry = nullptr;
+    for (auto& app : m_allApps) {
+        if (app.titleId == titleId) {
+            entry = &app;
+            break;
+        }
+    }
+    if (!entry)
+        return;
+
+    if (m_giftStore.isGifted(titleId)) {
+        unwrapGift(titleId, nullptr);
+        return;
+    }
+
+#ifdef SWITCHU_MENU
+    if (switchu::pctl_honor::shouldBlockApplicationStart()) {
+        // Reuse grid launch gate via a transient dialog on the rail button.
+        AppletButton* btn = m_sidebar.findButtonForTitle(titleId);
+        m_dialogReturnFocus = btn;
+        auto& i18n = nxui::I18n::instance();
+        m_audio.playSfx(Sfx::ModalShow);
+        const std::uint64_t pendingTid = titleId;
+        m_dialog->show(
+            i18n.tr("parental.play_time_up", "Play time is up"),
+            i18n.tr("parental.enter_pin_to_play",
+                    "Enter the Parental Controls PIN to keep playing."),
+            {{i18n.tr("parental.enter_pin", "Enter PIN"),
+              [this, pendingTid]() {
+                  requestParentalUnlock(switchu::smi::ParentalAuthMode::Launch,
+                                        pendingTid, AccountUid{});
+              }, true},
+             {i18n.tr("button.cancel", "Cancel"), []() {}, false}},
+            0, {});
+        focusManager().setFocus(m_dialog.get());
+        return;
+    }
+#endif
+
+    if (m_launcher.isAppSuspended(titleId)) {
+        resumeSuspendedApplication(titleId, entry->title);
+        return;
+    }
+    if (!entry->isLaunchable()) {
+        m_audio.playSfx(Sfx::ModalShow);
+        return;
+    }
+
+    AppletButton* btn = m_sidebar.findButtonForTitle(titleId);
+    const nxui::Rect frame = btn ? btn->focusRect()
+                                 : nxui::Rect{580.f, 310.f, 120.f, 120.f};
+    const float radius = btn ? btn->cornerRadius() : 16.f;
+    const nxui::Texture* texture = btn ? btn->icon() : nullptr;
+    if ((!texture || !texture->valid()) && m_sideRailTitleIcons.count(titleId)) {
+        texture = m_sideRailTitleIcons[titleId].get();
+    }
+    const std::string launchTitle = entry->title;
+    auto startLaunch = [this, frame, texture, radius, titleId, launchTitle](AccountUid uid) {
+        scheduleLeaveCapture([this, frame, texture, radius, titleId, launchTitle, uid]() {
+            reclaimForFrameTapLaunch("launch");
+            m_audio.playSfx(Sfx::LaunchGame);
+            m_launchAnim->start(frame, texture, radius, m_theme.panelBase,
+                                m_theme.panelBorder, titleId, uid,
+                [this, launchTitle](std::uint64_t id, AccountUid selectedUid) {
+                    m_config.noteOpened(id);
+                    m_config.save();
+                    m_widgetStore.recordLaunch(id, launchTitle,
+                        static_cast<std::int64_t>(std::time(nullptr)));
+                    m_widgetStore.save();
+                    m_launcher.launchApplication(id, selectedUid);
+                }, {}, false);
+        }, titleId);
+    };
+
+#ifdef SWITCHU_MENU
+    const std::uint64_t suspended = m_launcher.suspendedTitleId();
+    if (suspended != 0 && suspended != titleId && m_dialog) {
+        std::string suspendedName = "Software";
+        for (const auto& app : m_allApps) {
+            if (app.titleId == suspended && !app.title.empty()) {
+                suspendedName = app.title;
+                break;
+            }
+        }
+        auto& i18n = nxui::I18n::instance();
+        m_dialogReturnFocus = btn;
+        m_audio.playSfx(Sfx::ModalShow);
+        m_dialog->show(
+            i18n.tr("game.switch_title", "Close running software?"),
+            i18n.tr("game.close_prefix", "Close") + std::string(" ") + suspendedName
+                + i18n.tr("game.switch_to_mid", " to open ") + launchTitle
+                + i18n.tr("game.close_suffix", "?\nUnsaved progress will be lost."),
+            {
+                {i18n.tr("button.cancel", "Cancel"), []() {}, true},
+                {i18n.tr("album.fullram.close_open", "Close & Open"),
+                 [this, startLaunch]() {
+                     AccountUid empty{};
+                     startLaunch(empty);
+                 }, true},
+            },
+            1, {});
+        focusManager().setFocus(m_dialog.get());
+        return;
+    }
+#endif
+
+    AccountUid silentUid{};
+    const bool networkRequired = entry->startupUserAccount == 2;
+    const Result silentResult = accountTrySelectUserWithoutInteraction(
+        &silentUid, networkRequired);
+    if (R_SUCCEEDED(silentResult) && accountUidIsValid(&silentUid)) {
+        startLaunch(silentUid);
+        return;
+    }
+    AccountUid emptyUid{};
+    startLaunch(emptyUid);
+}
+
+bool WiiUMenuApp::resolveFocusedRailSlot(int& side, int& slotIndex) const {
+    auto* cur = focusManager().current();
+    if (!cur)
+        return false;
+    for (std::size_t i = 0; i < m_sidebar.leftButtons().size(); ++i) {
+        if (m_sidebar.leftButtons()[i].get() == cur) {
+            if (const auto* meta = m_sidebar.leftButtonMeta(i)) {
+                side = 0;
+                slotIndex = meta->slotIndex;
+                return true;
+            }
+        }
+    }
+    for (std::size_t i = 0; i < m_sidebar.rightButtons().size(); ++i) {
+        if (m_sidebar.rightButtons()[i].get() == cur) {
+            if (const auto* meta = m_sidebar.rightButtonMeta(i)) {
+                side = 1;
+                slotIndex = meta->slotIndex;
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+void WiiUMenuApp::bindEditRailActions(AppletButton* btn) {
+    if (!btn)
+        return;
+    if (m_editBoundRailButton == btn)
+        return;
+    unbindEditActions();
+    m_editBoundRailButton = btn;
+    btn->clearActions();
+    btn->addDirectionAction(nxui::FocusDirection::LEFT, [this]() {
+        moveFocusedIcon(nxui::FocusDirection::LEFT);
+    });
+    btn->addDirectionAction(nxui::FocusDirection::RIGHT, [this]() {
+        moveFocusedIcon(nxui::FocusDirection::RIGHT);
+    });
+    btn->addDirectionAction(nxui::FocusDirection::UP, [this]() {
+        moveFocusedIcon(nxui::FocusDirection::UP);
+    });
+    btn->addDirectionAction(nxui::FocusDirection::DOWN, [this]() {
+        moveFocusedIcon(nxui::FocusDirection::DOWN);
+    });
+    btn->addAction(static_cast<uint64_t>(nxui::Button::A), [this]() {
+        activateEditModeTarget();
+        m_editPlacementConsumedA = true;
+        cancelHomeChordShortcuts();
+    });
+    btn->addAction(static_cast<uint64_t>(nxui::Button::B), [this]() {
+        exitEditMode();
+        m_audio.playSfx(Sfx::ModalHide);
+    });
+}
+
+const SidebarManager::ButtonSlotMeta* WiiUMenuApp::focusedRailMeta() const {
+    auto* cur = focusManager().current();
+    if (!cur)
+        return nullptr;
+    for (std::size_t i = 0; i < m_sidebar.leftButtons().size(); ++i) {
+        if (m_sidebar.leftButtons()[i].get() == cur)
+            return m_sidebar.leftButtonMeta(i);
+    }
+    for (std::size_t i = 0; i < m_sidebar.rightButtons().size(); ++i) {
+        if (m_sidebar.rightButtons()[i].get() == cur)
+            return m_sidebar.rightButtonMeta(i);
+    }
+    return nullptr;
+}
+
+bool WiiUMenuApp::setEditTargetRail(int side, int slotIndex) {
+    if (!m_editMode || side < 0 || side > 1 || slotIndex < 0
+        || slotIndex >= switchu::siderail::kSlotsPerSide)
+        return false;
+    // Systems may only land on rails; titles/folders/widgets: folders/widgets blocked.
+    if (isFolderTitleId(m_editHeldTitleId)
+        || switchu::widgets::isWidgetTitleId(m_editHeldTitleId))
+        return false;
+    if (m_editHeldRailSlot.isSystem()
+        || switchu::siderail::isSystemTitleId(m_editHeldTitleId)) {
+        // ok — systems stay on rails
+    }
+
+    m_editTargetRailSide = side;
+    m_editTargetRailSlot = slotIndex;
+    const nxui::Rect slotRect = m_sidebar.slotScreenRect(side, slotIndex);
+    if (slotRect.width > 1.f && slotRect.height > 1.f) {
+        m_editGhostTargetRect = slotRect;
+        if (m_editGhostIcon) {
+            m_editGhostIcon->setRect(slotRect);
+            m_editGhostRect.setImmediate(slotRect);
+            m_editGhostRectInit = true;
+        }
+    }
+    if (AppletButton* btn = m_sidebar.findButtonForSlot(side, slotIndex)) {
+        focusManager().setFocus(btn);
+        bindEditRailActions(btn);
+        updateCursor();
+        m_audio.playSfx(Sfx::Navigate);
+        return true;
+    }
+    // Slot geometry is enough to keep the ghost parked even if the widget
+    // briefly disappears during a remount.
+    if (slotRect.width > 1.f && slotRect.height > 1.f) {
+        updateCursor();
+        m_audio.playSfx(Sfx::Navigate);
+        return true;
+    }
+    return false;
+}
+
+bool WiiUMenuApp::moveEditTowardRail(bool leftSide) {
+    if (!m_editMode)
+        return false;
+    if (isFolderTitleId(m_editHeldTitleId)
+        || switchu::widgets::isWidgetTitleId(m_editHeldTitleId))
+        return false;
+
+    const auto& side = leftSide ? m_sideRail.left : m_sideRail.right;
+    int slot = switchu::siderail::firstEmptyIndex(side);
+    if (slot < 0) {
+        // Prefer the edge-most occupied slot so the user can swap/reorder.
+        slot = leftSide ? 0 : 0;
+        for (int i = 0; i < switchu::siderail::kSlotsPerSide; ++i) {
+            if (!side[static_cast<std::size_t>(i)].empty())
+                slot = i;
+        }
+    }
+    return setEditTargetRail(leftSide ? 0 : 1, slot);
+}
+
+bool WiiUMenuApp::commitEditToRailTarget() {
+    if (!m_editMode || m_editTargetRailSide < 0 || m_editTargetRailSlot < 0)
+        return false;
+    if (isFolderTitleId(m_editHeldTitleId)
+        || switchu::widgets::isWidgetTitleId(m_editHeldTitleId))
+        return false;
+
+    auto& side = m_editTargetRailSide == 0 ? m_sideRail.left : m_sideRail.right;
+    auto& dest = side[static_cast<std::size_t>(m_editTargetRailSlot)];
+
+    switchu::siderail::Slot placing = m_editHeldRailSlot;
+    if (placing.empty()) {
+        if (switchu::siderail::isSystemTitleId(m_editHeldTitleId))
+            placing = switchu::siderail::Slot::makeSystem(
+                switchu::siderail::systemIdFromTitleId(m_editHeldTitleId));
+        else if (m_editHeldTitleId != 0)
+            placing = switchu::siderail::Slot::makeTitle(m_editHeldTitleId);
+        else
+            return false;
+    }
+    auto returnTitleToGrid = [this](std::uint64_t tid) {
+        if (tid == 0)
+            return;
+        auto& slots = m_layoutSlots;
+        auto empty = std::find(slots.begin(), slots.end(), 0ULL);
+        if (empty != slots.end())
+            *empty = tid;
+        else
+            slots.push_back(tid);
+        m_folderStore.setOnHome(
+            tid, switchu::folders::FolderStore::HomeSurface::Landscape, true);
+        if (m_config.separatePortraitLayout)
+            m_folderStore.setOnHome(
+                tid, switchu::folders::FolderStore::HomeSurface::Portrait, true);
+    };
+    auto placeOverflow = [this, &returnTitleToGrid](switchu::siderail::Slot overflow) {
+        if (overflow.empty())
+            return;
+        if (overflow.isTitle()) {
+            returnTitleToGrid(overflow.titleId);
+            return;
+        }
+        if (!overflow.isSystem())
+            return;
+        // Prefer the other rail; otherwise hide (restorable from Grid view / Siderail tab).
+        int destSide = 0;
+        int dest = switchu::siderail::firstEmptyIndex(m_sideRail.left);
+        if (dest < 0) {
+            destSide = 1;
+            dest = switchu::siderail::firstEmptyIndex(m_sideRail.right);
+        }
+        if (dest < 0)
+            return;
+        auto& oSide = destSide == 0 ? m_sideRail.left : m_sideRail.right;
+        oSide[static_cast<std::size_t>(dest)] = overflow;
+    };
+
+    if (placing.isTitle()) {
+        switchu::siderail::clearTitle(m_sideRail, placing.titleId);
+        auto stripSlots = [&](std::vector<std::uint64_t>& slots) {
+            std::replace(slots.begin(), slots.end(), placing.titleId, std::uint64_t{0});
+        };
+        stripSlots(m_layoutSlots);
+        stripSlots(m_portraitLayoutSlots);
+        m_folderStore.setOnHome(
+            placing.titleId, switchu::folders::FolderStore::HomeSurface::Landscape, true);
+        if (m_config.separatePortraitLayout)
+            m_folderStore.setOnHome(
+                placing.titleId, switchu::folders::FolderStore::HomeSurface::Portrait, true);
+    }
+
+    // Rail↔rail: swap into origin. Grid→rail onto an occupied slot: insert and
+    // push dest + below down (systems stay on rails instead of vanishing).
+    if (m_editFromRail && m_editOriginRailSide >= 0 && m_editOriginRailSlot >= 0
+        && (m_editOriginRailSide != m_editTargetRailSide
+            || m_editOriginRailSlot != m_editTargetRailSlot)) {
+        const auto displaced = dest;
+        dest = placing;
+        auto& originSide = m_editOriginRailSide == 0 ? m_sideRail.left : m_sideRail.right;
+        originSide[static_cast<std::size_t>(m_editOriginRailSlot)] =
+            switchu::siderail::Slot::makeEmpty();
+        if (!displaced.empty()
+            && originSide[static_cast<std::size_t>(m_editOriginRailSlot)].empty())
+            originSide[static_cast<std::size_t>(m_editOriginRailSlot)] = displaced;
+        else if (displaced.isTitle())
+            returnTitleToGrid(displaced.titleId);
+        else
+            placeOverflow(displaced);
+    } else if (!m_editFromRail && !dest.empty()) {
+        const int destSlot = m_editTargetRailSlot;
+        switchu::siderail::Slot overflow =
+            side[static_cast<std::size_t>(switchu::siderail::kSlotsPerSide - 1)];
+        for (int i = switchu::siderail::kSlotsPerSide - 1; i > destSlot; --i)
+            side[static_cast<std::size_t>(i)] = side[static_cast<std::size_t>(i - 1)];
+        side[static_cast<std::size_t>(destSlot)] = placing;
+        if (!overflow.empty()
+            && !(overflow.isTitle() && overflow.titleId == placing.titleId)
+            && !(overflow.isSystem() && placing.isSystem()
+                 && overflow.systemId == placing.systemId))
+            placeOverflow(overflow);
+    } else {
+        // Empty dest (or same-slot confirm): write through.
+        if (m_editFromRail && m_editOriginRailSide >= 0 && m_editOriginRailSlot >= 0
+            && (m_editOriginRailSide != m_editTargetRailSide
+                || m_editOriginRailSlot != m_editTargetRailSlot)) {
+            auto& originSide = m_editOriginRailSide == 0 ? m_sideRail.left
+                                                        : m_sideRail.right;
+            originSide[static_cast<std::size_t>(m_editOriginRailSlot)] =
+                switchu::siderail::Slot::makeEmpty();
+        }
+        dest = placing;
+    }
+
+    // Prevent exitEditMode from restoring the held origin slot.
+    m_editHeldRailSlot = {};
+    m_editFromRail = false;
+    const std::uint64_t focusTid = placing.isTitle() ? placing.titleId : 0;
+    const auto focusSys = placing.isSystem() ? placing.systemId
+                                             : switchu::siderail::SystemId::Count;
+    exitEditMode();
+    applySideRailState(true);
+    saveMenuLayout();
+    m_folderStore.save();
+    if (focusTid != 0) {
+        if (AppletButton* btn = m_sidebar.findButtonForTitle(focusTid))
+            focusManager().setFocus(btn);
+    } else if (focusSys != switchu::siderail::SystemId::Count) {
+        if (AppletButton* btn = m_sidebar.findButtonForSystem(focusSys))
+            focusManager().setFocus(btn);
+    }
+    m_audio.playSfx(Sfx::ConfirmPositive);
+    return true;
+}
+
+bool WiiUMenuApp::enterEditModeFromRail() {
+    int side = -1;
+    int slot = -1;
+    if (!resolveFocusedRailSlot(side, slot))
+        return false;
+
+    // Snapshot identity before compact/remount (empties sink to the bottom).
+    const SidebarManager::ButtonSlotMeta* meta = focusedRailMeta();
+    auto& railSide = side == 0 ? m_sideRail.left : m_sideRail.right;
+    switchu::siderail::Slot held = railSide[static_cast<std::size_t>(slot)];
+
+    const std::uint64_t metaTid = (meta && meta->titleId != 0) ? meta->titleId : 0;
+    const std::uint64_t slotTid = held.titleId;
+    std::uint64_t tid = 0;
+    switchu::siderail::SystemId sysId = switchu::siderail::SystemId::Count;
+    if (meta && meta->kind == switchu::siderail::SlotKind::Title && metaTid != 0)
+        tid = metaTid;
+    else if (held.isTitle())
+        tid = slotTid;
+    else if (meta && meta->isSystem()) {
+        sysId = meta->systemId;
+        tid = switchu::siderail::systemTitleId(meta->systemId);
+    } else if (held.isSystem()) {
+        sysId = held.systemId;
+        tid = switchu::siderail::systemTitleId(held.systemId);
+    }
+
+    if (tid != 0 && (held.empty() || (held.kind == switchu::siderail::SlotKind::Title
+                                      && held.titleId == 0))) {
+        held = switchu::siderail::Slot::makeTitle(tid);
+        railSide[static_cast<std::size_t>(slot)] = held;
+    }
+    if (held.empty() && meta && meta->isSystem()) {
+        held = switchu::siderail::Slot::makeSystem(meta->systemId);
+        railSide[static_cast<std::size_t>(slot)] = held;
+        sysId = meta->systemId;
+        tid = switchu::siderail::systemTitleId(meta->systemId);
+    }
+
+    if (held.empty() || tid == 0)
+        return false;
+
+    // Compact + remount *before* capturing src so empty holes sit under icons.
+    switchu::siderail::compactState(m_sideRail);
+    side = -1;
+    slot = -1;
+    for (int s = 0; s < 2 && side < 0; ++s) {
+        const auto& sideSlots = s == 0 ? m_sideRail.left : m_sideRail.right;
+        for (int i = 0; i < switchu::siderail::kSlotsPerSide; ++i) {
+            const auto& cand = sideSlots[static_cast<std::size_t>(i)];
+            if (held.isTitle() && cand.isTitle() && cand.titleId == tid) {
+                side = s;
+                slot = i;
+                held = cand;
+                break;
+            }
+            if (held.isSystem() && cand.isSystem() && cand.systemId == sysId) {
+                side = s;
+                slot = i;
+                held = cand;
+                break;
+            }
+        }
+    }
+    if (side < 0 || slot < 0)
+        return false;
+
+    m_sidebar.setState(m_sideRail);
+    remountSidebarButtons();
+    syncSideRailTitleIcons();
+    AppletButton* src = m_sidebar.findButtonForSlot(side, slot);
+
+    DebugLog::log(
+        "[edit] rail resolve side=%d slot=%d kind=%d tid=%08X%08X src=%d",
+        side, slot, static_cast<int>(held.kind),
+        static_cast<unsigned>((tid >> 32) & 0xffffffffu),
+        static_cast<unsigned>(tid & 0xffffffffu),
+        src ? 1 : 0);
+
+    if (!src)
+        return false;
+
+    const nxui::Rect startRect = src->focusRect().width > 1.f
+        ? src->focusRect()
+        : m_sidebar.slotScreenRect(side, slot);
+
+    stopEditGhost();
+    nxui::Texture* startTex = nullptr;
+    const bool titlePin = held.isTitle();
+    if (titlePin) {
+        auto it = m_sideRailTitleIcons.find(tid);
+        if (it != m_sideRailTitleIcons.end() && it->second && it->second->valid()) {
+            startTex = it->second.get();
+        } else {
+            auto compressed = AppListLoader::loadIconData(tid, false);
+            if (!compressed.empty()) {
+                auto owned = std::make_unique<nxui::Texture>();
+                if (owned->loadFromMemory(app().gpu(), app().renderer(),
+                                          compressed.data(), compressed.size(), 192)) {
+                    m_editGhostTexture = std::move(owned);
+                    startTex = m_editGhostTexture.get();
+                }
+            }
+        }
+    }
+    if (!startTex && src->icon() && src->icon()->valid())
+        startTex = src->icon();
+
+    m_editMode = true;
+    m_editFromRail = true;
+    m_editOriginRailSide = side;
+    m_editOriginRailSlot = slot;
+    m_editTargetRailSide = side;
+    m_editTargetRailSlot = slot;
+    m_editHeldRailSlot = held;
+    m_editSourceIndex = -1;
+    m_editTargetIndex = -1;
+    m_editOriginRootSlot = -1;
+    m_editOriginFolderIndex = -1;
+    m_editOriginFolderId = 0;
+    m_editHeldTitleId = tid;
+    m_editHeldTitle.clear();
+    if (titlePin) {
+        for (const auto& app : m_allApps) {
+            if (app.titleId == tid) {
+                m_editHeldTitle = app.title;
+                break;
+            }
+        }
+        if (m_editHeldTitle.empty()) {
+            char buf[24];
+            std::snprintf(buf, sizeof(buf), "%08X%08X",
+                          static_cast<unsigned>((tid >> 32) & 0xffffffffu),
+                          static_cast<unsigned>(tid & 0xffffffffu));
+            m_editHeldTitle = buf;
+        }
+    } else {
+        m_editHeldTitle = switchu::siderail::systemLabelFallback(held.systemId);
+    }
+
+    // Pin source before revealing holes so setEditRailSlotsVisible won't remount.
+    src->setOpacity(0.35f);
+    src->setPanelOpacity(0.40f);
+    m_editSourceRailButton = src;
+    setEditRailSlotsVisible(true);
+
+    auto ghost = std::make_shared<GlossyIcon>();
+    ghost->setTag("edit_ghost");
+    ghost->setFocusable(false);
+    ghost->setTitle(m_editHeldTitle);
+    ghost->setTitleId(m_editHeldTitleId);
+    ghost->setGridSpan(1, 1);
+    ghost->setTexture(startTex);
+    ghost->setCornerRadius(16.f);
+    ghost->setBlurEnabled(false);
+    ghost->setPanelOpacity(0.84f);
+    ghost->setOpacity(0.84f);
+    ghost->setScale(1.06f);
+    ghost->forceVisible();
+
+    const nxui::Rect ghostRect = startRect.width > 1.f
+        ? startRect
+        : m_sidebar.slotScreenRect(side, slot);
+
+    focusManager().setFocus(src);
+    bindEditRailActions(src);
+
+    m_editGhostTargetRect = ghostRect;
+    ghost->setRect(ghostRect);
+    m_editGhostRect.setImmediate(ghostRect);
+    m_editGhostRectInit = true;
+    m_editGhostIcon = ghost;
+    syncEditJiggle();
+
+    if (m_titlePill) {
+        m_titlePill->setText(nxui::I18n::instance().tr("game.move_prefix", "Move: ")
+                             + m_editHeldTitle);
+        m_titlePill->setVisible(true);
+    }
+    m_audio.playSfx(Sfx::Activate);
+    m_accessibility.announce(nxui::I18n::instance().tr(
+        "accessibility.move_mode.enter",
+        "Moving game: ") + m_editHeldTitle, true, true);
+    DebugLog::log(
+        "[edit] rail pick side=%d slot=%d kind=%d tid=%08X%08X rect=%.0f,%.0f %.0fx%.0f tex=%d",
+        side, slot, static_cast<int>(held.kind),
+        static_cast<unsigned>((m_editHeldTitleId >> 32) & 0xffffffffu),
+        static_cast<unsigned>(m_editHeldTitleId & 0xffffffffu),
+        ghostRect.x, ghostRect.y, ghostRect.width, ghostRect.height,
+        startTex ? 1 : 0);
+    return true;
+}
+
+void WiiUMenuApp::showRailTitleOptions(std::uint64_t titleId, nxui::Texture* icon) {
+    if (titleId == 0 || !m_gameOptions)
+        return;
+    // Reuse Game Options with rail-tailored flags (no Tile Size).
+    std::string title;
+    for (const auto& app : m_allApps) {
+        if (app.titleId == titleId) {
+            title = app.title;
+            break;
+        }
+    }
+    if (title.empty()) {
+        char buf[24];
+        std::snprintf(buf, sizeof(buf), "%016llX",
+                      static_cast<unsigned long long>(titleId));
+        title = buf;
+    }
+
+    // Build a temporary GlossyIcon-like path via the existing context menu
+    // helpers — synthesize GameInfo directly.
+    auto& i18n = nxui::I18n::instance();
+#ifdef SWITCHU_MENU
+    switchu::control_cache::Meta meta{};
+    const bool hasMeta = switchu::control_cache::readMeta(titleId, meta);
+#else
+    const bool hasMeta = false;
+    struct { char display_version[1]{}; char publisher[1]{}; } meta{};
+#endif
+    GameOptionsScreen::GameInfo game;
+    game.titleId = titleId;
+    game.name = title;
+    game.version = hasMeta && meta.display_version[0] != '\0'
+        ? std::string(meta.display_version)
+        : i18n.tr("game.version_unknown", "Unknown");
+    game.publisher = hasMeta && meta.publisher[0] != '\0'
+        ? std::string(meta.publisher)
+        : i18n.tr("game.publisher_unknown", "Unknown publisher");
+    game.icon = icon;
+    game.canMove = true;
+    game.canResize = false;
+    game.sideRailChrome = true;
+    game.railPackTint = switchu::siderail::titlePackTintEnabled(m_sideRail, titleId);
+    game.giftWrapNewInstalls = m_config.giftWrapNewInstalls;
+    game.canRewrapTitle = !m_giftStore.isGifted(titleId);
+    game.sizeIndex = 0;
+    game.art = buildArtworkState(titleId, 0);
+    if (game.art.squareThumb)
+        game.icon = game.art.squareThumb;
+    else if (game.art.systemIconThumb)
+        game.icon = game.art.systemIconThumb;
+    if (nxui::Texture* tinted = sideRailTintedTitleFace(titleId))
+        game.icon = tinted;
+    game.onLandscapeHome = isTitleOnLandscapeHome(titleId);
+    game.onPortraitHome = m_folderStore.isOnHome(
+        titleId, switchu::folders::FolderStore::HomeSurface::Portrait);
+    game.separatePortraitLayout = m_config.separatePortraitLayout;
+    game.folderSort = std::clamp(m_config.folderListSort, 0, 5);
+    for (const auto& folder : m_folderStore.all()) {
+        GameOptionsScreen::FolderEntry e;
+        e.id = folder.id;
+        e.name = folder.name;
+        e.titleCount = folder.titleCount();
+        e.member = m_folderStore.containsTitle(folder.id, titleId);
+        e.full = m_folderStore.isFolderFull(folder.id);
+        game.folders.push_back(std::move(e));
+    }
+
+    m_gameOptionsMembershipChanged = false;
+    m_dialogReturnFocus = focusManager().current();
+    m_gameOptions->setTileSizePreviewState(false);
+    m_gameOptions->setGridLayoutState(m_config.gridColumns, m_config.gridRows);
+    m_gameOptions->setGame(game);
+    m_gameOptions->onMove([this, titleId]() {
+        if (m_gameOptions) m_gameOptions->hide();
+        if (AppletButton* btn = m_sidebar.findButtonForTitle(titleId)) {
+            focusManager().setFocus(btn);
+            enterEditModeFromRail();
+        }
+    });
+    m_gameOptions->onRailPackTintChange([this, titleId](bool on) {
+        switchu::siderail::setTitlePackTint(m_sideRail, titleId, on);
+        m_sideRailTitleIcons.erase(titleId);
+        m_sideRailTitleContrastMasks.erase(titleId);
+        m_sideRailTitleIconKeys.erase(titleId);
+        syncSideRailTitleIcons();
+        saveMenuLayout();
+        if (m_gameOptions && m_gameOptions->isActive()) {
+            if (on) {
+                if (nxui::Texture* tinted = sideRailTintedTitleFace(titleId))
+                    m_gameOptions->setHeaderIcon(tinted);
+            } else {
+                // Fall back to square / catalog face without pack HSL.
+                auto art = buildArtworkState(titleId, 0);
+                if (art.squareThumb)
+                    m_gameOptions->setHeaderIcon(art.squareThumb);
+                else if (art.systemIconThumb)
+                    m_gameOptions->setHeaderIcon(art.systemIconThumb);
+                else if (AppletButton* btn = m_sidebar.findButtonForTitle(titleId))
+                    m_gameOptions->setHeaderIcon(btn->icon());
+            }
+        }
+    });
+    m_gameOptions->onLandscapeHomeChange([this, titleId](bool on) {
+        if (!on) {
+            // Leaving HOME while on a rail clears the pin.
+            switchu::siderail::clearTitle(m_sideRail, titleId);
+            applySideRailState(true);
+            saveMenuLayout();
+        }
+        m_folderStore.setOnHome(
+            titleId, switchu::folders::FolderStore::HomeSurface::Landscape, on);
+        if (!m_config.separatePortraitLayout)
+            m_folderStore.setOnHome(
+                titleId, switchu::folders::FolderStore::HomeSurface::Portrait, on);
+        saveFoldersOrReport("rail_landscape_home");
+        m_layoutDirty = true;
+        m_gameOptionsMembershipChanged = true;
+    });
+    // Same open path as grid titles / system chrome — navigate so updateCursor
+    // treats Game Options as an overlay (no ring around the whole panel).
+    m_gameOptions->onSelectArtwork([this](const ArtTarget& target) {
+        openSteamGridDbPicker(target);
+    });
+    m_gameOptions->onAdjustArtwork([this, titleId](const ArtTarget& target) {
+        if (target.kind == SteamGridDbManager::ArtworkKind::Logo)
+            return;
+        openArtworkCustomize(titleId, target);
+    });
+    m_gameOptions->onClearArtwork([this, titleId](const ArtTarget& target) {
+        requestClearSteamGridDbArtwork(titleId, target);
+    });
+    m_gameOptions->onGiftWrapNewInstallsChange([this](bool enabled) {
+        setGiftWrapNewInstalls(enabled);
+    });
+    m_gameOptions->onRewrapGift([this, titleId]() {
+        if (m_gameOptions)
+            m_gameOptions->hide();
+        m_navigator.resetToHome();
+        rewrapGift(titleId);
+    });
+    m_gameOptionsTitleId = titleId;
+    m_navigator.navigate(switchu::navigation::Route::GameOptions);
+    m_gameOptions->setPreferredTabIndex(
+        m_config.rememberMenuPosition ? m_config.rememberedGameOptionsTab : -1);
+    m_gameOptions->show();
+    focusManager().setFocus(m_gameOptions.get());
+    updateCursor();
+    m_audio.playSfx(Sfx::ModalShow);
+}
+
+void WiiUMenuApp::showSystemRailOptions(switchu::siderail::SystemId sysId) {
+    if (!m_gameOptions || sysId >= switchu::siderail::SystemId::Count)
+        return;
+    const std::uint64_t titleId = switchu::siderail::systemTitleId(sysId);
+    auto& i18n = nxui::I18n::instance();
+    GameOptionsScreen::GameInfo game;
+    game.systemChrome = true;
+    game.titleId = titleId;
+    game.name = i18n.tr(switchu::siderail::systemLabelKey(sysId),
+                        switchu::siderail::systemLabelFallback(sysId));
+    game.version = i18n.tr("siderail.system_button", "System button");
+    game.publisher = i18n.tr("siderail.options_body", "Side rail options");
+    game.canMove = switchu::siderail::holdsSystem(m_sideRail, sysId);
+    game.canResize = false;
+    game.railPackTint = m_sideRail.usePackTint;
+    game.showAlbumSettings = (sysId == switchu::siderail::SystemId::Album);
+    game.albumAction = std::clamp(m_config.albumAction, 0, 2);
+    if (AppletButton* btn = m_sidebar.findButtonForSystem(sysId))
+        game.icon = btn->icon();
+    else
+        game.icon = m_sidebar.systemIcon(sysId);
+    game.art = buildArtworkState(titleId, 0);
+    if (game.art.squareThumb)
+        game.icon = game.art.squareThumb;
+    else if (game.art.systemIconThumb)
+        game.icon = game.art.systemIconThumb;
+    for (int i = 0; i < static_cast<int>(switchu::siderail::SystemId::Count); ++i) {
+        const auto id = static_cast<switchu::siderail::SystemId>(i);
+        GameOptionsScreen::GameInfo::SystemVisibility row;
+        row.systemIndex = i;
+        row.label = i18n.tr(switchu::siderail::systemLabelKey(id),
+                            switchu::siderail::systemLabelFallback(id));
+        row.visible = switchu::siderail::holdsSystem(m_sideRail, id);
+        game.systemVisibility.push_back(std::move(row));
+    }
+
+    m_dialogReturnFocus = focusManager().current();
+    m_gameOptions->setGame(game);
+    m_gameOptions->onMove([this]() {
+        if (m_gameOptions) m_gameOptions->hide();
+        m_navigator.resetToHome();
+        if (m_dialogReturnFocus)
+            focusManager().setFocus(m_dialogReturnFocus);
+        enterEditModeFromRail();
+    });
+    m_gameOptions->onSystemVisibilityChange([this](int sysIndex, bool visible) {
+        if (sysIndex < 0
+            || sysIndex >= static_cast<int>(switchu::siderail::SystemId::Count))
+            return;
+        const auto id = static_cast<switchu::siderail::SystemId>(sysIndex);
+        if (visible) {
+            if (!switchu::siderail::restoreSystem(m_sideRail, id))
+                return;
+        } else {
+            switchu::siderail::clearSystem(m_sideRail, id);
+        }
+        applySideRailState(false);
+        saveMenuLayout();
+        // Remount replaces AppletButton widgets — refresh return focus.
+        if (switchu::siderail::isSystemTitleId(m_gameOptionsTitleId)) {
+            const auto opener =
+                switchu::siderail::systemIdFromTitleId(m_gameOptionsTitleId);
+            if (AppletButton* btn = m_sidebar.findButtonForSystem(opener))
+                m_dialogReturnFocus = btn;
+            else
+                m_dialogReturnFocus = nullptr;
+        }
+    });
+    m_gameOptions->onRailPackTintChange([this](bool on) {
+        if (m_sideRail.usePackTint == on)
+            return;
+        m_sideRail.usePackTint = on;
+        for (int i = 0; i < static_cast<int>(switchu::siderail::SystemId::Count); ++i) {
+            const std::uint64_t tid = switchu::siderail::systemTitleId(
+                static_cast<switchu::siderail::SystemId>(i));
+            m_sideRailTitleIcons.erase(tid);
+            m_sideRailTitleContrastMasks.erase(tid);
+            m_sideRailTitleIconKeys.erase(tid);
+        }
+        applySideRailState(false);
+        saveMenuLayout();
+    });
+    m_gameOptions->onAlbumActionChange([this](int mode) {
+        m_config.albumAction = std::clamp(mode, 0, 2);
+        m_config.save();
+    });
+    m_gameOptions->onSelectArtwork([this](const ArtTarget& target) {
+        openSteamGridDbPicker(target);
+    });
+    m_gameOptions->onAdjustArtwork([this, titleId](const ArtTarget& target) {
+        if (target.kind == SteamGridDbManager::ArtworkKind::Logo)
+            return;
+        openArtworkCustomize(titleId, target);
+    });
+    m_gameOptions->onClearArtwork([this, titleId](const ArtTarget& target) {
+        requestClearSteamGridDbArtwork(titleId, target);
+    });
+    m_gameOptionsTitleId = titleId;
+    m_navigator.navigate(switchu::navigation::Route::GameOptions);
+    m_gameOptions->setPreferredTabIndex(0);
+    m_gameOptions->show();
+    focusManager().setFocus(m_gameOptions.get());
+    updateCursor();
+    m_audio.playSfx(Sfx::ModalShow);
+}
+
+void WiiUMenuApp::showSideRailOptions() {
+    auto* current = focusManager().current();
+    if (!isRailButton(current))
+        return;
+
+    const SidebarManager::ButtonSlotMeta* meta = nullptr;
+    bool left = true;
+    for (std::size_t i = 0; i < m_sidebar.leftButtons().size(); ++i) {
+        if (m_sidebar.leftButtons()[i].get() == current) {
+            meta = m_sidebar.leftButtonMeta(i);
+            left = true;
+            break;
+        }
+    }
+    if (!meta) {
+        for (std::size_t i = 0; i < m_sidebar.rightButtons().size(); ++i) {
+            if (m_sidebar.rightButtons()[i].get() == current) {
+                meta = m_sidebar.rightButtonMeta(i);
+                left = false;
+                break;
+            }
+        }
+    }
+    if (!meta)
+        return;
+
+    if (meta->isSystem()) {
+        showSystemRailOptions(meta->systemId);
+        return;
+    }
+
+    if (!m_dialog)
+        return;
+
+    auto& i18n = nxui::I18n::instance();
+    m_dialogReturnFocus = current;
+    m_audio.playSfx(Sfx::ModalShow);
+
+    std::vector<OverlayDialog::ButtonDef> buttons;
+    if (meta->isTitle()) {
+        const std::uint64_t tid = meta->titleId;
+        buttons.push_back({
+            i18n.tr("siderail.to_grid", "Move to HOME grid"),
+            [this, tid]() {
+                switchu::siderail::clearTitle(m_sideRail, tid);
+                auto& slots = m_layoutSlots;
+                auto empty = std::find(slots.begin(), slots.end(), 0ULL);
+                if (empty != slots.end())
+                    *empty = tid;
+                else
+                    slots.push_back(tid);
+                m_folderStore.setOnHome(
+                    tid, switchu::folders::FolderStore::HomeSurface::Landscape, true);
+                applySideRailState(true);
+                saveMenuLayout();
+                m_folderStore.save();
+            }, true
+        });
+        buttons.push_back({
+            i18n.tr("siderail.unpin", "Remove from rail"),
+            [this, tid]() {
+                switchu::siderail::clearTitle(m_sideRail, tid);
+                applySideRailState(true);
+                saveMenuLayout();
+            }, true
+        });
+    }
+    buttons.push_back({
+        m_sideRail.usePackTint
+            ? i18n.tr("siderail.pack_tint_off", "Pack tint: On")
+            : i18n.tr("siderail.pack_tint_on", "Pack tint: Off"),
+        [this]() {
+            m_sideRail.usePackTint = !m_sideRail.usePackTint;
+            for (int i = 0; i < static_cast<int>(switchu::siderail::SystemId::Count); ++i) {
+                const std::uint64_t tid = switchu::siderail::systemTitleId(
+                    static_cast<switchu::siderail::SystemId>(i));
+                m_sideRailTitleIcons.erase(tid);
+                m_sideRailTitleContrastMasks.erase(tid);
+                m_sideRailTitleIconKeys.erase(tid);
+            }
+            applySideRailState(false);
+            saveMenuLayout();
+        }, true
+    });
+    buttons.push_back({
+        i18n.tr("button.cancel", "Cancel"), []() {}, false
+    });
+
+    const std::string title = left
+        ? i18n.tr("siderail.left_pin", "Left rail")
+        : i18n.tr("siderail.right_pin", "Right rail");
+    m_dialog->show(title,
+                   i18n.tr("siderail.options_body", "Side rail options"),
+                   std::move(buttons), 0, {});
+    focusManager().setFocus(m_dialog.get());
 }
 
 void WiiUMenuApp::showAlbumSettingsDialog() {
@@ -2506,6 +3748,7 @@ void WiiUMenuApp::tickHomeChordShortcutGuards(float dt) {
         m_pageEdgeHoldSec = 0.f;
         m_pageEdgeHoldDir = 0;
         m_pageEdgeHoldFired = false;
+        m_pageWalkRepeatSec = 0.f;
         return;
     }
 
@@ -2557,10 +3800,14 @@ void WiiUMenuApp::tickHomeChordShortcutGuards(float dt) {
         if (m_editMode)
             return;
         auto* cur = focusManager().current();
-        if (!isEditableIcon(cur))
+        if (isRailButton(cur) || isEditableIcon(cur)) {
+            enterEditMode();
+            if (!m_editMode)
+                return;
+            if (isEditableIcon(cur))
+                m_audio.playSfx(Sfx::Activate);
             return;
-        enterEditMode();
-        m_audio.playSfx(Sfx::Activate);
+        }
     });
     {
         // R is Atmosphere title override — keep Activate armed while R is held.
@@ -2592,32 +3839,54 @@ void WiiUMenuApp::tickHomeChordShortcutGuards(float dt) {
         // Tap flips page; long ZR hold still drives add-page in onUpdateAwake.
         flipPage(+1);
     });
-    // Hold ZL/ZR past the tap threshold → first / last page (Elfer15).
-    // On the last page, ZR hold stays with add-page — jumpToPageEdge no-ops there.
+    // Hold ZL/ZR past the tap threshold:
+    //  - Jump on: first / last page once (Beruchan #251; last-page ZR = add-page).
+    //  - Jump off: keep walking pages while held (original repeat feel).
+    // Edit/move: allow even with D-pad/stick still held (companions would
+    // otherwise cancel the hold while rearranging).
     {
-        const bool zl = input.isHeld(nxui::Button::ZL)
-            && !homeChordHasCompanions(input, nxui::Button::ZL);
-        const bool zr = input.isHeld(nxui::Button::ZR)
-            && !homeChordHasCompanions(input, nxui::Button::ZR);
-        const int dir = (zl && !zr) ? -1 : ((zr && !zl) ? 1 : 0);
+        const bool zlDown = input.isHeld(nxui::Button::ZL);
+        const bool zrDown = input.isHeld(nxui::Button::ZR);
+        const bool zlOk = zlDown
+            && (m_editMode || !homeChordHasCompanions(input, nxui::Button::ZL));
+        const bool zrOk = zrDown
+            && (m_editMode || !homeChordHasCompanions(input, nxui::Button::ZR));
+        const int dir = (zlOk && !zrDown) ? -1 : ((zrOk && !zlDown) ? 1 : 0);
         if (dir == 0
             || m_navigator.route() != switchu::navigation::Route::Home
-            || focusRoot() != &rootBox()
-            || m_editMode) {
+            || focusRoot() != &rootBox()) {
             m_pageEdgeHoldSec = 0.f;
             m_pageEdgeHoldDir = 0;
             m_pageEdgeHoldFired = false;
+            m_pageWalkRepeatSec = 0.f;
         } else {
             if (dir != m_pageEdgeHoldDir) {
                 m_pageEdgeHoldDir = dir;
                 m_pageEdgeHoldSec = 0.f;
                 m_pageEdgeHoldFired = false;
+                m_pageWalkRepeatSec = 0.f;
             }
             m_pageEdgeHoldSec += dt;
-            if (!m_pageEdgeHoldFired
-                && m_pageEdgeHoldSec >= kHomeChordTapMaxSec) {
-                m_pageEdgeHoldFired = true;
-                jumpToPageEdge(dir);
+            if (m_config.pageEdgeJumpHold) {
+                if (!m_pageEdgeHoldFired
+                    && m_pageEdgeHoldSec >= kHomeChordTapMaxSec) {
+                    m_pageEdgeHoldFired = true;
+                    jumpToPageEdge(dir);
+                }
+            } else if (m_pageEdgeHoldSec >= kHomeChordTapMaxSec) {
+                // First step at the tap threshold, then steady page walk.
+                constexpr float kPageWalkRepeatSec = 0.20f;
+                if (!m_pageEdgeHoldFired) {
+                    m_pageEdgeHoldFired = true;
+                    m_pageWalkRepeatSec = 0.f;
+                    flipPage(dir);
+                } else {
+                    m_pageWalkRepeatSec += dt;
+                    if (m_pageWalkRepeatSec >= kPageWalkRepeatSec) {
+                        m_pageWalkRepeatSec = 0.f;
+                        flipPage(dir);
+                    }
+                }
             }
         }
     }
@@ -2672,6 +3941,29 @@ void WiiUMenuApp::tickHomeChordShortcutGuards(float dt) {
                 m_rewrapHold = 0.f;
                 m_rewrapHoldTitleId = 0;
             }
+        }
+    }
+
+    // Hold Plus on Album → quick Album action menu (settings live in rail options).
+    {
+        static float s_albumPlusHold = 0.f;
+        static bool s_albumPlusFired = false;
+        const auto& input = app().input();
+        const bool onAlbum = focusManager().current()
+            && focusManager().current() == m_sidebar.albumButton();
+        const bool holding = onAlbum && input.isHeld(nxui::Button::Plus)
+            && !homeChordHasCompanions(input, nxui::Button::Plus);
+        if (holding) {
+            s_albumPlusHold += dt;
+            if (!s_albumPlusFired && s_albumPlusHold >= kHomeChordTapMaxSec) {
+                s_albumPlusFired = true;
+                m_pendingHomeChordSec[static_cast<std::size_t>(
+                    HomeChordShortcut::Properties)] = -1.f;
+                showAlbumActionMenu();
+            }
+        } else {
+            s_albumPlusHold = 0.f;
+            s_albumPlusFired = false;
         }
     }
 
@@ -2740,6 +4032,42 @@ void WiiUMenuApp::tickHomeChordShortcutGuards(float dt) {
               [&]() { fireNav(nxui::FocusDirection::UP); });
     settleNav(HomeChordShortcut::NavDown, nxui::Button::DDown,
               [&]() { fireNav(nxui::FocusDirection::DOWN); });
+
+    // Move-mode grid edge hold → page (short press already navigates onto rail).
+    {
+        const auto& input = app().input();
+        const bool editEdge = m_editMode && m_editEdgeHoldArmed && m_editEdgeHoldDir != 0
+            && m_navigator.route() == switchu::navigation::Route::Home
+            && focusRoot() == &rootBox();
+        const nxui::Button edgeBtn = m_editEdgeHoldDir < 0
+            ? nxui::Button::DLeft : nxui::Button::DRight;
+        if (!editEdge) {
+            m_editEdgeHoldSec = 0.f;
+            m_editEdgeHoldDir = 0;
+            m_editEdgeHoldPaged = false;
+            m_editEdgeHoldArmed = false;
+        } else if (!input.isHeld(edgeBtn) && !input.isDown(edgeBtn)) {
+            m_editEdgeHoldSec = 0.f;
+            m_editEdgeHoldDir = 0;
+            m_editEdgeHoldPaged = false;
+            m_editEdgeHoldArmed = false;
+        } else {
+            m_editEdgeHoldSec += dt;
+            if (!m_editEdgeHoldPaged && m_editEdgeHoldSec >= kHomeChordTapMaxSec) {
+                m_editEdgeHoldPaged = true;
+                // Leave the rail target and page instead.
+                m_editTargetRailSide = -1;
+                m_editTargetRailSlot = -1;
+                const int pageDir = m_editEdgeHoldDir;
+                const int page = m_grid ? m_grid->currentPage() : 0;
+                const int totalPages = m_grid ? std::max(1, m_grid->totalPages()) : 1;
+                if (pageDir < 0 && page > 0)
+                    flipPage(-1);
+                else if (pageDir > 0 && page + 1 < totalPages)
+                    flipPage(+1);
+            }
+        }
+    }
 }
 
 void WiiUMenuApp::wireGlobalActions() {
@@ -2756,6 +4084,12 @@ void WiiUMenuApp::wireGlobalActions() {
             (m_profileCarousel && m_profileCarousel->isActive()) ||
             (m_userSelect && m_userSelect->isActive()))
             return;
+        // Fallback cancel when rail/grid edit actions were cleared by a remount.
+        if (m_editMode) {
+            exitEditMode();
+            m_audio.playSfx(Sfx::ModalHide);
+            return;
+        }
         if (m_openFolderId != 0 && !(m_dialog && m_dialog->isActive()))
             closeFolder(false, true);
     });
@@ -2820,7 +4154,8 @@ void WiiUMenuApp::wireGlobalActions() {
         }
         if (m_editMode)
             return;
-        if (!isEditableIcon(focusManager().current()))
+        auto* cur = focusManager().current();
+        if (!isEditableIcon(cur) && !isRailButton(cur))
             return;
         armHomeChordShortcut(HomeChordShortcut::EditMove);
     });
@@ -2832,7 +4167,14 @@ void WiiUMenuApp::wireGlobalActions() {
             m_editPlacementConsumedA = false;
             return;
         }
-        if (m_editMode || m_navigator.route() != switchu::navigation::Route::Home ||
+        // Fallback place when the focused rail/grid widget lost its edit A bind.
+        if (m_editMode) {
+            activateEditModeTarget();
+            m_editPlacementConsumedA = true;
+            cancelHomeChordShortcuts();
+            return;
+        }
+        if (m_navigator.route() != switchu::navigation::Route::Home ||
             focusRoot() != &rootBox())
             return;
         auto* cur = focusManager().current();
@@ -2878,33 +4220,56 @@ void WiiUMenuApp::wireGlobalActions() {
         if (m_editMode) return;
         if (m_launcher.suspendedTitleId() == 0) return;
         auto* cur = focusManager().current();
-        if (!cur || cur->tag() != "glossy_icon") return;
-        auto* icon = static_cast<GlossyIcon*>(cur);
-        if (!m_launcher.isAppSuspended(icon->titleId())) return;
+        if (!cur) return;
+
+        std::uint64_t titleId = 0;
+        std::string titleName;
+        if (cur->tag() == "glossy_icon") {
+            auto* icon = static_cast<GlossyIcon*>(cur);
+            titleId = icon->titleId();
+            titleName = icon->title();
+        } else if (isRailButton(cur)) {
+            int side = -1, slot = -1;
+            if (!resolveFocusedRailSlot(side, slot))
+                return;
+            const auto& railSide = side == 0 ? m_sideRail.left : m_sideRail.right;
+            const auto& slotData = railSide[static_cast<std::size_t>(slot)];
+            if (!slotData.isTitle() || slotData.titleId == 0)
+                return;
+            titleId = slotData.titleId;
+            for (const auto& app : m_allApps) {
+                if (app.titleId == titleId) {
+                    titleName = app.title;
+                    break;
+                }
+            }
+            if (titleName.empty()) {
+                char buf[24];
+                std::snprintf(buf, sizeof(buf), "%016llX",
+                              static_cast<unsigned long long>(titleId));
+                titleName = buf;
+            }
+        } else {
+            return;
+        }
+        if (!m_launcher.isAppSuspended(titleId))
+            return;
 
         m_audio.playSfx(Sfx::ModalShow);
         m_dialogReturnFocus = cur;
         auto& i18n = nxui::I18n::instance();
         m_dialog->show(
             i18n.tr("game.close_title", "Close game"),
-            i18n.tr("game.close_prefix", "Close") + std::string(" ") + icon->title()
+            i18n.tr("game.close_prefix", "Close") + std::string(" ") + titleName
                 + i18n.tr("game.close_suffix", "?\nUnsaved progress will be lost."),
             {
                 {i18n.tr("button.cancel", "Cancel"), [this]() {}, true},
                 // closeOnPress=false: keep the confirm fully opaque until the
                 // menu-exit handoff kills us — a fade mid-close freezes half-dissolved.
-                // Swap to a busy "Closing Software…" state so repeats feel acknowledged.
+                // Swap to busy "Closing Software…" and defer terminate a few paints
+                // so the frozen frame shows the busy text, not Close/Cancel.
                 {i18n.tr("button.close", "Close"),  [this]() {
-                    auto& loc = nxui::I18n::instance();
-                    if (m_dialog) {
-                        m_dialog->showBusy(
-                            loc.tr("game.closing_software", "Closing Software…"),
-                            {});
-                        focusManager().setFocus(m_dialog.get());
-                    }
-                    if (m_grid)
-                        m_iconStreamer.startSoftLanding(3.0f, 1, 2.0f, 2);
-                    m_launcher.terminateApplication();
+                    beginCloseSoftwareBusy();
                 }, false}
             },
             1,
@@ -2958,6 +4323,12 @@ void WiiUMenuApp::showGameContextMenu(GlossyIcon* icon) {
         else if (game.art.systemIconThumb)
             game.icon = game.art.systemIconThumb;
     }
+    if (switchu::siderail::holdsTitle(m_sideRail, titleId)) {
+        game.sideRailChrome = true;
+        game.railPackTint = switchu::siderail::titlePackTintEnabled(m_sideRail, titleId);
+        if (nxui::Texture* tinted = sideRailTintedTitleFace(titleId))
+            game.icon = tinted;
+    }
 
     auto buildFolderEntries = [this, titleId]() {
         std::vector<GameOptionsScreen::FolderEntry> entries;
@@ -2981,6 +4352,7 @@ void WiiUMenuApp::showGameContextMenu(GlossyIcon* icon) {
     game.folders = buildFolderEntries();
 
     m_gameOptionsMembershipChanged = false;
+    m_dialogReturnFocus = icon;
     m_gameOptions->setTileSizePreviewState(m_config.tileSizePreview);
     m_gameOptions->setGridLayoutState(m_config.gridColumns, m_config.gridRows);
     m_gameOptions->setGame(game);
@@ -3073,6 +4445,34 @@ void WiiUMenuApp::showGameContextMenu(GlossyIcon* icon) {
         enterEditMode();
         m_audio.playSfx(Sfx::Activate);
     });
+    m_gameOptions->onRailPackTintChange([this, titleId](bool on) {
+        switchu::siderail::setTitlePackTint(m_sideRail, titleId, on);
+        m_sideRailTitleIcons.erase(titleId);
+        m_sideRailTitleContrastMasks.erase(titleId);
+        m_sideRailTitleIconKeys.erase(titleId);
+        syncSideRailTitleIcons();
+        saveMenuLayout();
+        if (m_gameOptions && m_gameOptions->isActive()) {
+            if (on) {
+                if (nxui::Texture* tinted = sideRailTintedTitleFace(titleId))
+                    m_gameOptions->setHeaderIcon(tinted);
+            } else {
+                auto art = buildArtworkState(titleId, 0);
+                if (art.squareThumb)
+                    m_gameOptions->setHeaderIcon(art.squareThumb);
+                else if (art.systemIconThumb)
+                    m_gameOptions->setHeaderIcon(art.systemIconThumb);
+                else if (m_grid) {
+                    for (auto& ic : m_grid->allIcons()) {
+                        if (ic && ic->titleId() == titleId && ic->texture()) {
+                            m_gameOptions->setHeaderIcon(ic->texture());
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+    });
     m_gameOptions->onGiftWrapNewInstallsChange([this](bool enabled) {
         setGiftWrapNewInstalls(enabled);
     });
@@ -3120,15 +4520,9 @@ void WiiUMenuApp::showGameContextMenu(GlossyIcon* icon) {
     m_gameOptions->onCloseSoftware([this]() {
         if (m_launcher.isTerminatePending())
             return;
-        if (m_grid)
-            m_iconStreamer.startSoftLanding(3.0f, 1, 2.0f, 2);
-        if (m_gameOptions)
-            m_gameOptions->requestToast(
-                nxui::I18n::instance().tr("game.closing", "Closing…"), 4.0f);
-        else if (m_settings)
-            m_settings->requestToast(
-                nxui::I18n::instance().tr("game.closing", "Closing…"), 4.0f);
-        m_launcher.terminateApplication();
+        if (m_gameOptions && m_gameOptions->isActive())
+            m_gameOptions->hide();
+        beginCloseSoftwareBusy();
     });
     m_gameOptions->onDeleteSoftware([this, titleId, title]() {
         auto& localI18n = nxui::I18n::instance();
@@ -4035,23 +5429,36 @@ void WiiUMenuApp::updateCursor() {
                 switchu::widgets::isTallPosterGameTile(cols, rows)
                 || switchu::widgets::isLandscapeWideGameTile(cols, rows);
         }
-        if (m_editMode && m_editGhostIcon && m_grid) {
-            const int folderAnchor = resolveEditFolderDropAnchor(m_editTargetIndex);
-            if (folderAnchor >= 0
-                && m_editHeldTitleId != 0
-                && !isFolderTitleId(m_editHeldTitleId)
-                && !switchu::widgets::isWidgetTitleId(m_editHeldTitleId)) {
-                // Nestable game over a multi-cell folder: frame the whole folder.
-                const AppEntry& folder = m_model.at(folderAnchor);
-                fr = m_grid->gridSpanRect(folderAnchor,
-                                          std::max(1, folder.widgetColumns),
-                                          std::max(1, folder.widgetRows));
-            } else {
-                fr = m_grid->gridSpanRect(m_editTargetIndex,
-                                          m_editGhostIcon->gridSpanColumns(),
-                                          m_editGhostIcon->gridSpanRows());
+        if (m_editMode && m_editGhostIcon) {
+            if (m_editTargetRailSide >= 0) {
+                // Rail target: follow the slot / ghost, never gridSpanRect(-1)
+                // (empty → origin) which parked the ring in the top-left corner.
+                nxui::Rect slot = m_sidebar.slotScreenRect(
+                    m_editTargetRailSide, m_editTargetRailSlot);
+                if (slot.width <= 1.f || slot.height <= 1.f)
+                    slot = m_editGhostTargetRect;
+                if (slot.width <= 1.f || slot.height <= 1.f)
+                    slot = m_editGhostIcon->rect();
+                fr = slot;
+                outsideFitCursor = false;
+            } else if (m_grid) {
+                const int folderAnchor = resolveEditFolderDropAnchor(m_editTargetIndex);
+                if (folderAnchor >= 0
+                    && m_editHeldTitleId != 0
+                    && !isFolderTitleId(m_editHeldTitleId)
+                    && !switchu::widgets::isWidgetTitleId(m_editHeldTitleId)) {
+                    // Nestable game over a multi-cell folder: frame the whole folder.
+                    const AppEntry& folder = m_model.at(folderAnchor);
+                    fr = m_grid->gridSpanRect(folderAnchor,
+                                              std::max(1, folder.widgetColumns),
+                                              std::max(1, folder.widgetRows));
+                } else {
+                    fr = m_grid->gridSpanRect(m_editTargetIndex,
+                                              m_editGhostIcon->gridSpanColumns(),
+                                              m_editGhostIcon->gridSpanRows());
+                }
+                outsideFitCursor = false;
             }
-            outsideFitCursor = false;
         } else if (outsideFitCursor && glossyFocus) {
             // GlossyIcon also applies focusScale at draw time; without it the
             // blue ring sits inside tall/wide tiles (same as single-row posters).

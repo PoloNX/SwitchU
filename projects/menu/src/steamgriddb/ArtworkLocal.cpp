@@ -146,10 +146,16 @@ LocalValidation validateLocalArtworkFile(const std::string& path) {
 }
 
 bool ensureLocalArtworkRoot() {
+    return ensureLocalBrowseRoot(kLocalArtworkRoot);
+}
+
+bool ensureLocalBrowseRoot(const std::string& root) {
+    if (root.empty())
+        return false;
     std::error_code ec;
-    if (std::filesystem::is_directory(kLocalArtworkRoot, ec))
+    if (std::filesystem::is_directory(root, ec))
         return true;
-    return std::filesystem::create_directories(kLocalArtworkRoot, ec) && !ec;
+    return std::filesystem::create_directories(root, ec) && !ec;
 }
 
 std::vector<LocalEntry> listLocalArtworkEntries(const std::string& directory) {
@@ -236,30 +242,51 @@ bool decodeLocalThumbnail(const std::string& path, int maxSide,
                           std::vector<std::uint8_t>& rgba, int& width, int& height) {
     rgba.clear();
     width = height = 0;
+    if (maxSide <= 0)
+        maxSide = 180;
     std::vector<std::uint8_t> bytes;
     if (!readAll(path, bytes))
         return false;
     const LocalImageFormat format = sniffLocalImageFormat(bytes.data(), bytes.size());
-    std::uint8_t* pixels = nullptr;
     if (format == LocalImageFormat::Webp) {
-        if (!WebPGetInfo(bytes.data(), bytes.size(), &width, &height)
-            || !dimensionsAllowed(width, height))
+        // Decode already scaled — full-res WebP then fitSide stalled the gallery.
+        WebPBitstreamFeatures features{};
+        if (WebPGetFeatures(bytes.data(), bytes.size(), &features) != VP8_STATUS_OK)
             return false;
-        pixels = WebPDecodeRGBA(bytes.data(), bytes.size(), &width, &height);
-        if (!pixels) return false;
-        const int w = width;
-        const int h = height;
-        auto* copy = static_cast<std::uint8_t*>(std::malloc(static_cast<std::size_t>(w) * h * 4));
-        if (!copy) {
-            WebPFree(pixels);
+        if (!dimensionsAllowed(features.width, features.height))
+            return false;
+        int dw = features.width;
+        int dh = features.height;
+        const int longSide = std::max(dw, dh);
+        if (longSide > maxSide) {
+            dw = std::max(1, features.width * maxSide / longSide);
+            dh = std::max(1, features.height * maxSide / longSide);
+        }
+        WebPDecoderConfig config;
+        if (!WebPInitDecoderConfig(&config))
+            return false;
+        config.options.use_scaling = 1;
+        config.options.scaled_width = dw;
+        config.options.scaled_height = dh;
+        config.output.colorspace = MODE_RGBA;
+        if (WebPDecode(bytes.data(), bytes.size(), &config) != VP8_STATUS_OK)
+            return false;
+        if (!config.output.u.RGBA.rgba || config.output.u.RGBA.size <= 0) {
+            WebPFreeDecBuffer(&config.output);
             return false;
         }
-        std::memcpy(copy, pixels, static_cast<std::size_t>(w) * h * 4);
-        WebPFree(pixels);
-        pixels = nxui::image::fitSide(copy, width, height, maxSide);
-    } else if (format != LocalImageFormat::Unknown) {
-        pixels = nxui::image::decodeMemory(bytes.data(), bytes.size(), maxSide, width, height);
+        width = config.output.width;
+        height = config.output.height;
+        rgba.assign(config.output.u.RGBA.rgba,
+                    config.output.u.RGBA.rgba
+                        + static_cast<std::size_t>(width) * height * 4);
+        WebPFreeDecBuffer(&config.output);
+        return !rgba.empty();
     }
+    if (format == LocalImageFormat::Unknown)
+        return false;
+    std::uint8_t* pixels =
+        nxui::image::decodeMemory(bytes.data(), bytes.size(), maxSide, width, height);
     if (!pixels)
         return false;
     rgba.assign(pixels, pixels + static_cast<std::size_t>(width) * height * 4);

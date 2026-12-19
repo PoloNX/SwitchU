@@ -6,11 +6,13 @@
 #include <vector>
 
 // User-supplied artwork from sdmc:/switch/SwitchU/artwork/ (JPG / PNG / WebP).
+// Side-rail Icon Files browse uses kLocalIconsRoot (icon packs tree).
 namespace steamgriddb::local {
 
 enum class LocalImageFormat { Jpeg, Png, Webp, Unknown };
 
 inline constexpr const char* kLocalArtworkRoot = "sdmc:/switch/SwitchU/artwork";
+inline constexpr const char* kLocalIconsRoot = "sdmc:/switch/SwitchU/icons";
 inline constexpr std::uint64_t kLocalArtworkMaxBytes = 12ull * 1024ull * 1024ull;
 inline constexpr int kLocalArtworkMaxWidth = 3840;
 inline constexpr int kLocalArtworkMaxHeight = 2160;
@@ -37,6 +39,8 @@ struct LocalEntry {
 
 /// Create kLocalArtworkRoot if missing (best-effort).
 bool ensureLocalArtworkRoot();
+/// Create any browse root directory if missing (best-effort).
+bool ensureLocalBrowseRoot(const std::string& root);
 
 /// Shallow, sorted list of image files + subfolders in `directory`
 /// (defaults to kLocalArtworkRoot). Folders first, then files.

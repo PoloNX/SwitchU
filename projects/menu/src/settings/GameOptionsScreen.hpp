@@ -38,6 +38,21 @@ public:
         int folderSort = 0;
         std::vector<FolderEntry> folders;
         settings::artwork::State art;
+        /// Side-rail system chrome (Album / Settings / …): Artwork + Siderail only.
+        bool systemChrome = false;
+        /// Title opened from a side-rail pin — show Siderail tab (Move + pack tint).
+        bool sideRailChrome = false;
+        /// Pack HSL on this rail face (system: global flag; title: per-pin).
+        bool railPackTint = true;
+        bool showAlbumSettings = false;
+        /// Album button default action: 0 applet, 1 full RAM, 2 action menu.
+        int albumAction = 2;
+        struct SystemVisibility {
+            int systemIndex = 0;
+            std::string label;
+            bool visible = true;
+        };
+        std::vector<SystemVisibility> systemVisibility;
     };
 
     GameOptionsScreen();
@@ -82,6 +97,13 @@ public:
     void onClearArtwork(std::function<void(const ArtTarget&)> cb) {
         m_clearArtworkCb = std::move(cb);
     }
+    void onSystemVisibilityChange(std::function<void(int, bool)> cb) {
+        m_systemVisibilityCb = std::move(cb);
+    }
+    void onRailPackTintChange(BoolCb cb) { m_railPackTintCb = std::move(cb); }
+    void onAlbumActionChange(IntCb cb) { m_albumActionCb = std::move(cb); }
+    /// Update the top-left header glyph (e.g. after toggling side-rail pack tint).
+    void setHeaderIcon(nxui::Texture* icon) { m_game.icon = icon; }
 
 protected:
     void buildTabs() override;
@@ -111,4 +133,7 @@ private:
     std::function<void(const ArtTarget&)> m_selectArtworkCb;
     std::function<void(const ArtTarget&)> m_adjustArtworkCb;
     std::function<void(const ArtTarget&)> m_clearArtworkCb;
+    std::function<void(int, bool)> m_systemVisibilityCb;
+    BoolCb m_railPackTintCb;
+    IntCb m_albumActionCb;
 };
