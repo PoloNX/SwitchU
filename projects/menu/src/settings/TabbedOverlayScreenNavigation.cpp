@@ -808,6 +808,9 @@ void TabbedOverlayScreen::scrollToFocused() {
     if (m_tabIndex < 0 || m_tabIndex >= (int)m_tabs.size()) return;
     nxui::Rect cr = contentRect();
     constexpr float kContentTopPad = 16.f;
+    // Focus ring is moveTo(expanded ~1) plus outer glow expanded(5) — keep that
+    // fully inside the content clip (same idea as the side-rail's 10px pad).
+    constexpr float kFocusScrollPad = 10.f;
     std::vector<ContentItemLayout> layout;
     float totalH = 0.f;
     computeContentLayout(cr, layout, &totalH);
@@ -816,10 +819,10 @@ void TabbedOverlayScreen::scrollToFocused() {
         return;
     const float itemY = kContentTopPad + layout[rawIdx].rowTop;
     const float focusedHeight = layout[rawIdx].rowHeight;
-    if (itemY - m_scrollTarget < 0)
-        m_scrollTarget = itemY;
-    if (itemY + focusedHeight - m_scrollTarget > cr.height)
-        m_scrollTarget = itemY + focusedHeight - cr.height;
+    if (itemY - m_scrollTarget < kFocusScrollPad)
+        m_scrollTarget = itemY - kFocusScrollPad;
+    if (itemY + focusedHeight + kFocusScrollPad - m_scrollTarget > cr.height)
+        m_scrollTarget = itemY + focusedHeight + kFocusScrollPad - cr.height;
     float maxScroll = std::max(0.f, totalH + kContentTopPad - cr.height + 20.f);
     m_scrollTarget = std::clamp(m_scrollTarget, 0.f, maxScroll);
 }

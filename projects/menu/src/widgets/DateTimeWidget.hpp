@@ -10,7 +10,7 @@ class ClockService;
 
 class DateTimeWidget : public nxui::GlassWidget {
 public:
-    DateTimeWidget() = default;
+    DateTimeWidget();
     void setFont(nxui::Font* f) { m_font = f; }
     void setSmallFont(nxui::Font* sf) { m_smallFont = sf; }
     void setTextColor(const nxui::Color& c) { m_textColor = c; }
@@ -28,6 +28,7 @@ private:
     nxui::Font* m_smallFont = nullptr;
     float m_timer = 1.f; // Fill in on the first frame (rebuilt widgets started blank).
     std::string m_timeStr;
+    std::string m_ampmStr;
     std::string m_dateStr;
     bool m_use12HourClock = false;
     switchu::services::ClockService* m_clockService = nullptr;

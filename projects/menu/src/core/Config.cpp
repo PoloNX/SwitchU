@@ -109,6 +109,8 @@ bool AppConfig::load() {
     readJsonOpt(j, "clockUse12Hour", clockUse12Hour);
     readJsonOpt(j, "actionHintsVisible", actionHintsVisible);
     readJsonOpt(j, "showPageArrows", showPageArrows);
+    readJsonOpt(j, "infiniteScrollGrid", infiniteScrollGrid);
+    readJsonOpt(j, "infiniteScrollDynamicLine", infiniteScrollDynamicLine);
     readJsonOpt(j, "giftWrapNewInstalls", giftWrapNewInstalls);
     readJsonOpt(j, "webClockSyncEnabled", webClockSyncEnabled);
     readJsonOpt(j, "checkForUpdatesEnabled", checkForUpdatesEnabled);
@@ -161,6 +163,7 @@ bool AppConfig::load() {
     readJsonOpt(j, "sortLargeTiles", sortLargeTiles);
     readJsonOpt(j, "iconContrastAdapt", iconContrastAdapt);
     readJsonOpt(j, "batterySaver", batterySaver);
+    readJsonOpt(j, "backgroundShapesEnabled", backgroundShapesEnabled);
     readJsonOpt(j, "lockScreenEnabled", lockScreenEnabled);
     readJsonOpt(j, "powerButtonAction", powerButtonAction);
     powerButtonAction = std::clamp(powerButtonAction, 0, 2);
@@ -353,6 +356,8 @@ bool AppConfig::save() const {
     j["clockUse12Hour"] = clockUse12Hour;
     j["actionHintsVisible"] = actionHintsVisible;
     j["showPageArrows"] = showPageArrows;
+    j["infiniteScrollGrid"] = infiniteScrollGrid;
+    j["infiniteScrollDynamicLine"] = infiniteScrollDynamicLine;
     j["giftWrapNewInstalls"] = giftWrapNewInstalls;
     j["webClockSyncEnabled"] = webClockSyncEnabled;
     j["checkForUpdatesEnabled"] = checkForUpdatesEnabled;
@@ -381,6 +386,7 @@ bool AppConfig::save() const {
     j["sortLargeTiles"] = sortLargeTiles;
     j["iconContrastAdapt"] = iconContrastAdapt;
     j["batterySaver"] = batterySaver;
+    j["backgroundShapesEnabled"] = backgroundShapesEnabled;
     j["lockScreenEnabled"] = lockScreenEnabled;
     j["powerButtonAction"] = std::clamp(powerButtonAction, 0, 2);
     j["lockAuthMode"] = std::clamp(lockAuthMode, 0, 4);

@@ -52,6 +52,9 @@ struct AppConfig {
     // HOME page chevrons beside the grid. ZL/ZR and swipe still page when off;
     // the add-page (+) and delete-page affordances stay visible.
     bool  showPageArrows = true;
+    // Wrap first↔last HOME/folder page (grid) or first↔last title (single-row).
+    bool  infiniteScrollGrid = false;
+    bool  infiniteScrollDynamicLine = false;
     // Theme Shop → Interface: wrap newly installed titles as 3DS-style gifts.
     // On by default; only titles seen after the first catalog seed are wrapped.
     bool  giftWrapNewInstalls = true;
@@ -107,6 +110,9 @@ struct AppConfig {
     // Battery Saver = user-forced lite HOME path (same reclaim as Frame Tap
     // coexistence). Quick Settings + Theme Shop → Interface, synced.
     bool batterySaver = false;
+    // Wara-wara / animated glass shapes over the theme wallpaper
+    // (Theme Shop → Interface + HOME clock layout menu). Wallpaper stays.
+    bool backgroundShapesEnabled = true;
     // Lock view (Theme Shop → Lock Screen). Gates Power→Lock entries too.
     bool lockScreenEnabled = false;
     // Hardware power short-press when Lock Screen is enabled:

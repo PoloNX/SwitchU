@@ -21,6 +21,7 @@
 #include "widgets/OverlayDialog.hpp"
 #include "widgets/QuickSettingsOverlay.hpp"
 #include "widgets/ContextMenu.hpp"
+#include "widgets/HomeLayoutMenu.hpp"
 #include "widgets/ProgressDialog.hpp"
 #include "widgets/LockScreen.hpp"
 #include "lockauth/LockAuthStore.hpp"
@@ -160,6 +161,10 @@ private:
     void finishProfileLoading();
     void refreshProfileLockButton();
     void wireProfileLockNavigation();
+    void wireClockNavigation();
+    void showHomeLayoutMenu();
+    void restoreHomeLayoutMenuFocus();
+    bool infiniteScrollActive() const;
     void focusHomeGridFallback();
     void ensureHomeTitleFocus(std::uint64_t preferredTitleId = 0);
     std::uint64_t mostRecentlyOpenedTitleId() const;
@@ -394,6 +399,7 @@ private:
     PageArrowAnim m_arrowAnimLeft, m_arrowAnimRight;
     bool m_touchArrowLeft = false, m_touchArrowRight = false;
     bool m_touchBattery = false;
+    bool m_touchClock = false;
     bool m_touchLayoutFlip = false;
     bool m_touchOrientationBtn = false;
     bool m_touchHintInfo = false;
@@ -434,7 +440,8 @@ private:
     /// Small square icon for folder peek stacks (never loads posters).
     /// When allowBorrow is true, may return a live IconStreamer/grid texture
     /// (tracked in m_folderPeekBorrowed) to avoid sync decode on morph commit.
-    nxui::Texture* folderPeekTexture(std::uint64_t titleId, bool allowBorrow = true);
+    nxui::Texture* folderPeekTexture(std::uint64_t titleId, bool allowBorrow = true,
+                                     bool allowColdLoad = true);
     /// GPU texture already resident on an Application tile, if any.
     nxui::Texture* findResidentAppTexture(std::uint64_t titleId) const;
     /// Decode borrowed peeks into m_folderPeekCache (budgeted) so streamer
@@ -459,6 +466,9 @@ private:
     void ensureFolderCoverFillDoneSize();
     /// Sync-fill the focused folder (and optional neighbours) when peeks are empty.
     void warmFolderPeeksAroundFocus(int radius = 0);
+    /// Cold/cached fill for every folder on the current grid page (or ±4 in
+    /// single-row). Call after page turns and streamer churn.
+    void warmFolderCoversOnCurrentPage(bool allowColdLoad);
     /// At splash handoff: disk-attach nearby composites, queue-bake the rest.
     void warmFolderCompositesEarly();
     /// Cap peeks/composites/covers; drip-destroy far-from-focus entries.
@@ -783,6 +793,7 @@ private:
     std::shared_ptr<OverlayDialog>     m_dialog;
     std::shared_ptr<QuickSettingsOverlay> m_quickSettings;
     std::shared_ptr<ContextMenu>       m_contextMenu;
+    std::shared_ptr<HomeLayoutMenu>    m_homeLayoutMenu;
     std::shared_ptr<ProgressDialog>    m_progressDialog;
     std::shared_ptr<SettingsScreen>    m_settings;
     std::shared_ptr<ThemeShopScreen>   m_themeShop;
@@ -1104,6 +1115,7 @@ private:
     // (including empty folders that legitimately have zero peeks).
     std::vector<std::uint8_t> m_folderCoverFillDone;
     int m_lastFolderPeekWarmFocus = -1;
+    int m_lastFolderCoverWarmPage = -1;
     // Fast-return: arm folder peek fill after leave-splash handoff, not in buildGrid.
     bool m_armFolderCoverFillAfterSplash = false;
     // Extra frames after splash before peeks start (keeps first input frames free).
@@ -1174,6 +1186,7 @@ private:
     bool m_gameOptionsMembershipChanged = false;
     std::uint32_t m_folderOptionsId = 0;
     nxui::Widget* m_contextMenuReturnFocus = nullptr;
+    nxui::Widget* m_homeLayoutMenuReturnFocus = nullptr;
     nxui::Widget* m_dialogReturnFocus = nullptr;
     bool m_dialogWasActive            = false;
     bool m_suppressNextNavigateSfx    = false;
