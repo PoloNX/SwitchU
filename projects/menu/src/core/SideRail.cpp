@@ -141,6 +141,10 @@ bool titlePackTintEnabled(const State& state, std::uint64_t titleId) {
     return titleId != 0 && state.titlePackTint.count(titleId) > 0;
 }
 
+bool titlePackTintEffective(const State& state, std::uint64_t titleId) {
+    return state.usePackTint && titlePackTintEnabled(state, titleId);
+}
+
 void setTitlePackTint(State& state, std::uint64_t titleId, bool enabled) {
     if (titleId == 0)
         return;

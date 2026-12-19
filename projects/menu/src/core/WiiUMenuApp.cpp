@@ -2439,14 +2439,8 @@ void WiiUMenuApp::showHomeLayoutMenu() {
             if (m_sideRail.usePackTint == self.boolVal)
                 return;
             m_sideRail.usePackTint = self.boolVal;
-            // Custom system faces bake HSL at load — drop cache so tint toggles.
-            for (int i = 0; i < static_cast<int>(switchu::siderail::SystemId::Count); ++i) {
-                const std::uint64_t tid = switchu::siderail::systemTitleId(
-                    static_cast<switchu::siderail::SystemId>(i));
-                m_sideRailTitleIcons.erase(tid);
-                m_sideRailTitleContrastMasks.erase(tid);
-                m_sideRailTitleIconKeys.erase(tid);
-            }
+            // System faces and Follow title pins bake HSL at load — drop cache.
+            invalidateSideRailPackTintedFaces();
             applySideRailState(false);
             saveMenuLayout();
         };
@@ -3287,7 +3281,7 @@ void WiiUMenuApp::invalidateSideRailPackTintedFaces() {
 }
 
 nxui::Texture* WiiUMenuApp::sideRailTintedTitleFace(std::uint64_t titleId) {
-    if (titleId == 0 || !switchu::siderail::titlePackTintEnabled(m_sideRail, titleId))
+    if (titleId == 0 || !switchu::siderail::titlePackTintEffective(m_sideRail, titleId))
         return nullptr;
     // Ensure the bake exists (sync loads all pins; cheap if already cached).
     syncSideRailTitleIcons();
@@ -3298,7 +3292,7 @@ nxui::Texture* WiiUMenuApp::sideRailTintedTitleFace(std::uint64_t titleId) {
 }
 
 void WiiUMenuApp::syncSideRailTitleIcons() {
-    // Pack HSL for opted-in title pins — independent of global system usePackTint.
+    // Pack HSL for title pins that Follow, gated by global side-rail pack tint.
     switchu::icons::HslAdjust packHsl;
     {
         const AppConfig::IconPackTint packTint =
@@ -3378,7 +3372,7 @@ void WiiUMenuApp::syncSideRailTitleIcons() {
                     // Wrapped gifts: gift overlay + real face underneath for reveal.
                     m_sidebar.setTitleLabel(tid, i18n.tr("gift.title", "Gift"));
                     const bool tint =
-                        switchu::siderail::titlePackTintEnabled(m_sideRail, tid);
+                        switchu::siderail::titlePackTintEffective(m_sideRail, tid);
                     if (nxui::Texture* tex = loadRailFace(tid, tint))
                         m_sidebar.setTitleIcon(tid, tex, titleContrast(tid));
                     if (AppletButton* btn = m_sidebar.findButtonForTitle(tid)) {
@@ -3404,7 +3398,7 @@ void WiiUMenuApp::syncSideRailTitleIcons() {
                     btn->setGiftTexture(nullptr);
                 }
                 const bool tint =
-                    switchu::siderail::titlePackTintEnabled(m_sideRail, tid);
+                    switchu::siderail::titlePackTintEffective(m_sideRail, tid);
                 if (nxui::Texture* tex = loadRailFace(tid, tint))
                     m_sidebar.setTitleIcon(tid, tex, titleContrast(tid));
                 continue;
@@ -3412,7 +3406,7 @@ void WiiUMenuApp::syncSideRailTitleIcons() {
             if (!slot.isSystem() || slot.systemId >= switchu::siderail::SystemId::Count)
                 continue;
             // Custom SGDB/local icon for system chrome (same cache as titles).
-            // Follow global side-rail pack tint (unlike per-title opt-in).
+            // System chrome follows global side-rail pack tint.
             // Leave pack/WebP alone when there is no override.
             const std::uint64_t tid =
                 switchu::siderail::systemTitleId(slot.systemId);
@@ -10755,6 +10749,22 @@ void WiiUMenuApp::enterLockView(bool instant) {
         if (!compressed.empty()) {
             auto decoded = IconStreamer::decodeIconData(compressed);
             if (!decoded.rgba.empty() && decoded.w > 0 && decoded.h > 0) {
+                // Match the rail face: Follow + master pack tint bake HSL here too.
+                if (switchu::siderail::holdsTitle(m_sideRail, suspendedId)
+                    && switchu::siderail::titlePackTintEffective(m_sideRail, suspendedId)) {
+                    const AppConfig::IconPackTint packTint =
+                        m_config.iconPackTintFor(resolvedIconPackId());
+                    switchu::icons::HslAdjust packHsl;
+                    packHsl.enabled = packTint.enabled;
+                    packHsl.flatten = packTint.flatten;
+                    packHsl.grayscale = packTint.grayscale;
+                    packHsl.hue = std::clamp(packTint.hue, 0.f, 1.f);
+                    packHsl.sat = std::clamp(packTint.sat, 0.f, 1.f);
+                    packHsl.light = std::clamp(packTint.light, 0.f, 1.f);
+                    if (packHsl.enabled)
+                        switchu::icons::applyHslAdjustToRgba(
+                            decoded.rgba.data(), decoded.w, decoded.h, packHsl);
+                }
                 gameIcon = std::move(decoded.rgba);
                 iconW = decoded.w;
                 iconH = decoded.h;

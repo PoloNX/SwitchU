@@ -329,10 +329,11 @@ void GameOptionsScreen::buildTabs() {
         }
         {
             SettingItem tint;
-            tint.label = i18n.tr("clock.rail_pack_tint", "Side rail pack tint");
+            tint.label = i18n.tr("siderail.follow_pack_tint",
+                                 "Follow Side rail pack tint");
             tint.description = i18n.tr(
-                "siderail.title_pack_tint_desc",
-                "Apply the active icon pack tint to this title on the side rail.");
+                "siderail.follow_pack_tint_desc",
+                "Tint this title when Side rail pack tint is on in the clock menu.");
             tint.type = ItemType::Toggle;
             tint.boolVal = m_game.railPackTint;
             tint.anim01 = tint.boolVal ? 1.f : 0.f;

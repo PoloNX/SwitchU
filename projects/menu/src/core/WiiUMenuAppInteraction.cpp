@@ -2894,6 +2894,9 @@ bool WiiUMenuApp::commitEditToRailTarget() {
         oSide[static_cast<std::size_t>(dest)] = overflow;
     };
 
+    const bool pinFromGrid = placing.isTitle() && !m_editFromRail;
+    const bool keepFollow = placing.isTitle()
+        && switchu::siderail::titlePackTintEnabled(m_sideRail, placing.titleId);
     if (placing.isTitle()) {
         switchu::siderail::clearTitle(m_sideRail, placing.titleId);
         auto stripSlots = [&](std::vector<std::uint64_t>& slots) {
@@ -2948,6 +2951,13 @@ bool WiiUMenuApp::commitEditToRailTarget() {
                 switchu::siderail::Slot::makeEmpty();
         }
         dest = placing;
+    }
+
+    // New grid pins Follow the rail tint; rail moves keep the prior Follow flag.
+    // clearTitle() drops the flag, so restore it after the pin lands.
+    if (placing.isTitle()) {
+        if (pinFromGrid || keepFollow)
+            switchu::siderail::setTitlePackTint(m_sideRail, placing.titleId, true);
     }
 
     // Prevent exitEditMode from restoring the held origin slot.
@@ -3251,11 +3261,10 @@ void WiiUMenuApp::showRailTitleOptions(std::uint64_t titleId, nxui::Texture* ico
         syncSideRailTitleIcons();
         saveMenuLayout();
         if (m_gameOptions && m_gameOptions->isActive()) {
-            if (on) {
-                if (nxui::Texture* tinted = sideRailTintedTitleFace(titleId))
-                    m_gameOptions->setHeaderIcon(tinted);
+            if (nxui::Texture* tinted = sideRailTintedTitleFace(titleId)) {
+                m_gameOptions->setHeaderIcon(tinted);
             } else {
-                // Fall back to square / catalog face without pack HSL.
+                // Follow off, or master pack tint off — show the authored face.
                 auto art = buildArtworkState(titleId, 0);
                 if (art.squareThumb)
                     m_gameOptions->setHeaderIcon(art.squareThumb);
@@ -3386,13 +3395,7 @@ void WiiUMenuApp::showSystemRailOptions(switchu::siderail::SystemId sysId) {
         if (m_sideRail.usePackTint == on)
             return;
         m_sideRail.usePackTint = on;
-        for (int i = 0; i < static_cast<int>(switchu::siderail::SystemId::Count); ++i) {
-            const std::uint64_t tid = switchu::siderail::systemTitleId(
-                static_cast<switchu::siderail::SystemId>(i));
-            m_sideRailTitleIcons.erase(tid);
-            m_sideRailTitleContrastMasks.erase(tid);
-            m_sideRailTitleIconKeys.erase(tid);
-        }
+        invalidateSideRailPackTintedFaces();
         applySideRailState(false);
         saveMenuLayout();
     });
@@ -3493,13 +3496,7 @@ void WiiUMenuApp::showSideRailOptions() {
             : i18n.tr("siderail.pack_tint_on", "Pack tint: Off"),
         [this]() {
             m_sideRail.usePackTint = !m_sideRail.usePackTint;
-            for (int i = 0; i < static_cast<int>(switchu::siderail::SystemId::Count); ++i) {
-                const std::uint64_t tid = switchu::siderail::systemTitleId(
-                    static_cast<switchu::siderail::SystemId>(i));
-                m_sideRailTitleIcons.erase(tid);
-                m_sideRailTitleContrastMasks.erase(tid);
-                m_sideRailTitleIconKeys.erase(tid);
-            }
+            invalidateSideRailPackTintedFaces();
             applySideRailState(false);
             saveMenuLayout();
         }, true
@@ -4453,9 +4450,8 @@ void WiiUMenuApp::showGameContextMenu(GlossyIcon* icon) {
         syncSideRailTitleIcons();
         saveMenuLayout();
         if (m_gameOptions && m_gameOptions->isActive()) {
-            if (on) {
-                if (nxui::Texture* tinted = sideRailTintedTitleFace(titleId))
-                    m_gameOptions->setHeaderIcon(tinted);
+            if (nxui::Texture* tinted = sideRailTintedTitleFace(titleId)) {
+                m_gameOptions->setHeaderIcon(tinted);
             } else {
                 auto art = buildArtworkState(titleId, 0);
                 if (art.squareThumb)

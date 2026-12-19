@@ -85,8 +85,9 @@ struct State {
     Side left{};
     Side right{};
     /// When true, system pack glyphs follow icon-pack HSL tint.
+    /// Title pins that Follow also tint only while this is on.
     bool usePackTint = true;
-    /// Title pins that opt into pack HSL on the rail (absent = off).
+    /// Title pins that Follow Side rail pack tint (absent = off).
     std::unordered_set<std::uint64_t> titlePackTint;
 };
 
@@ -130,8 +131,10 @@ bool holdsTitle(const State& state, std::uint64_t titleId);
 /// Remove every rail pin of this title (exclusive placement).
 /// Also clears per-title pack-tint opt-in.
 bool clearTitle(State& state, std::uint64_t titleId);
-/// Per-title rail pack tint (default off).
+/// Per-title Follow flag (default off for existing pins).
 bool titlePackTintEnabled(const State& state, std::uint64_t titleId);
+/// True when this title should actually bake pack HSL (Follow + master on).
+bool titlePackTintEffective(const State& state, std::uint64_t titleId);
 void setTitlePackTint(State& state, std::uint64_t titleId, bool enabled);
 /// True if the system button appears on a rail.
 bool holdsSystem(const State& state, SystemId id);
