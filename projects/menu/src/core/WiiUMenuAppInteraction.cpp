@@ -2626,10 +2626,12 @@ void WiiUMenuApp::activateRailTitle(std::uint64_t titleId) {
     }
 #endif
 
+#ifdef SWITCHU_MENU
     if (m_launcher.isAppSuspended(titleId)) {
         resumeSuspendedApplication(titleId, entry->title);
         return;
     }
+#endif
     if (!entry->isLaunchable()) {
         m_audio.playSfx(Sfx::ModalShow);
         return;
