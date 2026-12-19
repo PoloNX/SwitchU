@@ -2330,6 +2330,21 @@ bool WiiUMenuApp::infiniteScrollActive() const {
 void WiiUMenuApp::restoreHomeLayoutMenuFocus() {
     if (m_homeLayoutMenu && m_homeLayoutMenu->isActive())
         focusManager().setFocus(m_homeLayoutMenu.get());
+    syncHomeLayoutMenuTitlePill();
+}
+
+void WiiUMenuApp::syncHomeLayoutMenuTitlePill() {
+    if (!m_titlePill)
+        return;
+    if (!m_homeLayoutMenu || !m_homeLayoutMenu->isActive())
+        return;
+    const std::string caption = m_homeLayoutMenu->focusedIconCaption();
+    if (caption.empty()) {
+        m_titlePill->hideAnimated();
+        return;
+    }
+    m_titlePill->setText(caption);
+    m_titlePill->setVisible(true);
 }
 
 void WiiUMenuApp::showHomeLayoutMenu() {
@@ -2584,6 +2599,7 @@ void WiiUMenuApp::showHomeLayoutMenu() {
         std::move(items));
     focusManager().setFocus(m_homeLayoutMenu.get());
     updateCursor();
+    syncHomeLayoutMenuTitlePill();
 }
 
 void WiiUMenuApp::wireClockNavigation() {
@@ -9549,7 +9565,10 @@ void WiiUMenuApp::buildGrid() {
     m_homeLayoutMenu->setFont(&m_fontNormal);
     m_homeLayoutMenu->setSmallFont(&m_fontSmall);
     m_homeLayoutMenu->setTheme(&m_theme);
-    m_homeLayoutMenu->onNavigate([this]() { m_audio.playSfx(Sfx::Navigate); });
+    m_homeLayoutMenu->onNavigate([this]() {
+        m_audio.playSfx(Sfx::Navigate);
+        syncHomeLayoutMenuTitlePill();
+    });
     m_homeLayoutMenu->onActivate([this]() { m_audio.playSfx(Sfx::Activate); });
     m_homeLayoutMenu->onClose([this]() {
         m_audio.playSfx(Sfx::ModalHide);
@@ -13220,8 +13239,10 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
     bool dialogActiveNow = (m_dialog && m_dialog->isActive());
     const bool textEntryActive = m_textEntry && m_textEntry->isActive();
     if (!debugTouchBlocked && !textEntryActive &&
-        m_homeLayoutMenu && m_homeLayoutMenu->isActive())
+        m_homeLayoutMenu && m_homeLayoutMenu->isActive()) {
         m_homeLayoutMenu->handleTouch(app().input());
+        syncHomeLayoutMenuTitlePill();
+    }
     if (!debugTouchBlocked && !textEntryActive &&
         m_contextMenu && m_contextMenu->isActive())
         m_contextMenu->handleTouch(app().input());

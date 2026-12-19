@@ -33,7 +33,7 @@ const char* systemLabelKey(SystemId id) {
         case SystemId::Album:       return "sidebar.album";
         case SystemId::MiiEditor:   return "sidebar.mii_editor";
         case SystemId::Controllers: return "sidebar.controllers";
-        case SystemId::Sleep:       return "sidebar.sleep";
+        case SystemId::Sleep:       return "sidebar.power";
         case SystemId::ThemeShop:   return "sidebar.theme_shop";
         case SystemId::Settings:    return "sidebar.settings";
         case SystemId::Count:       break;
@@ -46,7 +46,7 @@ const char* systemLabelFallback(SystemId id) {
         case SystemId::Album:       return "Album";
         case SystemId::MiiEditor:   return "Mii Editor";
         case SystemId::Controllers: return "Controllers";
-        case SystemId::Sleep:       return "Sleep";
+        case SystemId::Sleep:       return "Power";
         case SystemId::ThemeShop:   return "Theme Shop";
         case SystemId::Settings:    return "Settings";
         case SystemId::Count:       break;

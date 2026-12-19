@@ -105,6 +105,17 @@ inline SystemHome stockSystemHome(SystemId id) {
     return {};
 }
 
+/// Siderail toggle grid: stock left column then right, interleaved for halfWidth pairs.
+/// Album | Controllers, Mii Editor | Theme Shop, Settings | Power.
+inline constexpr SystemId kStockToggleOrder[] = {
+    SystemId::Album,
+    SystemId::Controllers,
+    SystemId::MiiEditor,
+    SystemId::ThemeShop,
+    SystemId::Settings,
+    SystemId::Sleep,
+};
+
 /// Default: classic 3+3 chrome, two free slots per side.
 inline State makeDefaultState() {
     State s;

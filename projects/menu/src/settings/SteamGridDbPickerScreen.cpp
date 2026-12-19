@@ -283,6 +283,10 @@ void SteamGridDbPickerScreen::cardMetrics(float& outW, float& outH, float& outGa
         else
             outH = outW / aspect;
     }
+
+    // Files: keep filenames under the thumbnail instead of overlaying the art.
+    if (m_source == Source::Files)
+        outGapY = std::max(outGapY, 24.f);
 }
 
 int SteamGridDbPickerScreen::perPage() const {
@@ -1193,7 +1197,7 @@ void SteamGridDbPickerScreen::onRender(nxui::Renderer& renderer) {
             renderer.drawRoundedRect(card.shrunk(10.f),
                                      m_theme->panelHighlight.withAlpha(0.10f), 10.f);
         }
-        // Dimension / filename strip on the focused card (and always for Files).
+        // Files: filename sits under the thumbnail. SGDB: dimensions overlay the focused card.
         const bool focused = m_chromeFocus == ChromeFocus::Gallery && index == m_selected;
         if (bodyFont && (focused || filesMode)) {
             std::string caption;
@@ -1206,19 +1210,29 @@ void SteamGridDbPickerScreen::onRender(nxui::Renderer& renderer) {
             }
             if (!caption.empty()) {
                 constexpr float kNameScale = 0.62f;
-                const float maxW = card.width - 16.f;
+                const float maxW = card.width - 8.f;
                 if (bodyFont->measure(caption).x * kNameScale > maxW) {
                     while (caption.size() > 1
                            && bodyFont->measure(caption + "…").x * kNameScale > maxW)
                         caption.pop_back();
                     caption += "…";
                 }
+                const float tw = bodyFont->measure(caption).x * kNameScale;
                 const float th = bodyFont->measure(caption).y * kNameScale;
-                const nxui::Rect strip{card.x + 5.f, card.bottom() - th - 10.f,
-                                       card.width - 10.f, th + 7.f};
-                renderer.drawRoundedRect(strip, nxui::Color(0.f, 0.f, 0.f, 0.58f), 7.f);
-                renderer.drawText(caption, {strip.x + 6.f, strip.y + 3.5f}, bodyFont,
-                                  nxui::Color::white(), kNameScale);
+                if (filesMode) {
+                    renderer.drawText(
+                        caption,
+                        {card.x + (card.width - tw) * 0.5f, card.bottom() + 4.f},
+                        bodyFont,
+                        focused ? m_theme->textPrimary : m_theme->textSecondary,
+                        kNameScale);
+                } else {
+                    const nxui::Rect strip{card.x + 5.f, card.bottom() - th - 10.f,
+                                           card.width - 10.f, th + 7.f};
+                    renderer.drawRoundedRect(strip, nxui::Color(0.f, 0.f, 0.f, 0.58f), 7.f);
+                    renderer.drawText(caption, {strip.x + 6.f, strip.y + 3.5f}, bodyFont,
+                                      nxui::Color::white(), kNameScale);
+                }
             }
         }
         if (focused)

@@ -252,6 +252,18 @@ void HomeLayoutMenu::show(const nxui::Rect& anchor, std::string title,
     setVisible(true);
 }
 
+std::string HomeLayoutMenu::focusedIconCaption() const {
+    if (!m_active || m_selected < 0
+        || m_selected >= static_cast<int>(m_items.size()))
+        return {};
+    const auto& item = m_items[static_cast<std::size_t>(m_selected)];
+    if (item.kind != Kind::IconRow || item.icons.empty())
+        return {};
+    if (m_dualHalf < 0 || m_dualHalf >= static_cast<int>(item.icons.size()))
+        return {};
+    return item.icons[static_cast<std::size_t>(m_dualHalf)].label;
+}
+
 void HomeLayoutMenu::refreshItems(std::vector<Item> items) {
     const int keep = m_selected;
     m_items = std::move(items);
@@ -500,7 +512,20 @@ void HomeLayoutMenu::handleTouch(nxui::Input& input) {
             m_touchItem = i;
             m_selected = i;
             auto& item = m_items[static_cast<std::size_t>(i)];
-            if (item.kind == Kind::DualStepper) {
+            if (item.kind == Kind::IconRow && !item.icons.empty()) {
+                const float chipsRegion = iconChipsRegionLeft(row, item.label);
+                const int n = static_cast<int>(item.icons.size());
+                int hit = m_dualHalf;
+                for (int c = 0; c < n; ++c) {
+                    if (iconChipRect(row, c, n, chipsRegion).expanded(4.f).contains(
+                            input.touchX(), input.touchY())) {
+                        hit = c;
+                        break;
+                    }
+                }
+                m_dualHalf = std::clamp(hit, 0, n - 1);
+                m_touchDualHalf = m_dualHalf;
+            } else if (item.kind == Kind::DualStepper) {
                 const nxui::Rect left = dualLeftWell(row);
                 const nxui::Rect right = dualRightWell(row);
                 m_touchDualHalf = right.expanded(4.f).contains(

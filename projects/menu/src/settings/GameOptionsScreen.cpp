@@ -343,6 +343,32 @@ void GameOptionsScreen::buildTabs() {
             };
             rail.items.push_back(std::move(tint));
         }
+        for (const auto& entry : m_game.systemVisibility) {
+            SettingItem row;
+            row.label = entry.label;
+            row.description = entry.visible
+                ? i18n.tr("siderail.shown_desc", "Shown on the side rails.")
+                : i18n.tr("siderail.hidden_desc",
+                          "Hidden — turn on to restore to a free rail slot.");
+            row.type = ItemType::Toggle;
+            row.boolVal = entry.visible;
+            row.anim01 = row.boolVal ? 1.f : 0.f;
+            row.halfWidth = true;
+            row.compactRow = true;
+            const int sysIndex = entry.systemIndex;
+            row.onChange = [this, sysIndex](SettingItem& self) {
+                if (m_systemVisibilityCb)
+                    m_systemVisibilityCb(sysIndex, self.boolVal);
+                for (auto& e : m_game.systemVisibility) {
+                    if (e.systemIndex == sysIndex) {
+                        e.visible = self.boolVal;
+                        break;
+                    }
+                }
+                rebuildTabsPreservingFocus();
+            };
+            rail.items.push_back(std::move(row));
+        }
         m_tabs.push_back(std::move(rail));
     }
 

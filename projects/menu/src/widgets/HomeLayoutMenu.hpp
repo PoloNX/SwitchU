@@ -58,6 +58,8 @@ public:
     void hide(bool notify = true);
     bool isActive() const { return m_active; }
     void refreshItems(std::vector<Item> items);
+    /// Focused hidden-system chip label, or empty when that row is not focused.
+    std::string focusedIconCaption() const;
 
     void handleTouch(nxui::Input& input);
     void update(float dt) override;

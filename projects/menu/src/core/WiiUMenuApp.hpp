@@ -167,6 +167,7 @@ private:
     void wireClockNavigation();
     void showHomeLayoutMenu();
     void restoreHomeLayoutMenuFocus();
+    void syncHomeLayoutMenuTitlePill();
     bool infiniteScrollActive() const;
     void focusHomeGridFallback();
     void ensureHomeTitleFocus(std::uint64_t preferredTitleId = 0);
@@ -677,6 +678,8 @@ private:
     void showSideRailOptions();
     void showSystemRailOptions(switchu::siderail::SystemId sysId);
     void showRailTitleOptions(std::uint64_t titleId, nxui::Texture* icon);
+    void fillSideRailSystemVisibility(GameOptionsScreen::GameInfo& game) const;
+    void bindSideRailSystemVisibility();
     void activateRailTitle(std::uint64_t titleId);
     bool isRailButton(nxui::Widget* w) const;
     bool resolveFocusedRailSlot(int& side, int& slotIndex) const;

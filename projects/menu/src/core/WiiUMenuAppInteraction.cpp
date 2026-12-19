@@ -1788,6 +1788,12 @@ void WiiUMenuApp::wireFocusCallback() {
         if (!suppressSfx)
             m_audio.playSfx(Sfx::Navigate);
 
+        if (m_homeLayoutMenu && m_homeLayoutMenu->isActive()
+            && cur == m_homeLayoutMenu.get()) {
+            syncHomeLayoutMenuTitlePill();
+            return;
+        }
+
         if (cur && cur->tag() == "glossy_icon") {
             m_grid->focusManager().setFocus(cur);
             auto* icon = static_cast<GlossyIcon*>(cur);
@@ -3228,6 +3234,7 @@ void WiiUMenuApp::showRailTitleOptions(std::uint64_t titleId, nxui::Texture* ico
         game.icon = game.art.systemIconThumb;
     if (nxui::Texture* tinted = sideRailTintedTitleFace(titleId))
         game.icon = tinted;
+    fillSideRailSystemVisibility(game);
     game.onLandscapeHome = isTitleOnLandscapeHome(titleId);
     game.onPortraitHome = m_folderStore.isOnHome(
         titleId, switchu::folders::FolderStore::HomeSurface::Portrait);
@@ -3277,6 +3284,7 @@ void WiiUMenuApp::showRailTitleOptions(std::uint64_t titleId, nxui::Texture* ico
             }
         }
     });
+    bindSideRailSystemVisibility();
     m_gameOptions->onLandscapeHomeChange([this, titleId](bool on) {
         if (!on) {
             // Leaving HOME while on a rail clears the pin.
@@ -3325,6 +3333,50 @@ void WiiUMenuApp::showRailTitleOptions(std::uint64_t titleId, nxui::Texture* ico
     m_audio.playSfx(Sfx::ModalShow);
 }
 
+void WiiUMenuApp::fillSideRailSystemVisibility(GameOptionsScreen::GameInfo& game) const {
+    auto& i18n = nxui::I18n::instance();
+    game.systemVisibility.clear();
+    for (const auto id : switchu::siderail::kStockToggleOrder) {
+        GameOptionsScreen::GameInfo::SystemVisibility row;
+        row.systemIndex = static_cast<int>(id);
+        row.label = i18n.tr(switchu::siderail::systemLabelKey(id),
+                            switchu::siderail::systemLabelFallback(id));
+        row.visible = switchu::siderail::holdsSystem(m_sideRail, id);
+        game.systemVisibility.push_back(std::move(row));
+    }
+}
+
+void WiiUMenuApp::bindSideRailSystemVisibility() {
+    if (!m_gameOptions)
+        return;
+    m_gameOptions->onSystemVisibilityChange([this](int sysIndex, bool visible) {
+        if (sysIndex < 0
+            || sysIndex >= static_cast<int>(switchu::siderail::SystemId::Count))
+            return;
+        const auto id = static_cast<switchu::siderail::SystemId>(sysIndex);
+        if (visible) {
+            if (!switchu::siderail::restoreSystem(m_sideRail, id))
+                return;
+        } else {
+            switchu::siderail::clearSystem(m_sideRail, id);
+        }
+        applySideRailState(false);
+        saveMenuLayout();
+        // Remount replaces AppletButton widgets — refresh return focus.
+        if (switchu::siderail::isSystemTitleId(m_gameOptionsTitleId)) {
+            const auto opener =
+                switchu::siderail::systemIdFromTitleId(m_gameOptionsTitleId);
+            if (AppletButton* btn = m_sidebar.findButtonForSystem(opener))
+                m_dialogReturnFocus = btn;
+            else
+                m_dialogReturnFocus = nullptr;
+        } else if (m_gameOptionsTitleId != 0) {
+            if (AppletButton* btn = m_sidebar.findButtonForTitle(m_gameOptionsTitleId))
+                m_dialogReturnFocus = btn;
+        }
+    });
+}
+
 void WiiUMenuApp::showSystemRailOptions(switchu::siderail::SystemId sysId) {
     if (!m_gameOptions || sysId >= switchu::siderail::SystemId::Count)
         return;
@@ -3351,15 +3403,7 @@ void WiiUMenuApp::showSystemRailOptions(switchu::siderail::SystemId sysId) {
         game.icon = game.art.squareThumb;
     else if (game.art.systemIconThumb)
         game.icon = game.art.systemIconThumb;
-    for (int i = 0; i < static_cast<int>(switchu::siderail::SystemId::Count); ++i) {
-        const auto id = static_cast<switchu::siderail::SystemId>(i);
-        GameOptionsScreen::GameInfo::SystemVisibility row;
-        row.systemIndex = i;
-        row.label = i18n.tr(switchu::siderail::systemLabelKey(id),
-                            switchu::siderail::systemLabelFallback(id));
-        row.visible = switchu::siderail::holdsSystem(m_sideRail, id);
-        game.systemVisibility.push_back(std::move(row));
-    }
+    fillSideRailSystemVisibility(game);
 
     m_dialogReturnFocus = focusManager().current();
     m_gameOptions->setGame(game);
@@ -3370,29 +3414,7 @@ void WiiUMenuApp::showSystemRailOptions(switchu::siderail::SystemId sysId) {
             focusManager().setFocus(m_dialogReturnFocus);
         enterEditModeFromRail();
     });
-    m_gameOptions->onSystemVisibilityChange([this](int sysIndex, bool visible) {
-        if (sysIndex < 0
-            || sysIndex >= static_cast<int>(switchu::siderail::SystemId::Count))
-            return;
-        const auto id = static_cast<switchu::siderail::SystemId>(sysIndex);
-        if (visible) {
-            if (!switchu::siderail::restoreSystem(m_sideRail, id))
-                return;
-        } else {
-            switchu::siderail::clearSystem(m_sideRail, id);
-        }
-        applySideRailState(false);
-        saveMenuLayout();
-        // Remount replaces AppletButton widgets — refresh return focus.
-        if (switchu::siderail::isSystemTitleId(m_gameOptionsTitleId)) {
-            const auto opener =
-                switchu::siderail::systemIdFromTitleId(m_gameOptionsTitleId);
-            if (AppletButton* btn = m_sidebar.findButtonForSystem(opener))
-                m_dialogReturnFocus = btn;
-            else
-                m_dialogReturnFocus = nullptr;
-        }
-    });
+    bindSideRailSystemVisibility();
     m_gameOptions->onRailPackTintChange([this](bool on) {
         if (m_sideRail.usePackTint == on)
             return;
@@ -4327,6 +4349,7 @@ void WiiUMenuApp::showGameContextMenu(GlossyIcon* icon) {
         game.railPackTint = switchu::siderail::titlePackTintEnabled(m_sideRail, titleId);
         if (nxui::Texture* tinted = sideRailTintedTitleFace(titleId))
             game.icon = tinted;
+        fillSideRailSystemVisibility(game);
     }
 
     auto buildFolderEntries = [this, titleId]() {
@@ -4471,6 +4494,7 @@ void WiiUMenuApp::showGameContextMenu(GlossyIcon* icon) {
             }
         }
     });
+    bindSideRailSystemVisibility();
     m_gameOptions->onGiftWrapNewInstallsChange([this](bool enabled) {
         setGiftWrapNewInstalls(enabled);
     });
