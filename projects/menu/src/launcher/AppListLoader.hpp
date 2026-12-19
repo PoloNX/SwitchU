@@ -40,7 +40,10 @@ class AppListLoader {
 public:
     using PendingTransform = std::function<void(std::vector<PendingApp>&)>;
     // preferPoster: load SteamGridDB Poster (tall cover) when present, else icon.
-    static std::vector<uint8_t> loadIconData(uint64_t titleId, bool preferPoster = false);
+    // cols/rows: tile span of the consumer. Only a 2x2 span reads slot_2x2.img;
+    // the default 1x1 (lock screen, folders, peeks) never does.
+    static std::vector<uint8_t> loadIconData(uint64_t titleId, bool preferPoster = false,
+                                             int cols = 1, int rows = 1);
 
     // Streaming path: fetch apps and hand compressed icon data to the streamer.
     void load(GridModel& model, IconStreamer& streamer);

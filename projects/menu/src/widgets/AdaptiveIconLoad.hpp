@@ -98,4 +98,10 @@ struct MatchThemePivots {
 MatchThemePivots computeMatchThemePivots(float meanH, float meanS, float meanL,
                                         float accentH, float accentS, float accentL);
 
+/// In-place HSL shift for RGBA8 buffers (no-op unless adj.enabled).
+void applyHslAdjustToRgba(std::uint8_t* rgba, int w, int h, const HslAdjust& adj);
+
+/// White×alpha luminance twin for Adaptive icon contrast (colour rail faces).
+void buildColourContrastMaskInPlace(std::uint8_t* rgba, int w, int h);
+
 } // namespace switchu::icons

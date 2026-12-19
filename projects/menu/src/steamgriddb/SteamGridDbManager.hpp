@@ -123,7 +123,8 @@ public:
     static ApplyResult applyCandidate(const BrowseResult& browse,
                                       const Candidate& candidate,
                                       const ProgressCallback& onProgress = {},
-                                      const AbortCheck& shouldAbort = {});
+                                      const AbortCheck& shouldAbort = {},
+                                      int slotCols = 0, int slotRows = 0);
     /// Clear cached art. Pass ArtworkKind::None to clear all kinds.
     static bool clearArtwork(std::uint64_t titleId, ArtworkKind kind);
     /// Delete *.rgba-cache / *.fit*.rgba-cache under kCacheRoot (art files kept).
@@ -151,6 +152,52 @@ public:
     static void clearHeroPresentation(std::uint64_t titleId);
     /// Drop hero *.rgba-cache sidecars for this title (source hero.img kept).
     static int clearHeroDecodeCaches(std::uint64_t titleId);
+    /// Drop every *.rgba-cache sidecar for one source file under the title dir.
+    static int clearFileDecodeCaches(std::uint64_t titleId, const char* fileName);
+
+    /// Single-row Poster crop (separate from tall-tile 2x3 slot presentation).
+    static HeroPresentation posterPresentation(std::uint64_t titleId);
+    static void savePosterPresentation(std::uint64_t titleId,
+                                       const HeroPresentation& presentation);
+    static bool hasPosterPresentation(std::uint64_t titleId);
+    static void clearPosterPresentation(std::uint64_t titleId);
+
+    /// Last art picker tab for this title: "sgdb" (default) or "local".
+    static std::string lastArtSource(std::uint64_t titleId);
+    static void saveLastArtSource(std::uint64_t titleId, const std::string& source);
+
+    /// Per tile-size crop (metadata sizeSlots["CxR"].presentation). Separate from
+    /// the backdrop heroPresentation above.
+    static HeroPresentation slotPresentation(std::uint64_t titleId, int cols, int rows);
+    static bool hasSlotPresentation(std::uint64_t titleId, int cols, int rows);
+    static void saveSlotPresentation(std::uint64_t titleId, int cols, int rows,
+                                     const HeroPresentation& presentation);
+    static void clearSlotPresentation(std::uint64_t titleId, int cols, int rows);
+    /// Override image for one tile size; empty when none is set or the file is missing.
+    /// Deterministic slot_CxR.img path (may not exist).
+    static std::string slotOverrideFilePath(std::uint64_t titleId, int cols, int rows);
+    static std::string slotOverridePath(std::uint64_t titleId, int cols, int rows);
+    static bool hasSlotOverride(std::uint64_t titleId, int cols, int rows);
+    /// Removes the override file and its presentation for one tile size.
+    static bool clearSlotOverride(std::uint64_t titleId, int cols, int rows);
+    struct SlotInfo {
+        std::string overridePath; // empty when no override file
+        bool hasPresentation = false;
+        HeroPresentation presentation;
+    };
+    /// Override path + crop for one tile size from a single metadata read.
+    static SlotInfo slotInfo(std::uint64_t titleId, int cols, int rows);
+    /// Override → family parent → family fallback (wide: hero). Empty when no art.
+    static std::string slotSourcePath(std::uint64_t titleId, int cols, int rows);
+    /// Clears the parent file and every sizeSlots child of its family.
+    static bool clearParentArtwork(std::uint64_t titleId, ArtworkKind kind);
+
+    /// Copy a validated local file into the parent kind, or into the slot override
+    /// when cols/rows are > 0. WebP is stored as PNG.
+    static ApplyResult applyLocalFile(std::uint64_t titleId, const std::string& localPath,
+                                      ArtworkKind destKind, int cols = 0, int rows = 0,
+                                      const ProgressCallback& onProgress = {},
+                                      const AbortCheck& shouldAbort = {});
 
     static constexpr const char* kCacheRoot = "sdmc:/config/SwitchU/steamgriddb";
     static std::string heroPath(std::uint64_t titleId);

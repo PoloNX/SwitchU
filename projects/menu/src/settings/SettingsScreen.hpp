@@ -95,6 +95,12 @@ public:
     void onSteamGridDbHeroBlurChange(IntCb cb) {
         m_steamGridDbHeroBlurCb = std::move(cb);
     }
+    void onSteamGridDbHeroBlurPreviewChange(BoolCb cb) {
+        m_steamGridDbHeroBlurPreviewCb = std::move(cb);
+    }
+    void setHeroBlurPreviewState(bool enabled) {
+        m_steamGridDbHeroBlurPreview = enabled;
+    }
     void onSteamGridDbApiKeyRequest(VoidCb cb) { m_steamGridDbApiKeyCb = std::move(cb); }
     void onSteamGridDbScrapeRequest(VoidCb cb) { m_steamGridDbScrapeCb = std::move(cb); }
     void onSteamGridDbScanKindsChange(std::function<void(bool, bool, bool, bool)> cb) {
@@ -244,6 +250,7 @@ private:
     BoolCb m_steamGridDbLogoInLineCb;
     IntCb m_steamGridDbHeroQualityCb;
     IntCb m_steamGridDbHeroBlurCb;
+    BoolCb m_steamGridDbHeroBlurPreviewCb;
     VoidCb m_steamGridDbApiKeyCb;
     VoidCb m_steamGridDbScrapeCb;
     std::function<void(bool, bool, bool, bool)> m_steamGridDbScanKindsCb;
@@ -285,6 +292,7 @@ private:
     bool m_steamGridDbShowLogoInDynamicLine = true;
     int m_steamGridDbHeroQuality = 2;
     int m_steamGridDbHeroBlur = 0;
+    bool m_steamGridDbHeroBlurPreview = false;
     bool m_steamGridDbScanHeroes = true;
     bool m_steamGridDbScanLogos = true;
     bool m_steamGridDbScanPosters = true;

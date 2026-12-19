@@ -1052,11 +1052,11 @@ void drawTransferProgressTrack(nxui::Renderer& ren,
 } // namespace
 
 bool ThemeShopScreen::isThemesTab() const {
-    return m_tabIndex == 0;
+    return m_tabIndex == 1;
 }
 
 bool ThemeShopScreen::isIconsTab() const {
-    return m_tabIndex == 1;
+    return m_tabIndex == 2;
 }
 
 bool ThemeShopScreen::isInstalledTab() const {
@@ -1134,13 +1134,14 @@ int ThemeShopScreen::topRailSlotCount() const {
 
 TabbedOverlayScreen::TabGlyph ThemeShopScreen::topRailSlotGlyph(int slot) const {
     switch (slot) {
-    case 0: return TabGlyph::Themes;
-    case 1: return TabGlyph::ThemeShop;
-    case 2: return TabGlyph::ThemeIcons;
-    case 3: return TabGlyph::IconShop;
-    case 4: return TabGlyph::Sounds;
-    case 5: return TabGlyph::Interface;
-    case 6: return TabGlyph::LockScreen;
+    case 0: return TabGlyph::Customize;
+    case 1: return TabGlyph::Themes;
+    case 2: return TabGlyph::ThemeShop;
+    case 3: return TabGlyph::ThemeIcons;
+    case 4: return TabGlyph::IconShop;
+    case 5: return TabGlyph::Sounds;
+    case 6: return TabGlyph::Interface;
+    case 7: return TabGlyph::LockScreen;
     default: return TabGlyph::None;
     }
 }
@@ -1150,22 +1151,25 @@ std::string ThemeShopScreen::topRailSlotTitle(int slot) const {
     switch (slot) {
     case 0:
         return (m_tabs.size() > 0) ? m_tabs[0].name
-            : i18n.tr("themeshop.tabs.themes", "Themes");
+            : i18n.tr("themeshop.tabs.customize", "Customize");
     case 1:
-        return i18n.tr("themeshop.themes.shop_item", "Theme Shop");
-    case 2:
         return (m_tabs.size() > 1) ? m_tabs[1].name
-            : i18n.tr("themeshop.tabs.icons", "Icons");
+            : i18n.tr("themeshop.tabs.themes", "Themes");
+    case 2:
+        return i18n.tr("themeshop.themes.shop_item", "Theme Shop");
     case 3:
-        return i18n.tr("themeshop.icons.shop_item", "Icon Shop");
-    case 4:
         return (m_tabs.size() > 2) ? m_tabs[2].name
-            : i18n.tr("themeshop.tabs.sounds", "Sounds");
+            : i18n.tr("themeshop.tabs.icons", "Icons");
+    case 4:
+        return i18n.tr("themeshop.icons.shop_item", "Icon Shop");
     case 5:
         return (m_tabs.size() > 3) ? m_tabs[3].name
-            : i18n.tr("themeshop.tabs.interface", "Interface");
+            : i18n.tr("themeshop.tabs.sounds", "Sounds");
     case 6:
         return (m_tabs.size() > 4) ? m_tabs[4].name
+            : i18n.tr("themeshop.tabs.interface", "Interface");
+    case 7:
+        return (m_tabs.size() > 5) ? m_tabs[5].name
             : i18n.tr("themeshop.tabs.lock_screen", "Lock Screen");
     default:
         return {};
@@ -1183,14 +1187,17 @@ void ThemeShopScreen::activateTopRailSlot(int slot) {
         return;
     int tabIndex = 0;
     bool shopBranch = false;
-    if (slot <= 1) {
-        tabIndex = 0;
-        shopBranch = (slot == 1);
-    } else if (slot <= 3) {
-        tabIndex = 1;
-        shopBranch = (slot == 3);
+    if (slot == 0) {
+        tabIndex = 0; // Customize
+        shopBranch = false;
+    } else if (slot <= 2) {
+        tabIndex = 1; // Themes / Theme Shop
+        shopBranch = (slot == 2);
+    } else if (slot <= 4) {
+        tabIndex = 2; // Icons / Icon Shop
+        shopBranch = (slot == 4);
     } else {
-        tabIndex = slot - 2;
+        tabIndex = slot - 2; // Sounds=5→3, Interface=6→4, Lock=7→5
         shopBranch = false;
     }
     focusRailSlot(tabIndex, shopBranch);
@@ -1216,8 +1223,8 @@ void ThemeShopScreen::focusRailSlot(int tabIndex, bool shopBranch) {
         closeDetail();
     }
     m_focusArea = FocusArea::Tabs;
-    m_shopBranchFocused = shopBranch && (tabIndex == 0 || tabIndex == 1);
-    if (tabIndex == 0 || tabIndex == 1) {
+    m_shopBranchFocused = shopBranch && (tabIndex == 1 || tabIndex == 2);
+    if (tabIndex == 1 || tabIndex == 2) {
         setActiveShelfMode(m_shopBranchFocused ? ShelfMode::Shop : ShelfMode::Installed);
         // setActiveShelfMode no-ops when that shelf was already in mode — still
         // rebuild when the parent tab itself changed (Themes ↔ Icons).
@@ -1229,16 +1236,18 @@ void ThemeShopScreen::focusRailSlot(int tabIndex, bool shopBranch) {
 }
 
 int ThemeShopScreen::currentRailFocusIndex() const {
-    // Visual order: Themes, Theme Shop, Icons, Icon Shop, Sounds, Interface, Lock…
+    // Visual order: Customize, Themes, Theme Shop, Icons, Icon Shop, Sounds…
     // Shelf mode counts even when focus is in content so L/R steps from the shop
     // you are viewing (not back onto the same shop again).
     const bool onShop = (m_shopBranchFocused
         || (showsShelfBranch() && activeShelfMode() == ShelfMode::Shop));
     if (m_tabIndex <= 0)
-        return onShop ? 1 : 0;
+        return 0; // Customize
     if (m_tabIndex == 1)
-        return onShop ? 3 : 2;
-    // After the two shop insets, remaining tabs are plain one-to-one.
+        return onShop ? 2 : 1;
+    if (m_tabIndex == 2)
+        return onShop ? 4 : 3;
+    // After Customize + two shop insets, remaining tabs are plain one-to-one.
     return m_tabIndex + 2;
 }
 
@@ -1252,12 +1261,15 @@ bool ThemeShopScreen::stepRailFocus(int delta) {
 
     int tabIndex = 0;
     bool shopBranch = false;
-    if (next <= 1) {
+    if (next == 0) {
         tabIndex = 0;
-        shopBranch = (next == 1);
-    } else if (next <= 3) {
+        shopBranch = false;
+    } else if (next <= 2) {
         tabIndex = 1;
-        shopBranch = (next == 3);
+        shopBranch = (next == 2);
+    } else if (next <= 4) {
+        tabIndex = 2;
+        shopBranch = (next == 4);
     } else {
         tabIndex = next - 2;
         shopBranch = false;
@@ -1283,14 +1295,14 @@ bool ThemeShopScreen::tabFocusCursorRect(nxui::Rect& outRect) const {
 }
 
 void ThemeShopScreen::onTabRailParentActivated(int tabIndex) {
-    if (tabIndex != 0 && tabIndex != 1)
+    if (tabIndex != 1 && tabIndex != 2)
         return;
     m_shopBranchFocused = false;
     setActiveShelfMode(ShelfMode::Installed);
 }
 
 bool ThemeShopScreen::onTabRailBranchActivated(int parentTabIndex) {
-    if (parentTabIndex != 0 && parentTabIndex != 1)
+    if (parentTabIndex != 1 && parentTabIndex != 2)
         return false;
     focusRailSlot(parentTabIndex, true);
     return true;
@@ -1578,6 +1590,149 @@ void ThemeShopScreen::activateDetailButton(int buttonIndex) {
     }
 }
 
+void ThemeShopScreen::stepCustomizePage(int delta) {
+    if (delta == 0)
+        return;
+    const int before = std::clamp(m_customizePage, 0, 1);
+    const int next = std::clamp(before + delta, 0, 1);
+    if (next == before)
+        return;
+    m_customizePage = next;
+    m_headerButtonIndex = next;
+    if (m_customizePageCb)
+        m_customizePageCb(m_customizePage);
+    m_contentIdx = 0;
+    m_scrollY = 0.f;
+    m_scrollTarget = 0.f;
+    m_contentStaggerT = 0.f;
+    if (m_navSfxCb)
+        m_navSfxCb();
+    rebuildCurrentTab();
+}
+
+bool ThemeShopScreen::customizeSubTabRects(const nxui::Rect& content,
+                                           nxui::Rect outRects[2]) const {
+    if (!outRects || !isCustomizeTab() || !m_smallFont)
+        return false;
+    // Match artwork search / SteamGridDB picker source tabs.
+    constexpr float kTabScale = 0.78f;
+    constexpr float kTabH = 36.f;
+    constexpr float kGap = 10.f;
+    auto& i18n = nxui::I18n::instance();
+    const std::string labels[2] = {
+        i18n.tr("themeshop.customize.page_wallpaper_font", "Wallpaper & Font"),
+        i18n.tr("themeshop.customize.page_palette", "Palette"),
+    };
+    float tabW[2] = {
+        measureTextCached(m_smallFont, labels[0]).x * kTabScale + 32.f,
+        measureTextCached(m_smallFont, labels[1]).x * kTabScale + 32.f,
+    };
+    const float startX = content.x + 16.f;
+    const float y = content.y + 8.f;
+    outRects[0] = {startX, y, tabW[0], kTabH};
+    outRects[1] = {startX + tabW[0] + kGap, y, tabW[1], kTabH};
+    return true;
+}
+
+void ThemeShopScreen::enterCustomizeSubTabsFocus() {
+    m_focusArea = FocusArea::Content;
+    m_contentFocusArea = ContentFocusArea::Header;
+    m_headerButtonIndex = std::clamp(m_customizePage, 0, 1);
+    m_contentIdx = 0;
+    m_scrollY = 0.f;
+    m_scrollTarget = 0.f;
+}
+
+bool ThemeShopScreen::customizeSubTabsFocused() const {
+    return isCustomizeTab()
+        && m_focusArea == FocusArea::Content
+        && m_contentFocusArea == ContentFocusArea::Header;
+}
+
+bool ThemeShopScreen::contentItemFocusActive() const {
+    if (customizeSubTabsFocused())
+        return false;
+    return m_focusArea == FocusArea::Content;
+}
+
+void ThemeShopScreen::drawCustomizeSubTabs(nxui::Renderer& ren,
+                                           const nxui::Rect& content,
+                                           float opacity) {
+    if (!m_theme || !m_smallFont || opacity < 0.01f)
+        return;
+    nxui::Rect rects[2]{};
+    if (!customizeSubTabRects(content, rects))
+        return;
+    auto& i18n = nxui::I18n::instance();
+    const std::string labels[2] = {
+        i18n.tr("themeshop.customize.page_wallpaper_font", "Wallpaper & Font"),
+        i18n.tr("themeshop.customize.page_palette", "Palette"),
+    };
+    constexpr float kTabScale = 0.78f;
+    constexpr float kTabRadius = 18.f;
+    const int selected = std::clamp(m_customizePage, 0, 1);
+    const bool tabsFocused = customizeSubTabsFocused();
+    const int focusIdx = std::clamp(m_headerButtonIndex, 0, 1);
+    for (int i = 0; i < 2; ++i) {
+        const bool on = (i == selected);
+        const bool chipFocus = tabsFocused && i == focusIdx;
+        const float emphasis = chipFocus ? 1.f : 0.f;
+        const float accentMix = chipFocus ? 1.f : (on ? 0.72f : 0.f);
+        auto style = switchu::ui::resolveActionButtonStyle(
+            m_theme, opacity, emphasis, accentMix);
+        switchu::ui::drawActionButtonChrome(ren, rects[i], kTabRadius, style);
+        const nxui::Vec2 size = measureTextCached(m_smallFont, labels[i]);
+        const float tw = size.x * kTabScale;
+        const float th = size.y * kTabScale;
+        ren.drawText(labels[i],
+                     {rects[i].x + (rects[i].width - tw) * 0.5f,
+                      rects[i].y + (rects[i].height - th) * 0.5f},
+                     m_smallFont,
+                     m_theme->textPrimary.withAlpha(0.98f * opacity),
+                     kTabScale);
+    }
+    if (tabsFocused)
+        m_focusCursor.moveTo(rects[focusIdx].expanded(2.f), 18.f, 0.08f);
+}
+
+float ThemeShopScreen::contentStickyHeaderHeight() const {
+    return isCustomizeTab() ? 52.f : 0.f;
+}
+
+void ThemeShopScreen::drawContentStickyHeader(nxui::Renderer& ren,
+                                              const nxui::Rect& content,
+                                              float opacity) {
+    if (!isCustomizeTab())
+        return;
+    drawCustomizeSubTabs(ren, content, opacity);
+}
+
+bool ThemeShopScreen::handleContentStickyHeaderTouch(nxui::Input& input,
+                                                     const nxui::Rect& content) {
+    if (!isCustomizeTab())
+        return false;
+    if (!input.touchDown() && !input.touchUp())
+        return false;
+    nxui::Rect rects[2]{};
+    if (!customizeSubTabRects(content, rects))
+        return false;
+    const float x = input.touchX();
+    const float y = input.touchY();
+    for (int i = 0; i < 2; ++i) {
+        if (!rects[i].expanded(6.f).contains(x, y))
+            continue;
+        enterCustomizeSubTabsFocus();
+        m_headerButtonIndex = i;
+        if (input.touchUp()) {
+            const int before = std::clamp(m_customizePage, 0, 1);
+            if (i != before)
+                stepCustomizePage(i - before);
+        }
+        return true;
+    }
+    return false;
+}
+
 void ThemeShopScreen::updateCustomContent(float dt) {
     // Track tab changes even on Sounds/Interface. Those tabs early-out below, and
     // skipping this left m_lastCustomTabIndex stuck on Icons — Sounds→Icons then
@@ -1595,6 +1750,14 @@ void ThemeShopScreen::updateCustomContent(float dt) {
         } else {
             m_shopBranchFocused = false;
         }
+    }
+
+    // Customize: ZL/ZR flip Wallpaper & Font / Palette (same shoulders as Themes pages).
+    if (isCustomizeTab() && m_input && m_showing) {
+        if (m_input->isDown(nxui::Button::ZL))
+            stepCustomizePage(-1);
+        else if (m_input->isDown(nxui::Button::ZR))
+            stepCustomizePage(1);
     }
 
     if (!usesCustomContentLayout())
@@ -1657,11 +1820,14 @@ void ThemeShopScreen::updateCustomContent(float dt) {
     m_headerButtonIndex = std::clamp(m_headerButtonIndex, 0, std::max(0, headerButtonCount - 1));
 
     if (currentEntryCount() <= 0) {
-        if (m_focusArea == FocusArea::Content)
+        // Customize is a settings list (no shelf entries) — keep content focus
+        // on the page chips / rows instead of kicking back to the tab rail.
+        if (m_focusArea == FocusArea::Content && !isCustomizeTab())
             m_focusArea = FocusArea::Tabs;
         currentScrollRowRef() = 0;
         closeDetail();
-        return;
+        if (!isCustomizeTab())
+            return;
     }
 
     ensureSelectionVisible();
@@ -1726,6 +1892,11 @@ void ThemeShopScreen::updateCustomContent(float dt) {
 
 bool ThemeShopScreen::handleCustomPressA() {
     if (m_focusArea == FocusArea::Tabs) {
+        if (isCustomizeTab()) {
+            enterCustomizeSubTabsFocus();
+            if (m_navSfxCb) m_navSfxCb();
+            return true;
+        }
         if (currentEntryCount() > 0) {
             m_focusArea = FocusArea::Content;
             m_contentFocusArea = ContentFocusArea::Grid;
@@ -1740,6 +1911,15 @@ bool ThemeShopScreen::handleCustomPressA() {
             if (m_navSfxCb) m_navSfxCb();
             return true;
         }
+    }
+
+    if (customizeSubTabsFocused()) {
+        const int want = std::clamp(m_headerButtonIndex, 0, 1);
+        const int before = std::clamp(m_customizePage, 0, 1);
+        if (want != before)
+            stepCustomizePage(want - before);
+        if (m_activateSfxCb) m_activateSfxCb();
+        return true;
     }
 
     if (!m_detailOpen && m_contentFocusArea == ContentFocusArea::Header) {
@@ -2043,6 +2223,18 @@ bool ThemeShopScreen::handleCustomNavUp() {
         }
         return true;
     }
+    if (customizeSubTabsFocused()) {
+        m_focusArea = FocusArea::Tabs;
+        if (m_navSfxCb) m_navSfxCb();
+        return true;
+    }
+    if (isCustomizeTab() && m_focusArea == FocusArea::Content
+        && m_contentFocusArea != ContentFocusArea::Header
+        && m_contentIdx <= 0 && !m_dropdownOpen) {
+        enterCustomizeSubTabsFocus();
+        if (m_navSfxCb) m_navSfxCb();
+        return true;
+    }
     if (m_focusArea == FocusArea::Tabs) {
         // Portrait top rail: Left/Right own the chain. Landscape: Up/Down.
         if (useTopTabRail())
@@ -2090,6 +2282,11 @@ bool ThemeShopScreen::handleCustomNavDown() {
     if (m_focusArea == FocusArea::Tabs) {
         // Portrait icon rail: Down enters the page (shops are peer Left/Right slots).
         if (useTopTabRail()) {
+            if (isCustomizeTab()) {
+                enterCustomizeSubTabsFocus();
+                if (m_navSfxCb) m_navSfxCb();
+                return true;
+            }
             if (!usesCustomContentLayout())
                 return false; // Sounds / Interface / Lock use the normal list path.
             m_focusArea = FocusArea::Content;
@@ -2101,6 +2298,14 @@ bool ThemeShopScreen::handleCustomNavDown() {
         }
         if (!stepRailFocus(+1))
             return false;
+        if (m_navSfxCb) m_navSfxCb();
+        return true;
+    }
+
+    if (customizeSubTabsFocused()) {
+        m_contentFocusArea = ContentFocusArea::Grid;
+        m_contentIdx = 0;
+        scrollToFocused();
         if (m_navSfxCb) m_navSfxCb();
         return true;
     }
@@ -2244,6 +2449,24 @@ bool ThemeShopScreen::handleCustomNavLeft() {
         return true;
     }
 
+    if (customizeSubTabsFocused()) {
+        if (m_headerButtonIndex > 0) {
+            --m_headerButtonIndex;
+            const int before = std::clamp(m_customizePage, 0, 1);
+            if (m_headerButtonIndex != before)
+                stepCustomizePage(m_headerButtonIndex - before);
+            else if (m_navSfxCb)
+                m_navSfxCb();
+            return true;
+        }
+        if (!useTopTabRail()) {
+            m_focusArea = FocusArea::Tabs;
+            if (m_navSfxCb) m_navSfxCb();
+            return true;
+        }
+        return true;
+    }
+
     if (m_focusArea == FocusArea::Tabs) {
         if (!useTopTabRail())
             return false;
@@ -2352,6 +2575,24 @@ bool ThemeShopScreen::handleCustomNavRight() {
         return true;
     }
 
+    if (customizeSubTabsFocused()) {
+        if (m_headerButtonIndex < 1) {
+            ++m_headerButtonIndex;
+            const int before = std::clamp(m_customizePage, 0, 1);
+            if (m_headerButtonIndex != before)
+                stepCustomizePage(m_headerButtonIndex - before);
+            else if (m_navSfxCb)
+                m_navSfxCb();
+            return true;
+        }
+        // Right off last chip → first list row.
+        m_contentFocusArea = ContentFocusArea::Grid;
+        m_contentIdx = 0;
+        scrollToFocused();
+        if (m_navSfxCb) m_navSfxCb();
+        return true;
+    }
+
     if (m_focusArea == FocusArea::Tabs) {
         if (useTopTabRail()) {
             if (!stepRailFocus(+1))
@@ -2360,6 +2601,11 @@ bool ThemeShopScreen::handleCustomNavRight() {
             return true;
         }
         // Landscape side rail: Right enters the page.
+        if (isCustomizeTab()) {
+            enterCustomizeSubTabsFocus();
+            if (m_navSfxCb) m_navSfxCb();
+            return true;
+        }
         if (currentEntryCount() > 0) {
             m_focusArea = FocusArea::Content;
             m_contentFocusArea = ContentFocusArea::Grid;
@@ -2422,7 +2668,14 @@ int ThemeShopScreen::hitTestGridCard(const nxui::Rect& content, float x, float y
     return -1;
 }
 
-bool ThemeShopScreen::handleCustomTouch(nxui::Input& input, const nxui::Rect&, const nxui::Rect& tabs, const nxui::Rect& content) {
+bool ThemeShopScreen::handleCustomTouch(nxui::Input& input, const nxui::Rect& panel, const nxui::Rect& tabs, const nxui::Rect& content) {
+    (void)panel;
+    (void)tabs;
+    if (isCustomizeTab())
+        return false; // Sticky page chips use handleContentStickyHeaderTouch.
+    if (!usesCustomContentLayout())
+        return false;
+
     const bool showClear = !m_searchQuery.empty();
     auto headerLayout = [&]() {
         return makeGridLayout(content, showsCatalogRefresh(), showClear,

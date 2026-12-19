@@ -1416,7 +1416,7 @@ void GlossyIcon::onContentRender(nxui::Renderer& ren) {
         return;
     }
 
-    // Landscape wide face: 2x1 / 4x2 (same 2:1 aspect). 3x2 removed — aspect misfit.
+    // Landscape wide face: 2x1 / 3x1 / 4x1 / 3x2 / 4x2 (gridwide family).
     const bool landscapeWideTile =
         switchu::widgets::isLandscapeWideGameTile(m_widgetColumns, m_widgetRows);
     // Tall poster face: 2x3 (and legacy 1x2). 2x2 / 1x1 always use the icon path.
@@ -1497,11 +1497,10 @@ void GlossyIcon::onContentRender(nxui::Renderer& ren) {
             ren.drawTextureSubRounded(
                 m_wideGameHero, centeredCoverSource(*m_wideGameHero, card), card,
                 contentRadius, nxui::Color::white().withAlpha(m_opacity));
-        } else if (m_tex && m_tex->valid()) {
-            ren.drawTextureSubRounded(
-                m_tex, centeredCoverSource(*m_tex, card), card,
-                contentRadius, nxui::Color::white().withAlpha(m_opacity));
         } else {
+            // Never fall back to m_tex here — IconStreamer often holds the tall
+            // Poster (or square icon) which cover-fits as a wrong flash while
+            // gridwide is decoding after page wrap / resize / layout morph.
             ren.drawRoundedRect(card,
                 m_loadingColor.withAlpha(0.18f * m_opacity), contentRadius);
         }

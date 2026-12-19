@@ -723,6 +723,32 @@ void LockScreen::render(nxui::Renderer& ren) {
                             nxui::Color::white().withAlpha(fade));
             ren.drawRect(atZoom({0.f, 0.f, g_lockW, g_lockH}, bgZoom),
                          nxui::Color(0.f, 0.f, 0.f, (m_unlocking ? 0.55f : 0.42f) * fade));
+        } else if (m_customWallpaper && m_customWallpaper->valid()) {
+            const nxui::Rect dest = atZoom({0.f, 0.f, g_lockW, g_lockH}, bgZoom);
+            const float tw = static_cast<float>(m_customWallpaper->width());
+            const float thTex = static_cast<float>(m_customWallpaper->height());
+            nxui::Rect src{0.f, 0.f, tw, thTex};
+            if (tw > 1.f && thTex > 1.f && dest.width > 1.f && dest.height > 1.f) {
+                const float sa = tw / thTex;
+                const float da = dest.width / dest.height;
+                if (m_customWallpaperCover) {
+                    if (sa > da) {
+                        const float cw = thTex * da;
+                        const float fx = std::clamp(m_customWallpaperFocusX, 0.f, 1.f);
+                        src = {(tw - cw) * fx, 0.f, cw, thTex};
+                    } else {
+                        const float ch = tw / da;
+                        const float fy = std::clamp(m_customWallpaperFocusY, 0.f, 1.f);
+                        src = {0.f, (thTex - ch) * fy, tw, ch};
+                    }
+                } else if (sa > da) {
+                    const float h = dest.width / sa;
+                    // contain: letterbox via dest shrink is harder here; cover-ish fallback
+                    (void)h;
+                }
+            }
+            ren.drawTextureSub(m_customWallpaper, src, dest,
+                               nxui::Color::white().withAlpha(fade));
         } else if (m_onDrawBackdrop) {
             m_onDrawBackdrop(ren, dy, fade, bgZoom);
         } else {

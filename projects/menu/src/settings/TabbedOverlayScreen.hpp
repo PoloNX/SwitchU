@@ -1,6 +1,7 @@
 #pragma once
 #include <nxui/core/Types.hpp>
 #include <nxui/core/Font.hpp>
+#include <nxui/core/Texture.hpp>
 #include <nxui/core/Input.hpp>
 #include <nxui/Theme.hpp>
 #include <nxui/core/Animation.hpp>
@@ -74,6 +75,7 @@ public:
         Sounds,
         Interface,
         LockScreen,
+        Customize,
         // Two stacked wide bars (Material view_agenda) — tile footprint picker.
         TileSize,
         // Material folder — multi-folder title membership.
@@ -92,6 +94,11 @@ public:
     virtual void show();
     void hide();
     bool isActive() const { return m_active || m_animating; }
+    /// Applied on the next show() (clamped to tab count). -1 = start at tab 0.
+    void setPreferredTabIndex(int index) { m_preferredTabIndex = index; }
+    int currentTabIndex() const { return m_tabIndex; }
+    /// Fired from hide() with the last active tab (for remember-position).
+    void onTabRemember(std::function<void(int)> cb) { m_tabRememberCb = std::move(cb); }
     /// Content-column band for the in-window legend (~chip height + air).
     virtual float overlayFooterHeight() const { return 36.f; }
     /// Animated panel footer band (legend lives here).
@@ -207,6 +214,16 @@ public:
         std::string buttonLabel;
         // Optional second action drawn beside the primary button (e.g. Select + ×).
         std::string secondaryButtonLabel;
+        // Optional third action between Select and × (e.g. Edit / pencil).
+        std::string tertiaryButtonLabel;
+        // Optional Material Icons codepoints for the three chips (0 = text label).
+        std::uint32_t primaryIconCp = 0;
+        std::uint32_t secondaryIconCp = 0;
+        std::uint32_t tertiaryIconCp = 0;
+        // When a chip label is set but this is false, the chip stays visible and dimmed
+        // (Artwork rhythm) but is skipped for focus / activation.
+        bool secondaryEnabled = true;
+        bool tertiaryEnabled = true;
         ItemType    type = ItemType::Info;
         std::string description;
         // Compact status grid (System / Storage / Internet). Non-focusable.
@@ -250,18 +267,36 @@ public:
 
         std::function<void(SettingItem&)> onChange;
         std::function<void(SettingItem&)> onSecondary;
+        std::function<void(SettingItem&)> onTertiary;
 
-        // 0 = primary (Select), 1 = secondary (×). Used for controller focus.
+        // Optional square preview on the left of Action rows (non-owning texture).
+        nxui::Texture* previewThumb = nullptr;
+        float previewThumbSize = 56.f;
+        // Reserve the thumb slot (placeholder drawn) even without a texture.
+        bool showPreviewThumb = false;
+        // Solid colour chip (Customize Palette) — drawn when no previewThumb.
+        bool showPreviewColor = false;
+        nxui::Color previewColor{};
+        // Recessed well chrome (InfoDeck-like) for a highlighted group row.
+        bool recessedWell = false;
+        // Tighter row height / card insets (Artwork list density).
+        bool compactRow = false;
+
+        // 0 = primary (Select), 1 = secondary (×), 2 = tertiary (Edit).
+        // Visual order is primary, tertiary, secondary.
         int actionButtonFocus = 0;
         // Set each frame by the overlay when this row owns content focus.
         bool contentFocused = false;
         // Fade the rest of the panel so HOME (e.g. a hero) shows through
         // while this row is focused. Used by the hero blur slider.
         bool peekBackground = false;
+        // With peekBackground: keep sibling rows faintly visible (Tile Size preview).
+        bool peekRetainSiblings = false;
 
         // Filled by ActionRowWidget for touch hit-testing.
         nxui::Rect primaryHit{};
         nxui::Rect secondaryHit{};
+        nxui::Rect tertiaryHit{};
 
         const std::string& effectiveButtonLabel() const {
             return buttonLabel.empty() ? label : buttonLabel;
@@ -276,7 +311,52 @@ public:
         }
 
         bool hasSecondaryAction() const {
-            return enabled && onSecondary && !secondaryButtonLabel.empty();
+            return enabled && secondaryEnabled && onSecondary
+                && !secondaryButtonLabel.empty();
+        }
+
+        bool hasTertiaryAction() const {
+            return enabled && tertiaryEnabled && onTertiary
+                && !tertiaryButtonLabel.empty();
+        }
+
+        bool showsSecondaryChip() const {
+            return !secondaryButtonLabel.empty();
+        }
+
+        bool showsTertiaryChip() const {
+            return !tertiaryButtonLabel.empty();
+        }
+
+        bool hasExtraActions() const {
+            return hasSecondaryAction() || hasTertiaryAction();
+        }
+
+        bool hasActionFocus(int focus) const {
+            if (focus == 1) return hasSecondaryAction();
+            if (focus == 2) return hasTertiaryAction();
+            return focus == 0;
+        }
+
+        // Which extra chip a touch landed on (1 = ×, 2 = Edit); 0 = primary / none.
+        int actionFocusAtPoint(float x, float y) const {
+            if (hasTertiaryAction() && tertiaryHit.contains(x, y)) return 2;
+            if (hasSecondaryAction() && secondaryHit.contains(x, y)) return 1;
+            return 0;
+        }
+
+        // dir < 0 = left, dir > 0 = right; returns the same focus at the ends.
+        int stepActionFocus(int dir) const {
+            int order[3];
+            int count = 0;
+            order[count++] = 0;
+            if (hasTertiaryAction()) order[count++] = 2;
+            if (hasSecondaryAction()) order[count++] = 1;
+            int at = 0;
+            for (int i = 0; i < count; ++i)
+                if (order[i] == actionButtonFocus) at = i;
+            at = std::clamp(at + (dir < 0 ? -1 : 1), 0, count - 1);
+            return order[at];
         }
     };
 
@@ -309,6 +389,25 @@ protected:
     virtual float overlayHeaderHeight() const { return 0.f; }
     virtual float overlayTabWidth() const { return kTabWidth; }
     virtual void drawOverlayHeader(nxui::Renderer&, const nxui::Rect&, float) {}
+    /// Fixed band at the top of the settings list (does not scroll). Theme Shop
+    /// Customize uses this for Wallpaper & Font / Palette chips.
+    virtual float contentStickyHeaderHeight() const { return 0.f; }
+    virtual void drawContentStickyHeader(nxui::Renderer&, const nxui::Rect& content,
+                                         float opacity) {
+        (void)content;
+        (void)opacity;
+    }
+    virtual bool handleContentStickyHeaderTouch(nxui::Input&, const nxui::Rect& content) {
+        (void)content;
+        return false;
+    }
+    /// When false, list rows do not claim the focus ring (sticky header owns it).
+    virtual bool contentItemFocusActive() const {
+        return m_focusArea == FocusArea::Content;
+    }
+    float contentListTopPad() const {
+        return 16.f + contentStickyHeaderHeight();
+    }
 
     // Optional nested row under a tab (e.g. Theme Shop "Shop" under Themes/Icons).
     virtual float tabBranchExtraHeight(int tabIndex) const { (void)tabIndex; return 0.f; }
@@ -349,6 +448,12 @@ protected:
     virtual std::string selectedOverlayTabTitle() const {
         return topRailSlotTitle(topRailFocusIndex());
     }
+    /// Title band under icon-only top rails (Theme Shop Customize dual chips).
+    virtual float selectedTabTitleHeight() const {
+        return useIconOnlyTopTabs() ? 62.f : 0.f;
+    }
+    virtual void drawSelectedTabTitle(nxui::Renderer& ren, const nxui::Rect& tabsRect,
+                                      float opacity);
     virtual void activateTopRailSlot(int slot);
     float tabRailContentHeight() const;
 
@@ -396,6 +501,8 @@ protected:
     enum class FocusArea { Tabs, Content };
     FocusArea m_focusArea   = FocusArea::Tabs;
     int       m_tabIndex    = 0;
+    int       m_preferredTabIndex = -1;
+    std::function<void(int)> m_tabRememberCb;
     int       m_contentIdx  = 0;
     float     m_scrollY     = 0.f;
     float     m_scrollTarget = 0.f;
@@ -480,10 +587,6 @@ protected:
             || m_mode == ScreenMode::ThemeShop
             || m_mode == ScreenMode::GameOptions
             || m_mode == ScreenMode::FolderOptions;
-    }
-    float selectedTabTitleHeight() const {
-        // Glass title chip + padding above the settings page.
-        return useIconOnlyTopTabs() ? 62.f : 0.f;
     }
     void layoutTabChildren(const nxui::Rect& tr);
     void applyCanvasChrome();

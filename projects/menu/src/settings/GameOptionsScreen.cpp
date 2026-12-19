@@ -31,17 +31,8 @@ void GameOptionsScreen::setGame(const GameInfo& info) {
     warmup();
 }
 
-void GameOptionsScreen::refreshArtworkPresence(bool hasHero, bool hasLogo, bool hasIcon,
-                                               bool hasPoster, bool hasPosterWide,
-                                               bool hasHeroPresentation,
-                                               bool hasSquareCover) {
-    m_game.hasHeroArt = hasHero;
-    m_game.hasLogoArt = hasLogo;
-    m_game.hasIconArt = hasIcon;
-    m_game.hasPosterArt = hasPoster;
-    m_game.hasPosterWideArt = hasPosterWide;
-    m_game.hasHeroPresentation = hasHeroPresentation;
-    m_game.hasSquareCoverArt = hasSquareCover;
+void GameOptionsScreen::refreshArtwork(const settings::artwork::State& art) {
+    m_game.art = art;
     if (!m_active && !m_animating)
         return;
     rebuildTabsPreservingFocus();
@@ -81,6 +72,131 @@ void GameOptionsScreen::buildTabs() {
     // tabs, otherwise every language change duplicates the rail.
     m_tabs.clear();
 
+    if (m_game.systemChrome) {
+        Tab artwork;
+        artwork.name = i18n.tr("game.artwork_tab", "Artwork");
+        artwork.glyph = TabGlyph::SteamGridDb;
+        {
+            settings::artwork::State state = m_game.art;
+            state.currentSizeIndex = 0;
+            if (!state.systemIconThumb && m_game.icon)
+                state.systemIconThumb = m_game.icon;
+            settings::artwork::Callbacks callbacks;
+            callbacks.select = [this](const ArtTarget& target) {
+                if (m_selectArtworkCb) m_selectArtworkCb(target);
+            };
+            callbacks.adjust = [this](const ArtTarget& target) {
+                if (m_adjustArtworkCb) m_adjustArtworkCb(target);
+            };
+            callbacks.clear = [this](const ArtTarget& target) {
+                if (m_clearArtworkCb) m_clearArtworkCb(target);
+            };
+            settings::artwork::appendArtworkItems(
+                artwork.items, state, callbacks, /*iconOnly=*/true);
+        }
+        m_tabs.push_back(std::move(artwork));
+
+        Tab rail;
+        rail.name = i18n.tr("siderail.tab", "Siderail");
+        rail.glyph = TabGlyph::Interface;
+        if (m_game.canMove) {
+            SettingItem move;
+            move.label = i18n.tr("game.move", "Move");
+            move.buttonLabel = i18n.tr("button.move", "Move");
+            move.description = i18n.tr(
+                "siderail.move_desc", "Reorder this button on the side rails.");
+            move.type = ItemType::Action;
+            move.onChange = [this](SettingItem&) { if (m_moveCb) m_moveCb(); };
+            rail.items.push_back(std::move(move));
+        }
+        {
+            SettingItem tint;
+            tint.label = i18n.tr("clock.rail_pack_tint", "Side rail pack tint");
+            tint.description = i18n.tr(
+                "siderail.pack_tint_desc",
+                "Apply the active icon pack tint to side rail glyphs.");
+            tint.type = ItemType::Toggle;
+            tint.boolVal = m_game.railPackTint;
+            tint.anim01 = tint.boolVal ? 1.f : 0.f;
+            tint.onChange = [this](SettingItem& self) {
+                m_game.railPackTint = self.boolVal;
+                if (m_railPackTintCb) m_railPackTintCb(self.boolVal);
+            };
+            rail.items.push_back(std::move(tint));
+        }
+        for (const auto& entry : m_game.systemVisibility) {
+            SettingItem row;
+            row.label = entry.label;
+            row.description = entry.visible
+                ? i18n.tr("siderail.shown_desc", "Shown on the side rails.")
+                : i18n.tr("siderail.hidden_desc",
+                          "Hidden — turn on to restore to a free rail slot.");
+            row.type = ItemType::Toggle;
+            row.boolVal = entry.visible;
+            row.anim01 = row.boolVal ? 1.f : 0.f;
+            row.halfWidth = true;
+            row.compactRow = true;
+            const int sysIndex = entry.systemIndex;
+            row.onChange = [this, sysIndex](SettingItem& self) {
+                if (m_systemVisibilityCb)
+                    m_systemVisibilityCb(sysIndex, self.boolVal);
+                for (auto& e : m_game.systemVisibility) {
+                    if (e.systemIndex == sysIndex) {
+                        e.visible = self.boolVal;
+                        break;
+                    }
+                }
+                rebuildTabsPreservingFocus();
+            };
+            rail.items.push_back(std::move(row));
+        }
+        m_tabs.push_back(std::move(rail));
+
+        if (m_game.showAlbumSettings) {
+            Tab album;
+            album.name = i18n.tr("album.settings.tab", "Album Settings");
+            album.glyph = TabGlyph::Storage;
+            {
+                SettingItem hint;
+                hint.type = ItemType::Info;
+                hint.label = i18n.tr(
+                    "album.settings.desc",
+                    "Choose the default action when pressing Album.\n"
+                    "Hold R + Album to open the original Nintendo Album.\n"
+                    "Hold touch on Album at any time for the quick menu.");
+                album.items.push_back(std::move(hint));
+            }
+            const int cur = std::clamp(m_game.albumAction, 0, 2);
+            auto pushChoice = [&](int mode, const char* key, const char* fallback) {
+                SettingItem choice;
+                choice.type = ItemType::Choice;
+                choice.choiceGroup = "album_action";
+                choice.label = i18n.tr(key, fallback);
+                choice.intVal = mode;
+                choice.boolVal = (mode == cur);
+                choice.anim01 = choice.boolVal ? 1.f : 0.f;
+                choice.onChange = [this, mode](SettingItem&) {
+                    m_game.albumAction = mode;
+                    if (m_albumActionCb) m_albumActionCb(mode);
+                };
+                album.items.push_back(std::move(choice));
+            };
+            pushChoice(0, "album.settings.applet",
+                       "Launch hbmenu in Applet Mode");
+            pushChoice(1, "album.settings.fullram",
+                       "Launch hbmenu with Full RAM");
+            pushChoice(2, "album.settings.menu",
+                       "Show menu with options");
+            m_tabs.push_back(std::move(album));
+        }
+
+        m_cachedTabContentWidgets.clear();
+        m_cachedTabContentWidgets.resize(m_tabs.size());
+        rebuildTabBar();
+        rebuildContentItems();
+        return;
+    }
+
     Tab data;
     data.name = i18n.tr("game.data_management", "Data Management");
     data.glyph = TabGlyph::Storage;
@@ -118,12 +234,10 @@ void GameOptionsScreen::buildTabs() {
         SettingItem rewrap;
         rewrap.label = i18n.tr("game.rewrap_gift", "Rewrap gift");
         rewrap.buttonLabel = i18n.tr("button.rewrap", "Rewrap");
-        rewrap.description =
-            i18n.tr("game.rewrap_gift_desc",
-                    "Wrap this software as a gift on HOME again.")
-            + "\n"
-            + i18n.tr("game.rewrap_gift_shortcut",
-                      "Shortcut: Hold Plus to rewrap.");
+        // One short line — a newline + shortcut used to ellipsize oddly under indent.
+        rewrap.description = i18n.tr(
+            "game.rewrap_gift_desc",
+            "Wrap as a gift on HOME. Hold Plus to rewrap.");
         rewrap.type = ItemType::Action;
         rewrap.indentLevel = 1;
         rewrap.onChange = [this](SettingItem&) {
@@ -143,12 +257,6 @@ void GameOptionsScreen::buildTabs() {
         data.items.push_back(std::move(close));
     }
 
-    if (!data.items.empty()) {
-        SettingItem danger;
-        danger.type = ItemType::Section;
-        danger.label = i18n.tr("game.danger_zone", "Remove");
-        data.items.push_back(std::move(danger));
-    }
     SettingItem erase;
     erase.label = i18n.tr("game.delete_software", "Delete Software");
     erase.buttonLabel = i18n.tr("button.uninstall", "Uninstall");
@@ -165,125 +273,83 @@ void GameOptionsScreen::buildTabs() {
         Tab tile;
         tile.name = i18n.tr("game.tile_size", "Tile Size");
         tile.glyph = TabGlyph::TileSize;
-
-        // ASCII "x" avoids mojibake if the source encoding is wrong.
-        // 1x2 dropped — cell aspect (~1:2) can't match poster (2:3); use 2x3.
-        // 3x2 dropped — SGDB "Poster wide" (460x215) crops badly in a 3x2 cell.
-        // 4x2 kept — same 2:1 aspect as 2x1 (larger twin; Hero / Poster wide).
-        struct TileChoice {
-            const char* label;
-            const char* descKey;
-            const char* desc;
-            int cols;
-            int rows;
-        };
-        const TileChoice choices[] = {
-            {"1x1", "game.tile_size_1x1_desc", "Square · icon or cover", 1, 1},
-            {"2x1", "game.tile_size_2x1_desc", "Wide · Poster wide", 2, 1},
-            {"4x2", "game.tile_size_4x2_desc", "Large wide · Poster wide", 4, 2},
-            {"2x2", "game.tile_size_2x2_desc", "Large square · icon or cover", 2, 2},
-            {"2x3", "game.tile_size_2x3_desc", "Tall · Poster", 2, 3},
-        };
-        const int selected = std::clamp(m_game.sizeIndex, 0, 4);
-        for (int i = 0; i < 5; ++i) {
-            SettingItem choice;
-            choice.type = ItemType::Choice;
-            choice.choiceGroup = "tile_size";
-            choice.label = choices[i].label;
-            choice.description = i18n.tr(choices[i].descKey, choices[i].desc);
-            choice.intVal = i;
-            choice.boolVal = (i == selected);
-            choice.anim01 = choice.boolVal ? 1.f : 0.f;
-            choice.previewSpanCols = choices[i].cols;
-            choice.previewSpanRows = choices[i].rows;
-            choice.previewGridCols = 4;
-            choice.previewGridRows = 3;
-            choice.onChange = [this](SettingItem& self) {
-                m_game.sizeIndex = std::clamp(self.intVal, 0, 4);
+        settings::artwork::appendTileSizeItems(
+            tile.items, m_game.sizeIndex,
+            [this](int index) {
+                m_game.sizeIndex = index;
                 if (m_resizeCb) m_resizeCb(m_game.sizeIndex);
-            };
-            tile.items.push_back(std::move(choice));
-        }
+            },
+            m_tileSizePreview,
+            [this](bool enabled) {
+                m_tileSizePreview = enabled;
+                if (m_tileSizePreviewCb)
+                    m_tileSizePreviewCb(enabled);
+                rebuildTabsPreservingFocus();
+            },
+            m_gridColumns, m_gridRows);
         m_tabs.push_back(std::move(tile));
     }
 
     Tab artwork;
-    artwork.name = "SteamGridDB";
+    artwork.name = i18n.tr("game.artwork_tab", "Artwork");
     artwork.glyph = TabGlyph::SteamGridDb;
-    auto addArtworkActions = [this, &artwork, &i18n](const char* labelKey,
-                                                     const char* label,
-                                                     const char* descriptionKey,
-                                                     const char* description,
-                                                     ArtworkKind kind,
-                                                     bool hasArt) {
-        SettingItem row;
-        row.label = i18n.tr(labelKey, label);
-        row.buttonLabel = i18n.tr("button.select", "Select");
-        if (hasArt) {
-            row.secondaryButtonLabel = i18n.tr("button.clear_x", "×");
-            row.onSecondary = [this, kind](SettingItem&) {
-                if (m_clearArtworkCb) m_clearArtworkCb(kind);
-            };
-        }
-        row.description = i18n.tr(descriptionKey, description);
-        row.type = ItemType::Action;
-        row.onChange = [this, kind](SettingItem&) {
-            if (m_selectArtworkCb) m_selectArtworkCb(kind);
-        };
-        artwork.items.push_back(std::move(row));
-    };
-    addArtworkActions("game.steamgriddb.hero", "Hero",
-                      "game.steamgriddb.hero_desc",
-                      "Choose a hero image.",
-                      ArtworkKind::Hero, m_game.hasHeroArt);
     {
-        SettingItem customize;
-        customize.type = ItemType::Action;
-        customize.label = i18n.tr("game.steamgriddb.customize_hero", "Customize Hero");
-        customize.buttonLabel = i18n.tr("button.open", "Open");
-        if (m_game.hasHeroPresentation) {
-            customize.secondaryButtonLabel = i18n.tr("button.clear_x", "×");
-            customize.onSecondary = [this](SettingItem&) {
-                if (m_clearHeroPresentationCb) m_clearHeroPresentationCb();
-            };
-        }
-        customize.description = i18n.tr("game.steamgriddb.customize_hero_desc",
-            "Crop and pan this title's hero.");
-        customize.indentLevel = 1;
-        customize.enabled = m_game.hasHeroArt;
-        customize.onChange = [this](SettingItem&) {
-            if (m_customizeHeroCb) m_customizeHeroCb();
+        settings::artwork::State state = m_game.art;
+        state.currentSizeIndex = std::clamp(m_game.sizeIndex, 0,
+                                            steamgriddb::slots::kGameTileSizeCount - 1);
+        if (!state.systemIconThumb && m_game.icon)
+            state.systemIconThumb = m_game.icon;
+        settings::artwork::Callbacks callbacks;
+        callbacks.select = [this](const ArtTarget& target) {
+            if (m_selectArtworkCb) m_selectArtworkCb(target);
         };
-        artwork.items.push_back(std::move(customize));
+        callbacks.adjust = [this](const ArtTarget& target) {
+            if (m_adjustArtworkCb) m_adjustArtworkCb(target);
+        };
+        callbacks.clear = [this](const ArtTarget& target) {
+            if (m_clearArtworkCb) m_clearArtworkCb(target);
+        };
+        settings::artwork::appendArtworkItems(artwork.items, state, callbacks);
     }
-    addArtworkActions("game.steamgriddb.logo", "Logo",
-                      "game.steamgriddb.logo_desc",
-                      "Choose a logo.",
-                      ArtworkKind::Logo, m_game.hasLogoArt);
-    addArtworkActions("game.steamgriddb.poster", "Poster",
-                      "game.steamgriddb.poster_desc",
-                      "Tall art in single-row and 2x3.",
-                      ArtworkKind::Poster, m_game.hasPosterArt);
-    // Always list Poster wide so it can be set before/after resizing;
-    // art still applies on 2x1 / 4x2 faces.
-    addArtworkActions("game.steamgriddb.poster_wide", "Poster wide",
-                      "game.steamgriddb.poster_wide_desc",
-                      "Landscape grid art for 2x1 / 4x2 tiles.",
-                      ArtworkKind::PosterWide, m_game.hasPosterWideArt);
-    addArtworkActions("game.steamgriddb.icon", "Replacement icon",
-                      "game.steamgriddb.icon_desc",
-                      "Applies to 1x1 and 2x2.",
-                      ArtworkKind::Icon, m_game.hasIconArt);
-    addArtworkActions("game.steamgriddb.square_cover", "Square cover",
-                      "game.steamgriddb.square_cover_desc",
-                      "Applies to 1x1 and 2x2.",
-                      ArtworkKind::SquareCover, m_game.hasSquareCoverArt);
     m_tabs.push_back(std::move(artwork));
+
+    if (m_game.sideRailChrome) {
+        Tab rail;
+        rail.name = i18n.tr("siderail.tab", "Siderail");
+        rail.glyph = TabGlyph::Interface;
+        if (m_game.canMove) {
+            SettingItem move;
+            move.label = i18n.tr("game.move", "Move");
+            move.buttonLabel = i18n.tr("button.move", "Move");
+            move.description = i18n.tr(
+                "siderail.move_desc", "Reorder this button on the side rails.");
+            move.type = ItemType::Action;
+            move.onChange = [this](SettingItem&) { if (m_moveCb) m_moveCb(); };
+            rail.items.push_back(std::move(move));
+        }
+        {
+            SettingItem tint;
+            tint.label = i18n.tr("siderail.follow_pack_tint",
+                                 "Follow Side rail pack tint");
+            tint.description = i18n.tr(
+                "siderail.follow_pack_tint_desc",
+                "Tint this title when Side rail pack tint is on in the clock menu.");
+            tint.type = ItemType::Toggle;
+            tint.boolVal = m_game.railPackTint;
+            tint.anim01 = tint.boolVal ? 1.f : 0.f;
+            tint.onChange = [this](SettingItem& self) {
+                m_game.railPackTint = self.boolVal;
+                if (m_railPackTintCb) m_railPackTintCb(self.boolVal);
+            };
+            rail.items.push_back(std::move(tint));
+        }
+        m_tabs.push_back(std::move(rail));
+    }
 
     // Folders second-to-last (4/5 on HOME, 3/4 when Tile Size is hidden).
     {
         Tab foldersTab;
-        foldersTab.name = i18n.tr("game.folders", "Folders");
+        foldersTab.name = i18n.tr("game.folders.title", "Folders");
         foldersTab.glyph = TabGlyph::Folders;
 
         int activeMemberships = 0;
@@ -299,87 +365,51 @@ void GameOptionsScreen::buildTabs() {
             "game.folders.min_one_desc",
             "Required: software must stay in at least one location.");
 
+        // Membership only — Separate Portrait Layout lives in Settings → Display.
+        // Default: one HOME row. With separate layout on: Landscape | Portrait pair.
         {
-            SettingItem sec;
-            sec.type = ItemType::Section;
-            sec.label = i18n.tr("game.folders.home_section", "Home Screen");
-            foldersTab.items.push_back(std::move(sec));
-        }
-
-        {
-            const bool locked = m_game.onLandscapeHome && activeMemberships <= 1;
+            const bool separate = m_game.separatePortraitLayout;
+            const bool landLocked = m_game.onLandscapeHome && activeMemberships <= 1;
             SettingItem land;
-            land.label = m_game.separatePortraitLayout
-                ? i18n.tr("game.folders.landscape_home", "Landscape Home")
-                : i18n.tr("game.folders.home", "Home Screen");
-            land.description = locked
-                ? requiredDesc
-                : i18n.tr("game.folders.landscape_home_desc",
-                          "Show this software on the landscape HOME screen.");
             land.type = ItemType::Toggle;
+            land.compactRow = true;
+            land.halfWidth = separate;
+            land.label = separate
+                ? i18n.tr("game.folders.landscape_home", "Landscape HOME")
+                : i18n.tr("game.folders.home", "HOME");
+            land.description = landLocked
+                ? requiredDesc
+                : (separate
+                       ? std::string{}
+                       : i18n.tr("game.folders.home_desc",
+                                 "Show this software on HOME."));
             land.boolVal = m_game.onLandscapeHome;
             land.anim01 = land.boolVal ? 1.f : 0.f;
-            land.enabled = !locked;
+            land.enabled = !landLocked;
             land.onChange = [this](SettingItem& self) {
                 if (m_landscapeHomeCb)
                     m_landscapeHomeCb(self.boolVal);
             };
             foldersTab.items.push_back(std::move(land));
-        }
 
-        {
-            SettingItem sep;
-            sep.label = i18n.tr("settings.display.separate_portrait_layout",
-                                "Separate Portrait Layout");
-            sep.description = i18n.tr(
-                "settings.display.separate_portrait_layout_desc",
-                "Organize HOME tiles independently in portrait.");
-            sep.type = ItemType::Toggle;
-            sep.boolVal = m_game.separatePortraitLayout;
-            sep.anim01 = sep.boolVal ? 1.f : 0.f;
-            sep.onChange = [this](SettingItem& self) {
-                if (m_separatePortraitLayoutCb)
-                    m_separatePortraitLayoutCb(self.boolVal);
-            };
-            foldersTab.items.push_back(std::move(sep));
-        }
-
-        {
-            const bool portVal = m_game.separatePortraitLayout
-                ? m_game.onPortraitHome
-                : m_game.onLandscapeHome;
-            const bool locked = m_game.separatePortraitLayout
-                && m_game.onPortraitHome && activeMemberships <= 1;
-            SettingItem port;
-            port.label = i18n.tr("game.folders.portrait_home", "Portrait Home");
-            if (!m_game.separatePortraitLayout) {
-                port.description = i18n.tr(
-                    "game.folders.portrait_home_disabled_desc",
-                    "Enable Separate Portrait Layout to customize portrait HOME.");
-            } else if (locked) {
-                port.description = requiredDesc;
-            } else {
-                port.description = i18n.tr(
-                    "game.folders.portrait_home_desc",
-                    "Show this software on the portrait HOME screen.");
+            if (separate) {
+                const bool portLocked =
+                    m_game.onPortraitHome && activeMemberships <= 1;
+                SettingItem port;
+                port.type = ItemType::Toggle;
+                port.compactRow = true;
+                port.halfWidth = true;
+                port.label = i18n.tr("game.folders.portrait_home", "Portrait HOME");
+                port.description = portLocked ? requiredDesc : std::string{};
+                port.boolVal = m_game.onPortraitHome;
+                port.anim01 = port.boolVal ? 1.f : 0.f;
+                port.enabled = !portLocked;
+                port.onChange = [this](SettingItem& self) {
+                    if (m_portraitHomeCb)
+                        m_portraitHomeCb(self.boolVal);
+                };
+                foldersTab.items.push_back(std::move(port));
             }
-            port.type = ItemType::Toggle;
-            port.indentLevel = 1;
-            port.boolVal = portVal;
-            port.anim01 = port.boolVal ? 1.f : 0.f;
-            port.enabled = m_game.separatePortraitLayout && !locked;
-            port.onChange = [this](SettingItem& self) {
-                if (m_portraitHomeCb)
-                    m_portraitHomeCb(self.boolVal);
-            };
-            foldersTab.items.push_back(std::move(port));
-        }
-
-        {
-            SettingItem sec;
-            sec.type = ItemType::Section;
-            sec.label = i18n.tr("game.folders.list_section", "Folders");
-            foldersTab.items.push_back(std::move(sec));
         }
 
         if (m_game.folders.empty()) {
@@ -394,10 +424,12 @@ void GameOptionsScreen::buildTabs() {
             if (m_game.folders.size() > 1) {
                 SettingItem sortRow;
                 sortRow.type = ItemType::Selector;
+                sortRow.recessedWell = true;
                 sortRow.label = i18n.tr("game.folders.sort", "Sort folders");
+                // One short line — two-line fit overflowed the well.
                 sortRow.description = i18n.tr(
                     "game.folders.sort_desc",
-                    "Change how folders are ordered in this list.");
+                    "Order of the list below.");
                 sortRow.options = {
                     i18n.tr("game.folders.sort_az", "A - Z"),
                     i18n.tr("game.folders.sort_za", "Z - A"),

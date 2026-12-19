@@ -13,16 +13,30 @@
 /// Compact HOME layout menu anchored to the clock. Toggles stay open.
 class HomeLayoutMenu final : public nxui::GlassWidget {
 public:
-    enum class Kind { Toggle, Stepper };
+    enum class Kind { Toggle, Stepper, DualStepper, IconRow };
+
+    struct IconChip {
+        std::string label;
+        nxui::Texture* icon = nullptr;
+        std::function<void()> onActivate;
+        std::function<void()> onOptions;
+    };
 
     struct Item {
         Kind kind = Kind::Toggle;
         std::string label;
+        /// DualStepper: second label (e.g. "Rows").
+        std::string label2;
         bool boolVal = false;
         int intVal = 0;
         int intMin = 0;
         int intMax = 1;
+        int intVal2 = 0;
+        int intMin2 = 0;
+        int intMax2 = 1;
         std::function<void(Item&)> onChange;
+        /// IconRow: hidden system buttons as rail-style glyphs.
+        std::vector<IconChip> icons;
     };
 
     using VoidCallback = std::function<void()>;
@@ -50,14 +64,30 @@ public:
     void render(nxui::Renderer& renderer) override;
 
 private:
+    int columnCount() const;
+    int rowCount() const;
+    float panelWidth() const;
+    /// Visual row index accounting for DualStepper spanning full width.
+    int visualRowForIndex(int index) const;
+    int visualRowCount() const;
+    bool itemSpansFullWidth(int index) const;
+    float itemHeightFor(int index) const;
     nxui::Rect itemRect(int index) const;
+    /// Chips centered in [regionLeft, row.right); regionLeft sits past the inline label.
+    nxui::Rect iconChipRect(const nxui::Rect& row, int chipIndex, int chipCount,
+                            float regionLeft) const;
+    float iconChipsRegionLeft(const nxui::Rect& row, const std::string& label) const;
+    nxui::Rect dualLeftWell(const nxui::Rect& row) const;
+    nxui::Rect dualRightWell(const nxui::Rect& row) const;
     nxui::Rect stepperMinusRect(const nxui::Rect& row) const;
     nxui::Rect stepperPlusRect(const nxui::Rect& row) const;
     nxui::Rect toggleTrackRect(const nxui::Rect& row) const;
     void layoutPanel(const nxui::Rect& anchor);
     void moveSelection(int direction);
+    void moveSelectionHorizontal(int direction);
     void activateSelected();
     void adjustStepper(int delta);
+    void adjustDualStepper(int which, int delta);
     void cancel();
     void applyItemChange(int index);
 
@@ -67,9 +97,13 @@ private:
     std::string m_title;
     std::vector<Item> m_items;
     int m_selected = 0;
+    /// DualStepper: 0 = left well focused, 1 = right.
+    /// IconRow: focused chip index.
+    int m_dualHalf = 0;
     bool m_active = false;
     int m_touchItem = -1;
     int m_touchStepperDir = 0;
+    int m_touchDualHalf = 0;
     bool m_suppressOpenTouch = false;
     nxui::Rect m_anchor{};
     VoidCallback m_onNavigate;
@@ -79,9 +113,12 @@ private:
     float m_canvasW = 1280.f;
     float m_canvasH = 720.f;
 
-    static constexpr float kPanelWidth = 360.f;
+    static constexpr float kPanelWidthSingle = 360.f;
+    static constexpr float kPanelWidthDouble = 640.f;
     static constexpr float kPanelPadding = 14.f;
     static constexpr float kTitleHeight = 40.f;
     static constexpr float kItemHeight = 52.f;
     static constexpr float kItemGap = 8.f;
+    static constexpr float kColGap = 10.f;
+    static constexpr int kTwoColThreshold = 7;
 };

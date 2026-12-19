@@ -28,23 +28,27 @@ static bool isListChromeFree(TabbedOverlayScreen::ItemType type) {
         || type == TabbedOverlayScreen::ItemType::Loading;
 }
 
-static float contentRowInsetY(TabbedOverlayScreen::ItemType type) {
-    if (type == TabbedOverlayScreen::ItemType::Section)
+static float contentRowInsetY(const TabbedOverlayScreen::SettingItem& item) {
+    if (item.type == TabbedOverlayScreen::ItemType::Section)
         return 1.f;
-    if (type == TabbedOverlayScreen::ItemType::InfoDeck)
-        return 4.f;
-    if (type == TabbedOverlayScreen::ItemType::Loading)
+    if (item.type == TabbedOverlayScreen::ItemType::InfoDeck || item.recessedWell)
+        return item.compactRow ? 2.f : 4.f;
+    if (item.type == TabbedOverlayScreen::ItemType::Loading)
         return 8.f;
+    if (item.compactRow)
+        return 0.f;
     return kContentCardInsetY;
 }
 
-static float contentRowShrink(TabbedOverlayScreen::ItemType type) {
-    if (type == TabbedOverlayScreen::ItemType::Section)
+static float contentRowShrink(const TabbedOverlayScreen::SettingItem& item) {
+    if (item.type == TabbedOverlayScreen::ItemType::Section)
         return 2.f;
-    if (type == TabbedOverlayScreen::ItemType::InfoDeck)
-        return 8.f;
-    if (type == TabbedOverlayScreen::ItemType::Loading)
+    if (item.type == TabbedOverlayScreen::ItemType::InfoDeck || item.recessedWell)
+        return item.compactRow ? 4.f : 8.f;
+    if (item.type == TabbedOverlayScreen::ItemType::Loading)
         return 0.f;
+    if (item.compactRow)
+        return 6.f;
     return 2.f;
 }
 
@@ -274,18 +278,21 @@ public:
     void sync(const nxui::Theme* theme, bool selected, float alpha) {
         const bool isSection = (m_item.type == TabbedOverlayScreen::ItemType::Section);
         const bool isDeck = (m_item.type == TabbedOverlayScreen::ItemType::InfoDeck);
+        const bool isWell = isDeck || m_item.recessedWell;
         const bool isLoading = (m_item.type == TabbedOverlayScreen::ItemType::Loading);
         const bool isHalf = m_item.halfWidth;
+        const bool compact = m_item.compactRow;
 
         // List rows: no per-item outline. Focus wash only when selected.
-        // Info deck: recessed well vs the content sheet. Sections / loading: invisible.
-        // Half-width cards: subtle pill card so 2-column toggles read clearly.
-        setCornerRadius(isDeck ? 18.f : (isHalf ? 14.f : (isSection || isLoading ? 14.f : 12.f)));
-        setBorderWidth((isDeck || isHalf) ? 1.f : 0.f);
+        // Info deck / recessedWell: recessed well vs the content sheet.
+        // Sections / loading: invisible. Half-width cards: subtle pill card.
+        setCornerRadius(isWell ? (compact ? 14.f : 18.f)
+                               : (isHalf ? 14.f : (isSection || isLoading ? 14.f : 12.f)));
+        setBorderWidth((isWell || isHalf) ? 1.f : 0.f);
         setScale(1.f);
 
         if (theme) {
-            if (isDeck) {
+            if (isWell) {
                 // Recessed well: readable vs the sheet, without the old black slab.
                 const bool dark = theme->mode == nxui::ThemeMode::Dark;
                 const nxui::Color well = nxui::Color::lerp(
@@ -295,7 +302,8 @@ public:
                     dark ? 0.24f : 0.20f);
                 setBaseColor(well.withAlpha(dark ? 0.80f : 0.84f));
                 setBorderColor(theme->panelBorder.withAlpha(dark ? 0.24f : 0.16f));
-                setHighlightColor(theme->panelHighlight.withAlpha(dark ? 0.08f : 0.22f));
+                setHighlightColor(theme->panelHighlight.withAlpha(
+                    selected ? (dark ? 0.14f : 0.28f) : (dark ? 0.08f : 0.22f)));
             } else if (isLoading) {
                 setBaseColor(theme->panelBase.withAlpha(0.f));
                 setBorderColor(theme->panelBorder.withAlpha(0.f));
@@ -327,8 +335,12 @@ public:
             }
         }
 
-        float insetX = isSection ? 6.f : (isDeck ? 18.f : (isLoading ? 0.f : (isHalf ? 6.f : 10.f)));
-        float insetY = isSection ? 4.f : (isDeck ? 16.f : (isLoading ? 0.f : (isHalf ? 3.f : 4.f)));
+        float insetX = isSection ? 6.f
+            : (isWell ? (compact ? 12.f : 18.f)
+                      : (isLoading ? 0.f : (isHalf ? 6.f : (compact ? 8.f : 10.f))));
+        float insetY = isSection ? 4.f
+            : (isWell ? (compact ? 8.f : 16.f)
+                      : (isLoading ? 0.f : (isHalf ? 3.f : (compact ? 2.f : 4.f))));
         m_content->setRect({
             rect().x + insetX,
             rect().y + insetY,
@@ -366,6 +378,7 @@ std::uint32_t TabbedOverlayScreen::tabGlyphCodepoint(TabGlyph glyph) {
     case TabGlyph::Sounds:        return 0xE3A1; // music_note
     case TabGlyph::Interface:     return 0xE871; // dashboard
     case TabGlyph::LockScreen:    return 0xE897; // lock
+    case TabGlyph::Customize:     return 0xE3C9; // edit / tune
     case TabGlyph::TileSize:      return 0xE8E9; // view_agenda (two stacked wide tiles)
     case TabGlyph::Folders:       return 0xE2C7; // folder
     case TabGlyph::None:
@@ -803,7 +816,9 @@ float TabbedOverlayScreen::infoDeckHeight(const SettingItem& item) {
 
 float TabbedOverlayScreen::itemHeight(const SettingItem& item, float contentWidth) const {
     if (item.hidden) return 0.f;
-    if (item.type == ItemType::Section) return kSectionHeight;
+    // Empty section label = hairline divider between Artwork groups.
+    if (item.type == ItemType::Section)
+        return item.label.empty() ? 22.f : kSectionHeight;
     if (item.type == ItemType::InfoDeck) return infoDeckHeight(item);
     if (item.type == ItemType::Loading) {
         // Fill the content pane so the cube can sit in true vertical center.
@@ -811,10 +826,10 @@ float TabbedOverlayScreen::itemHeight(const SettingItem& item, float contentWidt
     }
 
     // Tree children & 2-column cards: shorter rows so more fit in view.
-    const bool compactChild = item.indentLevel > 0 || item.halfWidth;
+    const bool compactChild = item.indentLevel > 0 || item.halfWidth || item.compactRow;
     // Choice rows need room for radio + wireframe beside the title stack.
     float height = item.type == ItemType::Choice ? 78.f
-        : (compactChild ? 54.f : kRowHeight);
+        : (compactChild ? (item.compactRow ? 58.f : 54.f) : kRowHeight);
     const float trailingReserve = item.type == ItemType::Choice ? 148.f : 104.f;
     const float labelWidth = std::max(1.f, contentWidth - trailingReserve
         - static_cast<float>(std::max(0, item.indentLevel)) * 28.f);
@@ -907,6 +922,8 @@ void TabbedOverlayScreen::show() {
     m_animT     = 0.f;
     m_focusArea  = FocusArea::Tabs;
     m_tabIndex   = 0;
+    if (m_preferredTabIndex >= 0 && !m_tabs.empty())
+        m_tabIndex = std::clamp(m_preferredTabIndex, 0, (int)m_tabs.size() - 1);
     m_contentIdx = 0;
     m_scrollY    = 0.f;
     m_scrollTarget = 0.f;
@@ -943,6 +960,8 @@ void TabbedOverlayScreen::show() {
 void TabbedOverlayScreen::hide() {
     if (!m_active) return;
     DebugLog::log("[settings] hide()");
+    if (m_tabRememberCb)
+        m_tabRememberCb(m_tabIndex);
     if (m_closeSfxCb) m_closeSfxCb();
     closeDropdown(false);
     m_trackToastAnim.setImmediate(0.f);
@@ -969,13 +988,12 @@ TabbedOverlayScreen::DropdownGeom TabbedOverlayScreen::layoutDropdown(const nxui
     if (item.type != ItemType::Selector || item.options.empty())
         return geom;
 
-    constexpr float kContentTopPad = 16.f;
     constexpr float kGap = 6.f;
     constexpr float kListPad = 16.f;
     constexpr float kEdgePad = 4.f;
     constexpr int kMaxVisible = 6;
 
-    float rowY = cr.y + kContentTopPad - m_scrollY;
+    float rowY = cr.y + contentListTopPad() - m_scrollY;
     for (int i = 0; i < m_dropdownRawIdx; ++i)
         rowY += itemHeight(items[i], cr.width);
     float rowH = itemHeight(item, cr.width);
@@ -1160,7 +1178,7 @@ void TabbedOverlayScreen::computeContentLayout(const nxui::Rect& cr,
             const bool hasPair = (j < n && items[j].halfWidth);
             const float h0 = itemHeight(items[i], halfW);
             const float h1 = hasPair ? itemHeight(items[j], halfW) : 0.f;
-            const float cardH = std::max(0.f, std::max(h0, h1) - contentRowShrink(items[i].type));
+            const float cardH = std::max(0.f, std::max(h0, h1) - contentRowShrink(items[i]));
             const float rowH = cardH + kHalfRowGap;
 
             out[i].rect = {cr.x + kContentCardInsetX, y + kHalfRowGap * 0.5f, halfW, cardH};
@@ -1186,8 +1204,8 @@ void TabbedOverlayScreen::computeContentLayout(const nxui::Rect& cr,
             ++rowIdx;
         } else {
             const float h = itemHeight(items[i], cr.width);
-            const float insetY = contentRowInsetY(items[i].type);
-            const float cardH = std::max(0.f, h - contentRowShrink(items[i].type));
+            const float insetY = contentRowInsetY(items[i]);
+            const float cardH = std::max(0.f, h - contentRowShrink(items[i]));
             out[i].rect = {cr.x + kContentCardInsetX, y + insetY, fullW, cardH};
             out[i].rowTop = y;
             out[i].rowHeight = h;
@@ -1244,6 +1262,7 @@ std::shared_ptr<nxui::Box> TabbedOverlayScreen::makeItemWidget(SettingItem& item
     settings::widgets::SettingWidgetContext ctx;
     ctx.font = &m_font;
     ctx.smallFont = &m_smallFont;
+    ctx.iconFont = &m_iconFont;
     ctx.theme = &m_theme;
     auto content = settings::widgets::createSettingItemWidget(item, ctx);
     return std::make_shared<SettingsItemCard>(item, content);
@@ -1542,47 +1561,8 @@ void TabbedOverlayScreen::drawTabs(nxui::Renderer& ren, const nxui::Rect& panel,
     ren.popClipRect();
 
     if (topRail) {
-        // Icon-only Settings / Theme Shop: active tab name as a centered glass chip.
-        if (useIconOnlyTopTabs() && m_font && opacity > 0.01f) {
-            const float titleH = selectedTabTitleHeight();
-            const std::string title = selectedOverlayTabTitle();
-            if (title.empty()) {
-                // Still draw tabs above; only the pill is skipped.
-            } else {
-            const float scale = 0.88f;
-            const nxui::Vec2 ts = m_font->measure(title);
-            const float tw = ts.x * scale;
-            const float th = std::max(18.f, ts.y * scale);
-            constexpr float kPillPadX = 28.f;
-            constexpr float kPillH = 44.f;
-            const float pillW = std::clamp(tw + kPillPadX * 2.f, 120.f,
-                                           std::max(120.f, tr.width));
-            const float pillX = tr.x + (tr.width - pillW) * 0.5f;
-            const float pillY = tr.bottom() + std::max(6.f, (titleH - kPillH) * 0.42f);
-            const nxui::Rect pill = {pillX, pillY, pillW, kPillH};
-
-            ren.drawRoundedRect(pill,
-                                m_theme->panelBase.withAlpha(0.94f * opacity), 18.f);
-            ren.drawRoundedRectOutline(
-                pill,
-                m_theme->cursorNormal.withAlpha(0.34f * opacity),
-                18.f, 1.1f);
-
-            // Same top-left drawText convention as nxui::Label (not baseline).
-            constexpr float kUnderlineReserve = 7.f;
-            const float textBandH = std::max(th, pill.height - kUnderlineReserve);
-            const float tx = pill.x + (pill.width - tw) * 0.5f;
-            const float ty = pill.y + (textBandH - th) * 0.5f;
-            ren.drawText(title, {tx, ty}, m_font,
-                         m_theme->textPrimary.withAlpha(0.96f * opacity), scale);
-
-            const float underlineW = std::max(28.f, pillW * 0.42f);
-            ren.drawRoundedRect(
-                {pill.x + (pill.width - underlineW) * 0.5f, pill.bottom() - 6.f,
-                 underlineW, 3.f},
-                m_theme->cursorNormal.withAlpha(0.90f * opacity), 1.5f);
-            }
-        }
+        if (useIconOnlyTopTabs() && m_font && opacity > 0.01f)
+            drawSelectedTabTitle(ren, tr, opacity);
         return;
     }
 
@@ -1597,6 +1577,46 @@ void TabbedOverlayScreen::drawTabs(nxui::Renderer& ren, const nxui::Rect& panel,
     }
 }
 
+void TabbedOverlayScreen::drawSelectedTabTitle(nxui::Renderer& ren,
+                                               const nxui::Rect& tabsRect,
+                                               float opacity) {
+    if (!m_font || !m_theme || opacity < 0.01f)
+        return;
+    const std::string title = selectedOverlayTabTitle();
+    if (title.empty())
+        return;
+
+    const float titleH = selectedTabTitleHeight();
+    const float scale = 0.88f;
+    const nxui::Vec2 ts = m_font->measure(title);
+    const float tw = ts.x * scale;
+    const float th = std::max(18.f, ts.y * scale);
+    constexpr float kPillPadX = 28.f;
+    constexpr float kPillH = 44.f;
+    const float pillW = std::clamp(tw + kPillPadX * 2.f, 120.f,
+                                   std::max(120.f, tabsRect.width));
+    const float pillX = tabsRect.x + (tabsRect.width - pillW) * 0.5f;
+    const float pillY = tabsRect.bottom() + std::max(6.f, (titleH - kPillH) * 0.42f);
+    const nxui::Rect pill = {pillX, pillY, pillW, kPillH};
+
+    ren.drawRoundedRect(pill, m_theme->panelBase.withAlpha(0.94f * opacity), 18.f);
+    ren.drawRoundedRectOutline(pill, m_theme->cursorNormal.withAlpha(0.34f * opacity),
+                               18.f, 1.1f);
+
+    constexpr float kUnderlineReserve = 7.f;
+    const float textBandH = std::max(th, pill.height - kUnderlineReserve);
+    const float tx = pill.x + (pill.width - tw) * 0.5f;
+    const float ty = pill.y + (textBandH - th) * 0.5f;
+    ren.drawText(title, {tx, ty}, m_font,
+                 m_theme->textPrimary.withAlpha(0.96f * opacity), scale);
+
+    const float underlineW = std::max(28.f, pillW * 0.42f);
+    ren.drawRoundedRect(
+        {pill.x + (pill.width - underlineW) * 0.5f, pill.bottom() - 6.f,
+         underlineW, 3.f},
+        m_theme->cursorNormal.withAlpha(0.90f * opacity), 1.5f);
+}
+
 void TabbedOverlayScreen::drawContent(nxui::Renderer& ren, const nxui::Rect& panel, float opacity) {
     if (!m_font || !m_smallFont || !m_theme) return;
     if (m_tabIndex < 0 || m_tabIndex >= (int)m_tabs.size()) return;
@@ -1605,8 +1625,15 @@ void TabbedOverlayScreen::drawContent(nxui::Renderer& ren, const nxui::Rect& pan
     nxui::Rect cr = contentRect(panel);
     const float peek = backgroundPeekAmount();
     const float chrome = 1.f - peek;
+    const float stickyH = contentStickyHeaderHeight();
+    // Glass list sits under the sticky chips so they stay readable (not under glass).
+    nxui::Rect listCr = cr;
+    if (stickyH > 0.5f) {
+        listCr.y += stickyH;
+        listCr.height = std::max(0.f, listCr.height - stickyH);
+    }
     auto* contentPanel = static_cast<nxui::GlassBox*>(m_tabContent.get());
-    contentPanel->setRect(cr);
+    contentPanel->setRect(listCr);
     contentPanel->setOpacity(opacity);
     contentPanel->setCornerRadius(26.f);
     contentPanel->setBorderWidth(chrome > 0.01f ? 1.f : 0.f);
@@ -1617,6 +1644,7 @@ void TabbedOverlayScreen::drawContent(nxui::Renderer& ren, const nxui::Rect& pan
     contentPanel->setPanelOpacity(chrome);
 
     if (usesCustomContentLayout()) {
+        contentPanel->setRect(cr);
         contentPanel->render(ren);
         ren.pushClipRect(cr);
         drawCustomContent(ren, panel, cr, opacity);
@@ -1626,14 +1654,14 @@ void TabbedOverlayScreen::drawContent(nxui::Renderer& ren, const nxui::Rect& pan
 
     auto& items = m_tabs[m_tabIndex].items;
     auto& itemChildren = m_tabContent->children();
-    int focusedRawIdx = (m_focusArea == FocusArea::Content && focusableCount() > 0)
+    int focusedRawIdx = (contentItemFocusActive() && focusableCount() > 0)
         ? rawIndexFromFocusable(m_contentIdx) : -1;
 
     const float reveal = opacity * std::clamp(m_tabReveal.value(), 0.f, 1.f);
 
     std::vector<ContentItemLayout> layout;
     computeContentLayout(cr, layout);
-    const float baseY = cr.y + 16.f - m_scrollY;
+    const float baseY = cr.y + 16.f + stickyH - m_scrollY;
     int visibleRank = 0;
     int lastVisibleRowIdx = -1;
     int n = std::min((int)itemChildren.size(), (int)items.size());
@@ -1677,8 +1705,13 @@ void TabbedOverlayScreen::drawContent(nxui::Renderer& ren, const nxui::Rect& pan
 
         itemRect.y += (1.f - rowEase) * 18.f * (float)m_tabSwitchDir;
         float rowOpacity = reveal * rowEase;
-        if (!selected)
-            rowOpacity *= chrome;
+        if (!selected) {
+            // Tile Size preview keeps the size grid readable while chrome peeks.
+            if (peek > 0.01f && items[i].peekRetainSiblings)
+                rowOpacity *= (0.68f + 0.32f * chrome);
+            else
+                rowOpacity *= chrome;
+        }
 
         itemChildren[i]->setRect(itemRect);
         itemChildren[i]->setOpacity(rowOpacity);
@@ -1688,15 +1721,16 @@ void TabbedOverlayScreen::drawContent(nxui::Renderer& ren, const nxui::Rect& pan
         // highlight so L/R focus on the buttons themselves stays readable.
         const bool multiButton = selected
             && items[i].type == ItemType::Action
-            && items[i].hasSecondaryAction();
+            && items[i].hasExtraActions();
         card->sync(m_theme, multiButton ? false : selected, rowOpacity);
 
-        // Hairline between list rows (not under decks / sections / half-width pills).
-        if (!isListChromeFree(items[i].type) && !items[i].halfWidth) {
+        // Hairline between list rows (not under decks / wells / sections / half-width).
+        if (!isListChromeFree(items[i].type) && !items[i].halfWidth && !items[i].recessedWell) {
             int next = i + 1;
             while (next < n && items[next].hidden)
                 ++next;
-            if (next < n && !isListChromeFree(items[next].type) && !items[next].halfWidth) {
+            if (next < n && !isListChromeFree(items[next].type) && !items[next].halfWidth
+                && !items[next].recessedWell) {
                 dividers.push_back({
                     itemRect.bottom() + 0.5f,
                     itemRect.x + 8.f,
@@ -1709,7 +1743,9 @@ void TabbedOverlayScreen::drawContent(nxui::Renderer& ren, const nxui::Rect& pan
         if (selected) {
             if (multiButton) {
                 const nxui::Rect& hit = items[i].actionButtonFocus == 1
-                    ? items[i].secondaryHit : items[i].primaryHit;
+                    ? items[i].secondaryHit
+                    : (items[i].actionButtonFocus == 2 ? items[i].tertiaryHit
+                                                       : items[i].primaryHit);
                 if (hit.width > 1.f && hit.height > 1.f)
                     m_focusCursor.moveTo(hit.expanded(3.f), 12.f, 0.08f);
                 else
@@ -1722,7 +1758,7 @@ void TabbedOverlayScreen::drawContent(nxui::Renderer& ren, const nxui::Rect& pan
         }
     }
 
-    ren.pushClipRect(cr);
+    ren.pushClipRect(listCr);
     m_tabContent->render(ren);
     if (m_theme) {
         const nxui::Color div = m_theme->panelBorder.withAlpha(
@@ -1735,13 +1771,18 @@ void TabbedOverlayScreen::drawContent(nxui::Renderer& ren, const nxui::Rect& pan
     }
     ren.popClipRect();
 
-    float totalH = contentTotalHeight() + 16.f;
-    if (totalH > cr.height + 1.f) {
-        float maxScroll = std::max(1.f, totalH - cr.height + 20.f);
-        float trackH = std::max(42.f, cr.height * std::clamp(cr.height / totalH, 0.12f, 1.f));
+    // Sticky chips above the glass list (full opacity — not peek-dimmed).
+    if (stickyH > 0.5f)
+        drawContentStickyHeader(ren, cr, opacity);
+
+    float totalH = contentTotalHeight() + contentListTopPad();
+    const float viewH = std::max(1.f, cr.height - stickyH);
+    if (totalH > viewH + 1.f) {
+        float maxScroll = std::max(1.f, totalH - viewH + 20.f);
+        float trackH = std::max(42.f, viewH * std::clamp(viewH / totalH, 0.12f, 1.f));
         float trackX = cr.right() - 8.f;
-        float trackY = cr.y + 16.f;
-        float trackAreaH = std::max(1.f, cr.height - 32.f);
+        float trackY = cr.y + 16.f + stickyH;
+        float trackAreaH = std::max(1.f, viewH - 32.f);
         float thumbY = trackY + (trackAreaH - trackH) * std::clamp(m_scrollY / maxScroll, 0.f, 1.f);
         nxui::Rect rail = {trackX, trackY, 3.f, trackAreaH};
         nxui::Rect thumb = {trackX - 0.5f, thumbY, 4.f, trackH};
