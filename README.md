@@ -1,7 +1,7 @@
 <div align="center">
-<img alt="SwitchU" width="125px" src="https://github.com/user-attachments/assets/5d237f16-684b-46ee-a2e8-9a1c71455c5b" />
 
-# SwitchU
+<img width="250" alt="LOGO" src="https://github.com/user-attachments/assets/8c938189-98ee-4a80-8d37-68da246418b8" />
+
 ### Wii U/3DS style custom home menu for Nintendo Switch
 
 </div>
