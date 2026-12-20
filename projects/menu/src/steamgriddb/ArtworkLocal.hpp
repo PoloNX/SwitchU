@@ -5,11 +5,11 @@
 #include <string>
 #include <vector>
 
-// User-supplied artwork from sdmc:/switch/SwitchU/artwork/ (JPG / PNG / WebP).
+// User-supplied artwork from sdmc:/switch/SwitchU/artwork/ (JPG / PNG / WebP / ICO).
 // Side-rail Icon Files browse uses kLocalIconsRoot (icon packs tree).
 namespace steamgriddb::local {
 
-enum class LocalImageFormat { Jpeg, Png, Webp, Unknown };
+enum class LocalImageFormat { Jpeg, Png, Webp, Ico, Unknown };
 
 inline constexpr const char* kLocalArtworkRoot = "sdmc:/switch/SwitchU/artwork";
 inline constexpr const char* kLocalIconsRoot = "sdmc:/switch/SwitchU/icons";
@@ -50,7 +50,7 @@ std::vector<LocalEntry> listLocalArtworkEntries(
 /// Image files only (no folders) in kLocalArtworkRoot — legacy helper.
 std::vector<std::string> listLocalArtworkFiles();
 
-/// Bytes to store as a *.img: JPEG / PNG copied as-is, WebP re-encoded to PNG.
+/// Bytes to store as a *.img: JPEG / PNG copied as-is, WebP / ICO re-encoded to PNG.
 bool readLocalArtworkForStorage(const std::string& path, std::vector<std::uint8_t>& out,
                                 std::string& error);
 

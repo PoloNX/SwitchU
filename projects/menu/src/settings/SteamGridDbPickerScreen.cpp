@@ -1259,7 +1259,7 @@ void SteamGridDbPickerScreen::onRender(nxui::Renderer& renderer) {
             {textX, gridTop + 8.f}, bodyFont, m_theme->textPrimary, 0.95f);
         renderer.drawText(
             i18n.tr("picker.files.formats",
-                    "Copy JPG, PNG or WebP files there (max 12 MiB, 3840x2160). Folders work too."),
+                    "Copy JPG, PNG, WebP or ICO files there (max 12 MiB, 3840x2160). Folders work too."),
             {textX, gridTop + 44.f}, bodyFont, m_theme->textSecondary, 0.85f);
     }
 }
