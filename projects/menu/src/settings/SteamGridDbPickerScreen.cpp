@@ -160,6 +160,8 @@ float SteamGridDbPickerScreen::footerY() const {
 namespace {
 constexpr float kPickerGridPadX = 28.f;
 constexpr float kPickerGridBottomPad = 58.f; // leave room for footer hints
+constexpr float kFilesCaptionBand = 20.f;    // filename under Files thumbs
+constexpr float kGalleryFocusPad = 4.f;      // keep the focus ring inside the clip
 
 float zoomScale(int level) {
     switch (std::clamp(level, 0, 4)) {
@@ -262,11 +264,19 @@ void SteamGridDbPickerScreen::cardMetrics(float& outW, float& outH, float& outGa
         outH = outW / aspect;
     }
 
+    // Files: filenames sit under the thumbnail, so reserve that band before fitting.
+    const bool filesCaptions = m_source == Source::Files;
+    if (filesCaptions)
+        outGapY = std::max(outGapY, 8.f + kFilesCaptionBand);
+
     // Fit inside the panel so zoom never spills past the rounded window.
     const nxui::Rect panel = panelRect();
     const float gridTop = contentTop();
     const float availW = panel.width - kPickerGridPadX * 2.f;
-    const float availH = (panel.bottom() - kPickerGridBottomPad) - gridTop;
+    float availH = (panel.bottom() - kPickerGridBottomPad) - gridTop;
+    availH -= kGalleryFocusPad;
+    if (filesCaptions)
+        availH -= kFilesCaptionBand;
     if (outColumns > 1)
         outW = std::min(outW, (availW - outGapX * (outColumns - 1)) / outColumns);
     else
@@ -283,10 +293,6 @@ void SteamGridDbPickerScreen::cardMetrics(float& outW, float& outH, float& outGa
         else
             outH = outW / aspect;
     }
-
-    // Files: keep filenames under the thumbnail instead of overlaying the art.
-    if (m_source == Source::Files)
-        outGapY = std::max(outGapY, 24.f);
 }
 
 int SteamGridDbPickerScreen::perPage() const {
@@ -1414,8 +1420,12 @@ void SteamGridDbPickerScreen::handleTouch(nxui::Input& input) {
     const int page = count > 0 ? m_selected / pageSize : 0;
     for (int local = 0; local < pageSize; ++local) {
         const int index = page * pageSize + local;
-        if (index >= count || local >= (int)m_visibleRects.size()
-            || !m_visibleRects[(size_t)local].contains(input.touchX(), input.touchY()))
+        nxui::Rect hit = local < (int)m_visibleRects.size()
+            ? m_visibleRects[(size_t)local] : nxui::Rect{};
+        if (m_source == Source::Files)
+            hit.height += kFilesCaptionBand;
+        if (index >= count || hit.width <= 0.f
+            || !hit.contains(input.touchX(), input.touchY()))
             continue;
         if (m_selected == index) activateSelection();
         else m_selected = index;
