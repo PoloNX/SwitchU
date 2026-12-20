@@ -3262,6 +3262,7 @@ void WiiUMenuApp::showRailTitleOptions(std::uint64_t titleId, nxui::Texture* ico
             enterEditModeFromRail();
         }
     });
+    m_gameOptions->onOpenPackTint([this]() { openAppliedIconPackTint(); });
     m_gameOptions->onRailPackTintChange([this, titleId](bool on) {
         switchu::siderail::setTitlePackTint(m_sideRail, titleId, on);
         m_sideRailTitleIcons.erase(titleId);
@@ -3415,6 +3416,7 @@ void WiiUMenuApp::showSystemRailOptions(switchu::siderail::SystemId sysId) {
         enterEditModeFromRail();
     });
     bindSideRailSystemVisibility();
+    m_gameOptions->onOpenPackTint([this]() { openAppliedIconPackTint(); });
     m_gameOptions->onRailPackTintChange([this](bool on) {
         if (m_sideRail.usePackTint == on)
             return;
@@ -3445,6 +3447,29 @@ void WiiUMenuApp::showSystemRailOptions(switchu::siderail::SystemId sysId) {
     focusManager().setFocus(m_gameOptions.get());
     updateCursor();
     m_audio.playSfx(Sfx::ModalShow);
+}
+
+void WiiUMenuApp::openAppliedIconPackTint() {
+    createThemeShop();
+    if (!m_themeShop)
+        return;
+    m_audio.playSfx(Sfx::ModalShow);
+    if (m_frameTapStatus.viewerConnected())
+        reclaimForFrameTapLaunch("theme-shop");
+    // Switch the route before Game Options finishes closing, so its close
+    // handler does not drop input back to HOME.
+    m_navigator.navigate(switchu::navigation::Route::ThemeShop);
+    if (m_gameOptions && m_gameOptions->isActive())
+        m_gameOptions->hide();
+    refreshThemeShopState(true, /*forceEntries=*/false);
+    m_themeShop->setCanvasSize(m_homeLayout.logicalW(), m_homeLayout.logicalH());
+    m_themeShop->setPreferredTabIndex(2);
+    m_themeShop->show();
+    refreshCustomizeThemeShopState();
+    m_themeShop->rebuildCurrentTab();
+    m_themeShop->openAppliedIconPackDetail(resolvedIconPackId());
+    focusManager().setFocus(m_themeShop.get());
+    updateCursor();
 }
 
 void WiiUMenuApp::showSideRailOptions() {
@@ -4467,6 +4492,7 @@ void WiiUMenuApp::showGameContextMenu(GlossyIcon* icon) {
         enterEditMode();
         m_audio.playSfx(Sfx::Activate);
     });
+    m_gameOptions->onOpenPackTint([this]() { openAppliedIconPackTint(); });
     m_gameOptions->onRailPackTintChange([this, titleId](bool on) {
         switchu::siderail::setTitlePackTint(m_sideRail, titleId, on);
         m_sideRailTitleIcons.erase(titleId);

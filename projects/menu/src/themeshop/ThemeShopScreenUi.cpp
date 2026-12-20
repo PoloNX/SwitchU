@@ -1434,6 +1434,35 @@ void ThemeShopScreen::ensureSelectionVisible() {
         setCurrentSelectedIndex(std::min(count - 1, pageStart));
 }
 
+void ThemeShopScreen::openAppliedIconPackDetail(const std::string& packId) {
+    if (!m_searchQuery.empty())
+        clearSearchQuery();
+    if (m_detailOpen)
+        closeDetail();
+    focusRailSlot(2, false);
+
+    int idx = -1;
+    for (int i = 0; i < static_cast<int>(m_iconPackEntries.size()); ++i) {
+        if (m_iconPackEntries[static_cast<std::size_t>(i)].id == packId) {
+            idx = i;
+            break;
+        }
+    }
+    if (idx < 0)
+        return;
+
+    const int perPage = std::max(1, shelfEntriesPerPage());
+    m_iconPackScrollRow = (idx / perPage) * shelfVisibleRows();
+    m_iconPackSelectedId = packId;
+    setCurrentSelectedIndex(idx);
+    ensureSelectionVisible();
+    rebuildCurrentTab();
+    openDetail();
+    if (showSelectedIconTintControls())
+        m_detailFocusArea = DetailFocusArea::TintToggle;
+    m_focusArea = FocusArea::Content;
+}
+
 void ThemeShopScreen::openDetail() {
     if (currentEntryCount() <= 0)
         return;

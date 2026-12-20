@@ -678,6 +678,7 @@ private:
     void showSideRailOptions();
     void showSystemRailOptions(switchu::siderail::SystemId sysId);
     void showRailTitleOptions(std::uint64_t titleId, nxui::Texture* icon);
+    void openAppliedIconPackTint();
     void fillSideRailSystemVisibility(GameOptionsScreen::GameInfo& game) const;
     void bindSideRailSystemVisibility();
     void activateRailTitle(std::uint64_t titleId);

@@ -323,6 +323,8 @@ public:
     void setActiveShelfMode(ShelfMode mode);
     // Themes / Theme Shop / Icons / Icon Shop as always-visible rail slots.
     void focusRailSlot(int tabIndex, bool shopBranch);
+    // Icons → Installed → applied pack detail, with focus on the tint controls.
+    void openAppliedIconPackDetail(const std::string& packId);
     // Linear focus order including inset shop rows, then Sounds/Interface/Lock.
     int currentRailFocusIndex() const;
     bool stepRailFocus(int delta);

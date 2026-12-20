@@ -101,6 +101,7 @@ public:
         m_systemVisibilityCb = std::move(cb);
     }
     void onRailPackTintChange(BoolCb cb) { m_railPackTintCb = std::move(cb); }
+    void onOpenPackTint(VoidCb cb) { m_openPackTintCb = std::move(cb); }
     void onAlbumActionChange(IntCb cb) { m_albumActionCb = std::move(cb); }
     /// Update the top-left header glyph (e.g. after toggling side-rail pack tint).
     void setHeaderIcon(nxui::Texture* icon) { m_game.icon = icon; }
@@ -135,5 +136,6 @@ private:
     std::function<void(const ArtTarget&)> m_clearArtworkCb;
     std::function<void(int, bool)> m_systemVisibilityCb;
     BoolCb m_railPackTintCb;
+    VoidCb m_openPackTintCb;
     IntCb m_albumActionCb;
 };

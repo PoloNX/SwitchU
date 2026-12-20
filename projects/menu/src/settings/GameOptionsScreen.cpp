@@ -124,6 +124,20 @@ void GameOptionsScreen::buildTabs() {
             };
             rail.items.push_back(std::move(tint));
         }
+        {
+            SettingItem jump;
+            jump.label = i18n.tr("siderail.adjust_pack_tint", "Adjust icon pack tint");
+            jump.buttonLabel = i18n.tr("button.open", "Open");
+            jump.description = i18n.tr(
+                "siderail.adjust_pack_tint_desc",
+                "Opens Theme Shop on the applied icon pack.");
+            jump.type = ItemType::Action;
+            jump.indentLevel = 1;
+            jump.onChange = [this](SettingItem&) {
+                if (m_openPackTintCb) m_openPackTintCb();
+            };
+            rail.items.push_back(std::move(jump));
+        }
         for (const auto& entry : m_game.systemVisibility) {
             SettingItem row;
             row.label = entry.label;
@@ -342,6 +356,20 @@ void GameOptionsScreen::buildTabs() {
                 if (m_railPackTintCb) m_railPackTintCb(self.boolVal);
             };
             rail.items.push_back(std::move(tint));
+        }
+        {
+            SettingItem jump;
+            jump.label = i18n.tr("siderail.adjust_pack_tint", "Adjust icon pack tint");
+            jump.buttonLabel = i18n.tr("button.open", "Open");
+            jump.description = i18n.tr(
+                "siderail.adjust_pack_tint_desc",
+                "Opens Theme Shop on the applied icon pack.");
+            jump.type = ItemType::Action;
+            jump.indentLevel = 1;
+            jump.onChange = [this](SettingItem&) {
+                if (m_openPackTintCb) m_openPackTintCb();
+            };
+            rail.items.push_back(std::move(jump));
         }
         for (const auto& entry : m_game.systemVisibility) {
             SettingItem row;

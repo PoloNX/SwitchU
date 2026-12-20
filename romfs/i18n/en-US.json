@@ -1315,5 +1315,9 @@
       "11": "November",
       "12": "December"
     }
+  },
+  "siderail": {
+    "adjust_pack_tint": "Adjust icon pack tint",
+    "adjust_pack_tint_desc": "Opens Theme Shop on the applied icon pack."
   }
 }

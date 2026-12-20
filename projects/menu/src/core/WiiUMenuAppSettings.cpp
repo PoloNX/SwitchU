@@ -2702,6 +2702,12 @@ void WiiUMenuApp::createGameOptions() {
     });
     m_gameOptions->onClosed([this]() {
         m_navigator.routeDidClose(switchu::navigation::Route::GameOptions);
+        // Tint shortcut opens Theme Shop while this sheet is still closing.
+        if (m_themeShop && m_themeShop->isActive()) {
+            m_dialogReturnFocus = nullptr;
+            focusManager().setFocus(m_themeShop.get());
+            return;
+        }
         if (m_gameOptionsMembershipChanged) {
             m_gameOptionsMembershipChanged = false;
             saveMenuLayout();
