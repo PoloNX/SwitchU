@@ -105,9 +105,9 @@ void applyHslAdjustToRgba(std::uint8_t* rgba, int w, int h, const HslAdjust& adj
 bool meanHslFromRgba(const std::uint8_t* rgba, int w, int h,
                      float& outH, float& outS, float& outL);
 
-// Pack tint as applied to a custom / title rail face. Pack glyphs share one
-// authored palette, so they reuse the pack HSL pivots. Custom faces do not:
-// rematch each face toward the colour the pack tint is aiming at.
+// Pack tint as applied to a custom / title rail face. Colour mode reuses the
+// pack's own HSL pivots (Match theme already writes those into pack). White
+// and gray pixels stay neutral — they have no hue to rotate.
 struct FollowPackTintRequest {
     HslAdjust pack;
     bool matchTheme = false;

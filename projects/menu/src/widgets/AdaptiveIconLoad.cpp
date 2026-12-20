@@ -274,7 +274,8 @@ void applyGrayscaleRgb(std::uint8_t* rgba, int w, int h) {
 
 // Rotate every pixel's hue and pivot sat/light - keeps multi-colour artwork
 // multi-colour (Photoshop Hue/Saturation style), unlike a flat colorize.
-void applyHslAdjust(std::uint8_t* rgba, int w, int h, const HslAdjust& adj) {
+void applyHslAdjust(std::uint8_t* rgba, int w, int h, const HslAdjust& adj,
+                    bool chromaticOnly = false) {
     if (!rgba || w <= 0 || h <= 0 || !adj.enabled)
         return;
     const float hueOff = std::clamp(adj.hue, 0.f, 1.f) - 0.5f;
@@ -288,6 +289,10 @@ void applyHslAdjust(std::uint8_t* rgba, int w, int h, const HslAdjust& adj) {
     for (std::size_t i = 0; i < n; ++i) {
         const std::size_t p = i * 4u;
         if (rgba[p + 3] < 8)
+            continue;
+        const int chroma = std::max({rgba[p], rgba[p + 1], rgba[p + 2]})
+            - std::min({rgba[p], rgba[p + 1], rgba[p + 2]});
+        if (chromaticOnly && chroma <= 28)
             continue;
         float r = rgba[p] / 255.f;
         float g = rgba[p + 1] / 255.f;
@@ -354,68 +359,47 @@ void applyFollowPackTintToRgba(std::uint8_t* rgba, int w, int h,
     if (!pack.enabled && !pack.flatten && !pack.grayscale)
         return;
 
-    float targetH = 0.f;
-    float targetS = 0.45f;
-    float targetL = 0.55f;
-    if (req.matchTheme) {
-        targetH = req.accentH - std::floor(req.accentH);
-        targetS = std::clamp(req.accentS, 0.f, 1.f);
-        targetL = std::clamp(req.accentL, 0.f, 1.f);
-        if (targetS < 0.08f)
-            targetS = 0.45f;
-        targetL = std::clamp(targetL, 0.22f, 0.82f);
-    } else if (pack.grayscale && pack.enabled) {
-        targetH = std::clamp(pack.hue, 0.f, 1.f);
-        targetS = std::clamp(pack.sat, 0.f, 1.f);
-        targetL = std::clamp(pack.light, 0.f, 1.f);
-    } else {
-        targetH = req.packMeanH + (std::clamp(pack.hue, 0.f, 1.f) - 0.5f);
-        targetH -= std::floor(targetH);
-        targetS = std::clamp(adjustChannelPivot(req.packMeanS, pack.sat), 0.f, 1.f);
-        targetL = std::clamp(adjustChannelPivot(req.packMeanL, pack.light), 0.f, 1.f);
-    }
-
+    // Same presentation the pack glyphs already use. Match theme writes its
+    // computed hue/sat/light pivots into pack, so Follow just reapplies them.
     if (pack.flatten) {
-        float faceH = 0.f, faceS = 0.45f, faceL = 0.55f;
-        sampleMeanHsl(rgba, w, h, faceH, faceS, faceL);
+        float meanH = 0.f, meanS = 0.45f, meanL = 0.55f;
+        sampleMeanHsl(rgba, w, h, meanH, meanS, meanL);
         buildFlatSilhouetteMask(rgba, w, h);
-        float fillH = targetH;
-        float fillS = targetS;
-        float fillL = targetL;
-        if (pack.grayscale && !pack.enabled) {
-            fillS = 0.f;
-            fillL = faceL;
-        } else if (pack.grayscale && pack.enabled && !req.matchTheme) {
-            fillL = std::clamp(adjustChannelPivot(faceL, pack.light), 0.f, 1.f);
+        float fillH = meanH;
+        float fillS = meanS;
+        float fillL = meanL;
+        if (pack.grayscale) {
+            if (pack.enabled) {
+                fillH = std::clamp(pack.hue, 0.f, 1.f);
+                fillS = std::clamp(pack.sat, 0.f, 1.f);
+                fillL = std::clamp(adjustChannelPivot(meanL, pack.light), 0.f, 1.f);
+            } else {
+                fillS = 0.f;
+            }
+        } else if (pack.enabled) {
+            const float hueOff = std::clamp(pack.hue, 0.f, 1.f) - 0.5f;
+            fillH += hueOff;
+            fillH -= std::floor(fillH);
+            fillS = std::clamp(adjustChannelPivot(meanS, pack.sat), 0.f, 1.f);
+            fillL = std::clamp(adjustChannelPivot(meanL, pack.light), 0.f, 1.f);
         }
         fillSilhouetteWithHsl(rgba, w, h, fillH, fillS, fillL);
         return;
     }
 
-    float faceH = 0.f, faceS = 0.45f, faceL = 0.55f;
-    sampleMeanHsl(rgba, w, h, faceH, faceS, faceL);
-    const bool grayFace = sampleMonochrome(rgba, w, h).mono;
-    if (pack.grayscale || grayFace) {
+    if (pack.grayscale) {
         applyGrayscaleRgb(rgba, w, h);
-        HslAdjust colorize;
-        colorize.enabled = true;
-        colorize.hue = targetH;
-        colorize.sat = (pack.grayscale && !pack.enabled) ? 0.f : targetS;
-        colorize.light = pack.light;
-        applyGrayscaleColorize(rgba, w, h, colorize);
+        if (pack.enabled)
+            applyGrayscaleColorize(rgba, w, h, pack);
         return;
     }
 
     if (!pack.enabled)
         return;
-    const auto pivots = computeMatchThemePivots(
-        faceH, faceS, faceL, targetH, targetS, targetL);
-    HslAdjust faceAdj;
-    faceAdj.enabled = true;
-    faceAdj.hue = pivots.hue;
-    faceAdj.sat = pivots.sat;
-    faceAdj.light = pivots.light;
-    applyHslAdjust(rgba, w, h, faceAdj);
+
+    // Colour mode is the pack's relative HSL rotate. White/gray have no hue
+    // (rgbToHsl stores 0); sat toward 1 would paint that fake hue. Leave them.
+    applyHslAdjust(rgba, w, h, pack, true);
 }
 
 void buildColourContrastMaskInPlace(std::uint8_t* rgba, int w, int h) {

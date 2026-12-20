@@ -3337,8 +3337,8 @@ nxui::Texture* WiiUMenuApp::sideRailTintedTitleFace(std::uint64_t titleId) {
 }
 
 void WiiUMenuApp::syncSideRailTitleIcons() {
-    // Custom / title faces rematch toward the pack tint target. Pack glyphs
-    // keep the shared pack HSL pivots because they share one authored palette.
+    // Custom / title faces reuse the pack's own HSL pivots. White and gray
+    // pixels stay neutral so a plate does not pick up a fake hue.
     const switchu::icons::FollowPackTintRequest followTint =
         makeFollowPackTintRequest(m_config, resolvedIconPackId(), m_activeColors);
 
@@ -10792,7 +10792,7 @@ void WiiUMenuApp::enterLockView(bool instant) {
         if (!compressed.empty()) {
             auto decoded = IconStreamer::decodeIconData(compressed);
             if (!decoded.rgba.empty() && decoded.w > 0 && decoded.h > 0) {
-                // Match the rail face: Follow rematches toward the pack tint target.
+                // Match the rail face: Follow reapplies the pack HSL pivots.
                 if (switchu::siderail::holdsTitle(m_sideRail, suspendedId)
                     && switchu::siderail::titlePackTintEffective(m_sideRail, suspendedId)) {
                     const auto followTint = makeFollowPackTintRequest(
