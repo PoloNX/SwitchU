@@ -341,6 +341,83 @@ void applyHslAdjustToRgba(std::uint8_t* rgba, int w, int h, const HslAdjust& adj
     applyHslAdjust(rgba, w, h, adj);
 }
 
+bool meanHslFromRgba(const std::uint8_t* rgba, int w, int h,
+                     float& outH, float& outS, float& outL) {
+    return sampleMeanHsl(rgba, w, h, outH, outS, outL);
+}
+
+void applyFollowPackTintToRgba(std::uint8_t* rgba, int w, int h,
+                               const FollowPackTintRequest& req) {
+    if (!rgba || w <= 0 || h <= 0)
+        return;
+    const HslAdjust& pack = req.pack;
+    if (!pack.enabled && !pack.flatten && !pack.grayscale)
+        return;
+
+    float targetH = 0.f;
+    float targetS = 0.45f;
+    float targetL = 0.55f;
+    if (req.matchTheme) {
+        targetH = req.accentH - std::floor(req.accentH);
+        targetS = std::clamp(req.accentS, 0.f, 1.f);
+        targetL = std::clamp(req.accentL, 0.f, 1.f);
+        if (targetS < 0.08f)
+            targetS = 0.45f;
+        targetL = std::clamp(targetL, 0.22f, 0.82f);
+    } else if (pack.grayscale && pack.enabled) {
+        targetH = std::clamp(pack.hue, 0.f, 1.f);
+        targetS = std::clamp(pack.sat, 0.f, 1.f);
+        targetL = std::clamp(pack.light, 0.f, 1.f);
+    } else {
+        targetH = req.packMeanH + (std::clamp(pack.hue, 0.f, 1.f) - 0.5f);
+        targetH -= std::floor(targetH);
+        targetS = std::clamp(adjustChannelPivot(req.packMeanS, pack.sat), 0.f, 1.f);
+        targetL = std::clamp(adjustChannelPivot(req.packMeanL, pack.light), 0.f, 1.f);
+    }
+
+    if (pack.flatten) {
+        float faceH = 0.f, faceS = 0.45f, faceL = 0.55f;
+        sampleMeanHsl(rgba, w, h, faceH, faceS, faceL);
+        buildFlatSilhouetteMask(rgba, w, h);
+        float fillH = targetH;
+        float fillS = targetS;
+        float fillL = targetL;
+        if (pack.grayscale && !pack.enabled) {
+            fillS = 0.f;
+            fillL = faceL;
+        } else if (pack.grayscale && pack.enabled && !req.matchTheme) {
+            fillL = std::clamp(adjustChannelPivot(faceL, pack.light), 0.f, 1.f);
+        }
+        fillSilhouetteWithHsl(rgba, w, h, fillH, fillS, fillL);
+        return;
+    }
+
+    float faceH = 0.f, faceS = 0.45f, faceL = 0.55f;
+    sampleMeanHsl(rgba, w, h, faceH, faceS, faceL);
+    const bool grayFace = sampleMonochrome(rgba, w, h).mono;
+    if (pack.grayscale || grayFace) {
+        applyGrayscaleRgb(rgba, w, h);
+        HslAdjust colorize;
+        colorize.enabled = true;
+        colorize.hue = targetH;
+        colorize.sat = (pack.grayscale && !pack.enabled) ? 0.f : targetS;
+        colorize.light = pack.light;
+        applyGrayscaleColorize(rgba, w, h, colorize);
+        return;
+    }
+
+    if (!pack.enabled)
+        return;
+    const auto pivots = computeMatchThemePivots(
+        faceH, faceS, faceL, targetH, targetS, targetL);
+    HslAdjust faceAdj;
+    faceAdj.enabled = true;
+    faceAdj.hue = pivots.hue;
+    faceAdj.sat = pivots.sat;
+    faceAdj.light = pivots.light;
+    applyHslAdjust(rgba, w, h, faceAdj);
+}
+
 void buildColourContrastMaskInPlace(std::uint8_t* rgba, int w, int h) {
     buildColourCoverageMask(rgba, w, h);
 }

@@ -393,6 +393,35 @@ bool gridModelsRefreshEquivalent(const GridModel& a, const GridModel& b) {
     return true;
 }
 
+switchu::icons::FollowPackTintRequest makeFollowPackTintRequest(
+    const AppConfig& config, const std::string& packId,
+    const ThemeColorSet& colors) {
+    const AppConfig::IconPackTint packTint = config.iconPackTintFor(packId);
+    switchu::icons::FollowPackTintRequest req;
+    req.pack.enabled = packTint.enabled;
+    req.pack.flatten = packTint.flatten;
+    req.pack.grayscale = packTint.grayscale;
+    req.pack.hue = std::clamp(packTint.hue, 0.f, 1.f);
+    req.pack.sat = std::clamp(packTint.sat, 0.f, 1.f);
+    req.pack.light = std::clamp(packTint.light, 0.f, 1.f);
+    req.matchTheme = packTint.matchTheme;
+    req.accentH = colors.accentH;
+    req.accentS = colors.accentS;
+    req.accentL = colors.accentL;
+    if (req.accentS < 0.05f && req.accentL < 0.08f
+        && (colors.cursorS >= 0.05f || colors.cursorL >= 0.08f)) {
+        req.accentH = colors.cursorH;
+        req.accentS = std::max(0.f, colors.cursorS);
+        req.accentL = std::max(0.f, colors.cursorL);
+    }
+    const std::string sample =
+        switchu::icons::resolveGlyphPath(SD_ASSETS, packId, "album.png");
+    if (!sample.empty())
+        switchu::icons::probeIconMeanHsl(
+            sample, req.packMeanH, req.packMeanS, req.packMeanL);
+    return req;
+}
+
 } // namespace
 
 // Official user drop folder (not the bundled wiiu sound preset).
@@ -3308,33 +3337,28 @@ nxui::Texture* WiiUMenuApp::sideRailTintedTitleFace(std::uint64_t titleId) {
 }
 
 void WiiUMenuApp::syncSideRailTitleIcons() {
-    // Pack HSL for title pins that Follow, gated by global side-rail pack tint.
-    switchu::icons::HslAdjust packHsl;
-    {
-        const AppConfig::IconPackTint packTint =
-            m_config.iconPackTintFor(resolvedIconPackId());
-        packHsl.enabled = packTint.enabled;
-        packHsl.flatten = packTint.flatten;
-        packHsl.grayscale = packTint.grayscale;
-        packHsl.hue = std::clamp(packTint.hue, 0.f, 1.f);
-        packHsl.sat = std::clamp(packTint.sat, 0.f, 1.f);
-        packHsl.light = std::clamp(packTint.light, 0.f, 1.f);
-    }
+    // Custom / title faces rematch toward the pack tint target. Pack glyphs
+    // keep the shared pack HSL pivots because they share one authored palette.
+    const switchu::icons::FollowPackTintRequest followTint =
+        makeFollowPackTintRequest(m_config, resolvedIconPackId(), m_activeColors);
 
-    auto tintKey = [](bool applyPackTint,
-                      const switchu::icons::HslAdjust& hsl) -> std::string {
-        if (!applyPackTint || !hsl.enabled)
+    auto tintKey = [&followTint](bool applyPackTint) -> std::string {
+        const auto& hsl = followTint.pack;
+        if (!applyPackTint || (!hsl.enabled && !hsl.flatten && !hsl.grayscale))
             return "raw";
-        char buf[96];
-        std::snprintf(buf, sizeof(buf), "hsl:%.4f:%.4f:%.4f:%d:%d",
+        char buf[160];
+        std::snprintf(buf, sizeof(buf),
+                      "follow:%.4f:%.4f:%.4f:%d:%d:%d:%.3f:%.3f:%.3f",
                       hsl.hue, hsl.sat, hsl.light,
-                      hsl.flatten ? 1 : 0, hsl.grayscale ? 1 : 0);
+                      hsl.flatten ? 1 : 0, hsl.grayscale ? 1 : 0,
+                      followTint.matchTheme ? 1 : 0,
+                      followTint.accentH, followTint.accentS, followTint.accentL);
         return buf;
     };
 
-    auto loadRailFace = [this, &packHsl, &tintKey](std::uint64_t tid,
+    auto loadRailFace = [this, &followTint, &tintKey](std::uint64_t tid,
                                                    bool applyPackTint) -> nxui::Texture* {
-        const std::string key = tintKey(applyPackTint, packHsl);
+        const std::string key = tintKey(applyPackTint);
         auto found = m_sideRailTitleIcons.find(tid);
         auto keyIt = m_sideRailTitleIconKeys.find(tid);
         if (found != m_sideRailTitleIcons.end()
@@ -3352,9 +3376,9 @@ void WiiUMenuApp::syncSideRailTitleIcons() {
         std::vector<std::uint8_t> maskRgba = decoded.rgba;
         switchu::icons::buildColourContrastMaskInPlace(
             maskRgba.data(), decoded.w, decoded.h);
-        if (applyPackTint && packHsl.enabled)
-            switchu::icons::applyHslAdjustToRgba(
-                decoded.rgba.data(), decoded.w, decoded.h, packHsl);
+        if (applyPackTint)
+            switchu::icons::applyFollowPackTintToRgba(
+                decoded.rgba.data(), decoded.w, decoded.h, followTint);
         auto tex = std::make_unique<nxui::Texture>();
         if (!tex->loadFromPixels(app().gpu(), app().renderer(),
                                  decoded.rgba.data(), decoded.w, decoded.h))
@@ -10768,21 +10792,13 @@ void WiiUMenuApp::enterLockView(bool instant) {
         if (!compressed.empty()) {
             auto decoded = IconStreamer::decodeIconData(compressed);
             if (!decoded.rgba.empty() && decoded.w > 0 && decoded.h > 0) {
-                // Match the rail face: Follow + master pack tint bake HSL here too.
+                // Match the rail face: Follow rematches toward the pack tint target.
                 if (switchu::siderail::holdsTitle(m_sideRail, suspendedId)
                     && switchu::siderail::titlePackTintEffective(m_sideRail, suspendedId)) {
-                    const AppConfig::IconPackTint packTint =
-                        m_config.iconPackTintFor(resolvedIconPackId());
-                    switchu::icons::HslAdjust packHsl;
-                    packHsl.enabled = packTint.enabled;
-                    packHsl.flatten = packTint.flatten;
-                    packHsl.grayscale = packTint.grayscale;
-                    packHsl.hue = std::clamp(packTint.hue, 0.f, 1.f);
-                    packHsl.sat = std::clamp(packTint.sat, 0.f, 1.f);
-                    packHsl.light = std::clamp(packTint.light, 0.f, 1.f);
-                    if (packHsl.enabled)
-                        switchu::icons::applyHslAdjustToRgba(
-                            decoded.rgba.data(), decoded.w, decoded.h, packHsl);
+                    const auto followTint = makeFollowPackTintRequest(
+                        m_config, resolvedIconPackId(), m_activeColors);
+                    switchu::icons::applyFollowPackTintToRgba(
+                        decoded.rgba.data(), decoded.w, decoded.h, followTint);
                 }
                 gameIcon = std::move(decoded.rgba);
                 iconW = decoded.w;

@@ -101,6 +101,27 @@ MatchThemePivots computeMatchThemePivots(float meanH, float meanS, float meanL,
 /// In-place HSL shift for RGBA8 buffers (no-op unless adj.enabled).
 void applyHslAdjustToRgba(std::uint8_t* rgba, int w, int h, const HslAdjust& adj);
 
+/// Mean HSL of opaque pixels in an RGBA8 buffer (same sampler Flatten uses).
+bool meanHslFromRgba(const std::uint8_t* rgba, int w, int h,
+                     float& outH, float& outS, float& outL);
+
+// Pack tint as applied to a custom / title rail face. Pack glyphs share one
+// authored palette, so they reuse the pack HSL pivots. Custom faces do not:
+// rematch each face toward the colour the pack tint is aiming at.
+struct FollowPackTintRequest {
+    HslAdjust pack;
+    bool matchTheme = false;
+    float accentH = 0.f;
+    float accentS = 0.f;
+    float accentL = 0.5f;
+    float packMeanH = 0.f;
+    float packMeanS = 0.45f;
+    float packMeanL = 0.55f;
+};
+
+void applyFollowPackTintToRgba(std::uint8_t* rgba, int w, int h,
+                               const FollowPackTintRequest& req);
+
 /// White×alpha luminance twin for Adaptive icon contrast (colour rail faces).
 void buildColourContrastMaskInPlace(std::uint8_t* rgba, int w, int h);
 
