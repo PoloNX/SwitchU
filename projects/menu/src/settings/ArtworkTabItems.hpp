@@ -31,6 +31,8 @@ struct State {
     bool hasSquare2x2 = false;
     /// Per-span crop under sizeSlots["CxR"] for the current tile size.
     bool hasCurrentSlotPresentation = false;
+    /// This span has its own face file (slot_CxR.img), not the family parent.
+    bool hasCurrentSlotOverride = false;
     nxui::Texture* heroThumb = nullptr;
     nxui::Texture* logoThumb = nullptr;
     nxui::Texture* squareThumb = nullptr;   // custom 1x1 (gridsquare/icon)
@@ -39,6 +41,9 @@ struct State {
     nxui::Texture* posterThumb = nullptr;
     nxui::Texture* tallOverrideThumb = nullptr;
     nxui::Texture* square2x2Thumb = nullptr;
+    bool hasRail = false;
+    bool hasRailPresentation = false;
+    nxui::Texture* railThumb = nullptr;
     int currentSizeIndex = 0;
 };
 
@@ -50,7 +55,7 @@ struct Callbacks {
 
 void appendArtworkItems(std::vector<TabbedOverlayScreen::SettingItem>& items,
                         const State& state, const Callbacks& callbacks,
-                        bool iconOnly = false);
+                        bool iconOnly = false, bool railOnly = false);
 
 /// Tile Size tab: optional Preview toggle + 2-column size grid (small→large).
 /// intVal on choices = canonical size index into kGameTileSizes.

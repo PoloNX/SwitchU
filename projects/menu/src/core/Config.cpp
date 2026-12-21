@@ -113,6 +113,7 @@ bool AppConfig::load() {
     readJsonOpt(j, "infiniteScrollDynamicLine", infiniteScrollDynamicLine);
     readJsonOpt(j, "pageEdgeJumpHold", pageEdgeJumpHold);
     readJsonOpt(j, "giftWrapNewInstalls", giftWrapNewInstalls);
+    readJsonOpt(j, "hideSideRails", hideSideRails);
     readJsonOpt(j, "rememberMenuPosition", rememberMenuPosition);
     readJsonOpt(j, "rememberedSettingsTab", rememberedSettingsTab);
     readJsonOpt(j, "rememberedThemeShopTab", rememberedThemeShopTab);
@@ -376,6 +377,7 @@ bool AppConfig::save() const {
     j["infiniteScrollDynamicLine"] = infiniteScrollDynamicLine;
     j["pageEdgeJumpHold"] = pageEdgeJumpHold;
     j["giftWrapNewInstalls"] = giftWrapNewInstalls;
+    j["hideSideRails"] = hideSideRails;
     j["rememberMenuPosition"] = rememberMenuPosition;
     j["rememberedSettingsTab"] = std::max(0, rememberedSettingsTab);
     j["rememberedThemeShopTab"] = std::max(0, rememberedThemeShopTab);

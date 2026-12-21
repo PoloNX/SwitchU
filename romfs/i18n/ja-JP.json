@@ -556,8 +556,8 @@
       "icon": "アイコンの置き換え",
       "icon_desc": "アイコンを選択します。",
       "clear_desc": "SteamGridDBの上書きを解除し、デフォルトに戻します。",
-      "cleared": "SteamGridDBのアートワークを解除しました。",
-      "nothing_to_clear": "解除できるSteamGridDBのアートワークはありません。"
+      "cleared": "アートワークを解除しました。",
+      "nothing_to_clear": "解除できるアートワークはありません。"
     }
   },
   "folder": {

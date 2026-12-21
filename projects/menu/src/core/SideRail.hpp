@@ -142,7 +142,7 @@ bool holdsTitle(const State& state, std::uint64_t titleId);
 /// Remove every rail pin of this title (exclusive placement).
 /// Also clears per-title pack-tint opt-in.
 bool clearTitle(State& state, std::uint64_t titleId);
-/// Per-title Follow flag (default off for existing pins).
+/// Per-title Follow flag (default off).
 bool titlePackTintEnabled(const State& state, std::uint64_t titleId);
 /// True when this title should actually bake pack HSL (Follow + master on).
 bool titlePackTintEffective(const State& state, std::uint64_t titleId);

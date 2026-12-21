@@ -55,8 +55,11 @@ SlotFace resolveSlotFaceUncached(std::uint64_t titleId, int cols, int rows) {
     const float aspect = gameTileAspect(cols, rows);
     if (family == ArtFamily::Wide) {
         face.tall = false;
-        // Reuse hasPoster-style presence cache instead of raw SD stats.
-        if (SteamGridDbManager::hasGridWide(titleId)) {
+        // This span's own art wins. Otherwise inherit the shared wide parent.
+        if (!exact.overridePath.empty()) {
+            face.path = exact.overridePath;
+            face.complete = true;
+        } else if (SteamGridDbManager::hasGridWide(titleId)) {
             face.path = SteamGridDbManager::gridWidePath(titleId);
             face.complete = true;
         } else if (SteamGridDbManager::hasHeroFile(titleId)) {
@@ -84,7 +87,14 @@ SlotFace resolveSlotFaceUncached(std::uint64_t titleId, int cols, int rows) {
         }
     } else {
         face.tall = true;
-        if (!sharedInfo.overridePath.empty()) {
+        // Own span art only. Poster stays independent; children inherit it
+        // when this size has no override of its own. Legacy 2x3 art still
+        // lives in the 2x3 slot, so a 2x3 tile keeps showing it.
+        if (!exact.overridePath.empty()) {
+            face.path = exact.overridePath;
+            face.complete = true;
+        } else if (cols == kTallCropCols && rows == kTallCropRows
+                   && !sharedInfo.overridePath.empty()) {
             face.path = sharedInfo.overridePath;
             face.complete = true;
         } else if (SteamGridDbManager::hasPoster(titleId)) {

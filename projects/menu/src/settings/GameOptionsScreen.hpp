@@ -31,6 +31,10 @@ public:
         bool giftWrapNewInstalls = true;
         /// Nested Rewrap row: feature on and this title is not already wrapped.
         bool canRewrapTitle = false;
+        /// Current global gift-wrap face (custom or bundled).
+        nxui::Texture* giftThumb = nullptr;
+        /// True when a custom gift image is stored; Clear restores the default.
+        bool hasCustomGiftImage = false;
         int sizeIndex = 0;
         bool onLandscapeHome = true;
         bool onPortraitHome = true;
@@ -42,6 +46,8 @@ public:
         bool systemChrome = false;
         /// Title opened from a side-rail pin — show Siderail tab (Move + pack tint).
         bool sideRailChrome = false;
+        /// Artwork tab edits only the rail face. Folder / grid options keep the title art.
+        bool railArtwork = false;
         /// Pack HSL on this rail face (system: global flag; title: per-pin).
         bool railPackTint = true;
         bool showAlbumSettings = false;
@@ -61,6 +67,7 @@ public:
     void setGameIcon(nxui::Texture* icon) { m_game.icon = icon; }
     /// Rebuild Artwork rows (thumbnails, override / crop presence).
     void refreshArtwork(const settings::artwork::State& art);
+    bool railArtwork() const { return m_game.railArtwork; }
     /// Rebuild Folders tab in place so last-membership locks / portrait sync update live.
     void refreshFolderMembership(bool onLandscapeHome,
                                  bool onPortraitHome,
@@ -80,6 +87,10 @@ public:
         m_giftWrapNewInstallsCb = std::move(cb);
     }
     void onRewrapGift(VoidCb cb) { m_rewrapGiftCb = std::move(cb); }
+    void onSelectGiftWrap(VoidCb cb) { m_selectGiftWrapCb = std::move(cb); }
+    void onAdjustGiftWrap(VoidCb cb) { m_adjustGiftWrapCb = std::move(cb); }
+    void onClearGiftWrap(VoidCb cb) { m_clearGiftWrapCb = std::move(cb); }
+    void refreshGiftWrapImage(nxui::Texture* thumb, bool hasCustom);
     void onLandscapeHomeChange(BoolCb cb) { m_landscapeHomeCb = std::move(cb); }
     void onPortraitHomeChange(BoolCb cb) { m_portraitHomeCb = std::move(cb); }
     void onFolderMembershipChange(std::function<void(std::uint32_t, bool)> cb) {
@@ -125,6 +136,9 @@ private:
     BoolCb m_tileSizePreviewCb;
     BoolCb m_giftWrapNewInstallsCb;
     VoidCb m_rewrapGiftCb;
+    VoidCb m_selectGiftWrapCb;
+    VoidCb m_adjustGiftWrapCb;
+    VoidCb m_clearGiftWrapCb;
     BoolCb m_landscapeHomeCb;
     BoolCb m_portraitHomeCb;
     std::function<void(std::uint32_t, bool)> m_folderMembershipCb;

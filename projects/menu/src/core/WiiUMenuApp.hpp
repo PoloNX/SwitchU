@@ -144,10 +144,13 @@ private:
     /// Portrait with separatePortraitLayout off — view-only dense projection.
     bool portraitLayoutDerived() const;
     const std::vector<std::uint64_t>& viewLayoutSlots() const;
-    /// Landscape slots, or portrait slots (auto-enables separate on first edit).
+    /// Landscape slots, separate portrait slots, or the linked portrait view.
     std::vector<std::uint64_t>& mutableLayoutSlots();
     void refreshDerivedPortraitLayout();
     void ensurePortraitLayoutEditable();
+    /// Write a linked portrait edit back into the landscape slots. Does not
+    /// turn Separate Portrait Layout on.
+    void projectLinkedPortraitLayout();
     void setSeparatePortraitLayout(bool enabled);
     bool isTitleOnLandscapeHome(std::uint64_t titleId) const;
     bool isTitleOnPortraitHome(std::uint64_t titleId) const;
@@ -170,6 +173,10 @@ private:
     void syncHomeLayoutMenuTitlePill();
     bool infiniteScrollActive() const;
     void focusHomeGridFallback();
+    bool portraitSingleRowRailNav() const;
+    nxui::Widget* railButtonBelow(nxui::Widget* from) const;
+    void focusPortraitSingleRowRailBelow(nxui::Widget* from);
+    void wirePortraitSingleRowRailUp();
     void ensureHomeTitleFocus(std::uint64_t preferredTitleId = 0);
     std::uint64_t mostRecentlyOpenedTitleId() const;
     void createProfileCarousel();
@@ -210,6 +217,17 @@ private:
     void syncGiftWrapFromCatalog(const std::vector<std::uint64_t>& titleIds);
     // Shared by Theme Shop Interface + Game Options Data Management toggles.
     void setGiftWrapNewInstalls(bool enabled);
+    void setHideSideRails(bool hidden);
+    bool sideRailsShown() const;
+    void applySideRailVisibility();
+    void reloadGiftTexture();
+    void rebindGiftTextures();
+    bool hasCustomGiftImage() const;
+    void openGiftWrapPicker();
+    void applyGiftWrapImage(const std::string& path);
+    void openGiftWrapCustomize();
+    void clearGiftWrapImage();
+    void refreshGiftWrapOptions();
     void applyGiftPresentation(GlossyIcon& icon, std::uint64_t titleId,
                                const std::string& realTitle);
     void unwrapGift(std::uint64_t titleId, GlossyIcon* icon);
@@ -362,7 +380,9 @@ private:
                                std::uint64_t pseudo);
     // Re-push artwork rows to whichever options screen shows this title / folder.
     void refreshArtworkOptions(std::uint64_t titleId);
-    void onArtworkCropSaved(std::uint64_t titleId, bool posterPresentation = false);
+    void refreshGameOptionsHeaderIcon(std::uint64_t titleId);
+    void onArtworkCropSaved(std::uint64_t titleId, bool posterPresentation = false,
+                            bool railPresentation = false);
     void showArtworkToast(const std::string& msg, float seconds = 2.6f);
     std::string artworkTitleFor(std::uint64_t titleId, const std::string& hint) const;
     void editSteamGridDbPickerQuery();
@@ -452,6 +472,8 @@ private:
     bool jumpToPageEdge(int dir);
     // Single-row: jump by grid page size (same local cell when possible).
     bool flipDynamicLinePage(int dir);
+    // Move mode: keep the carried tile on the single-row landing slot.
+    void followSingleRowEditFocus(int index);
     bool addPageAvailable();
     bool currentPageEmpty() const;
     bool deletePageAvailable() const;
@@ -484,6 +506,7 @@ private:
     bool  m_deletePageMinusArmed = false; // Minus pressed while empty-page delete is available
     int findTitleIndex(uint64_t titleId) const;
     bool focusTitle(uint64_t titleId, bool instantFocus = false);
+    bool focusSideRailTitle(std::uint64_t titleId);
     void markSuspendedIcon(uint64_t titleId);
     void closeActiveOverlays(bool closeFolders = true);
     void handleTouch();
@@ -588,6 +611,8 @@ private:
     void enterLockView(bool instant = false);
     void finishExitLockView(bool resumeSuspended);
     bool lockViewActive() const { return m_lockViewActive; }
+    /// Lock covers HOME/customize; Sign-in must stay above Lock; launch anim on top.
+    void raiseLockInputStack();
     void applyLockScreenClockFont();
     void refreshLockClockFontEntries();
     void restoreFocusAfterLock();
@@ -671,13 +696,19 @@ private:
     void applySideRailState(bool rebuildGrid = false);
     void remountSidebarButtons();
     void syncSideRailTitleIcons();
+    IconStreamer::DecodedIcon decodeRailTitleFace(std::uint64_t titleId) const;
     void setEditRailSlotsVisible(bool show);
     bool setEditTargetRail(int side, int slotIndex);
+    bool singleRowSideRailEdit() const;
+    bool moveEditAlongSingleRowRail(int delta);
+    bool leaveSingleRowRailToTitles();
+    bool moveEditTowardNearestRail();
     bool commitEditToRailTarget();
     bool enterEditModeFromRail();
     void showSideRailOptions();
     void showSystemRailOptions(switchu::siderail::SystemId sysId);
     void showRailTitleOptions(std::uint64_t titleId, nxui::Texture* icon);
+    void bindGameOptionsFolderControls(std::uint64_t titleId, bool railPin);
     void openAppliedIconPackTint();
     void fillSideRailSystemVisibility(GameOptionsScreen::GameInfo& game) const;
     void bindSideRailSystemVisibility();
@@ -867,11 +898,15 @@ private:
     std::shared_ptr<QuickSettingsOverlay> m_quickSettings;
     std::shared_ptr<ContextMenu>       m_contextMenu;
     std::shared_ptr<HomeLayoutMenu>    m_homeLayoutMenu;
+    bool m_homeLayoutMenuRebuild = false;
     std::shared_ptr<ProgressDialog>    m_progressDialog;
     std::shared_ptr<SettingsScreen>    m_settings;
     std::shared_ptr<ThemeShopScreen>   m_themeShop;
     std::shared_ptr<GameOptionsScreen> m_gameOptions;
     std::vector<std::unique_ptr<nxui::Texture>> m_artworkThumbs;
+    /// Options header 1x1 face. Owned here so artwork-thumb rebuilds and
+    /// streamer reloads cannot leave the chip pointing at a freed texture.
+    std::unique_ptr<nxui::Texture> m_gameOptionsHeaderIcon;
     std::unique_ptr<nxui::Texture> m_customizeThumbs[4];
     std::string m_customizeThumbPaths[4];
     /// path + mtime/size fingerprint — same path with new bytes must reload.
@@ -922,6 +957,7 @@ private:
 
     nxui::Texture m_gameCardTex;
     nxui::Texture m_giftTex;
+    bool m_giftWrapPickPending = false;
     nxui::Texture m_arrowTexLeft;
     nxui::Texture m_arrowTexRight;
     nxui::Texture m_batteryConsoleTex;
@@ -1071,6 +1107,7 @@ private:
     std::vector<uint64_t> m_layoutSlots;          // canonical landscape
     std::vector<uint64_t> m_portraitLayoutSlots;  // when separatePortraitLayout
     std::vector<uint64_t> m_derivedPortraitSlots; // ephemeral dense projection
+    bool m_linkedPortraitLayoutDirty = false;
     // The A-Z / Recent grid as shown (empty when the personal layout is shown).
     std::vector<uint64_t> m_lastProjectedSlots;
     std::unordered_map<std::uint64_t, switchu::widgets::WidgetSize> m_gameSizes;
@@ -1183,11 +1220,14 @@ private:
     /// Leave-splash folder restore deferred until HUD/layers exist (frosted capture).
     std::uint32_t m_leaveRestoreFolderId = 0;
     std::uint64_t m_leaveRestoreFolderFocus = 0;
+    /// Rail launch: restore focus onto the pin after sidebars exist.
+    std::uint64_t m_leaveRestoreRailTitleId = 0;
     bool m_folderCaptureRequested = false;
     bool m_folderCaptureReady = false;
     bool m_folderClosing = false;
     bool m_folderOriginStale = false;
     bool m_gridSliding = false;
+    bool m_iconGridSlideActive = false;
 
     // Prefetch correct icon/poster art, then morph (or reveal).
     enum class LayoutTransitionKind : std::uint8_t {

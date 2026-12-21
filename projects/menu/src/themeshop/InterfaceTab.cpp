@@ -256,10 +256,27 @@ ThemeShopScreen::Tab themeshop::tabs::InterfaceTab::build(ThemeShopScreen& scree
 
     {
         SettingItem it;
+        it.label = i18n.tr("themeshop.options.hide_siderails", "Hide Siderails");
+        it.description = i18n.tr(
+            "themeshop.options.hide_siderails_desc",
+            "Hide both side rails. Individual system button hide settings are kept.");
+        it.type = ItemType::Toggle;
+        it.boolVal = screen.m_hideSideRails;
+        it.anim01 = it.boolVal ? 1.f : 0.f;
+        it.onChange = [&screen](SettingItem& self) {
+            screen.m_hideSideRails = self.boolVal;
+            if (screen.m_hideSideRailsCb)
+                screen.m_hideSideRailsCb(self.boolVal);
+        };
+        t.items.push_back(std::move(it));
+    }
+
+    {
+        SettingItem it;
         it.label = i18n.tr("themeshop.options.gift_wrap", "Gift wrap new installs");
         it.description = i18n.tr(
             "themeshop.options.gift_wrap_desc",
-            "New software appears as a gift on HOME.");
+            "New software shows as a gift.");
         it.type = ItemType::Toggle;
         it.boolVal = screen.m_giftWrapNewInstalls;
         it.anim01 = it.boolVal ? 1.f : 0.f;

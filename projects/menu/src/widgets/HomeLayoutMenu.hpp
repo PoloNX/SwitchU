@@ -64,6 +64,9 @@ public:
     void handleTouch(nxui::Input& input);
     void update(float dt) override;
     void render(nxui::Renderer& renderer) override;
+    /// Columns/Rows: A locks the focused half; left/right then adjust.
+    bool dualStepperFocused() const;
+    bool stepperLocked() const;
 
 private:
     int columnCount() const;
@@ -72,6 +75,11 @@ private:
     /// Visual row index accounting for DualStepper spanning full width.
     int visualRowForIndex(int index) const;
     int visualRowCount() const;
+    /// Column 0/1 for a paired cell, or -1 when the item spans the row.
+    int columnForIndex(int index) const;
+    /// Item on `row` in `preferredCol`, or the row's only item when that column is empty.
+    int indexOnRow(int row, int preferredCol) const;
+    void focusGridItem(int index, int preferredCol);
     bool itemSpansFullWidth(int index) const;
     float itemHeightFor(int index) const;
     nxui::Rect itemRect(int index) const;
@@ -92,6 +100,7 @@ private:
     void adjustDualStepper(int which, int delta);
     void cancel();
     void applyItemChange(int index);
+    void setStepperLocked(bool locked);
 
     nxui::Font* m_font = nullptr;
     nxui::Font* m_smallFont = nullptr;
@@ -102,6 +111,9 @@ private:
     /// DualStepper: 0 = left well focused, 1 = right.
     /// IconRow: focused chip index.
     int m_dualHalf = 0;
+    /// Last grid column, kept while focus is on a full-width row.
+    int m_navCol = 0;
+    bool m_stepperLocked = false;
     bool m_active = false;
     int m_touchItem = -1;
     int m_touchStepperDir = 0;

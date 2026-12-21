@@ -648,7 +648,7 @@
     "move_desc": "Move software grid position.",
     "move_prefix": "Move: ",
     "rewrap_gift": "Rewrap gift",
-    "rewrap_gift_desc": "Wrap as a gift on HOME. Hold Plus to rewrap.",
+    "rewrap_gift_desc": "Wrap on HOME. Hold Plus to rewrap.",
     "rewrap_gift_shortcut": "Shortcut: Hold Plus to rewrap.",
     "version": "Version",
     "version_unknown": "Unknown",
@@ -716,8 +716,8 @@
       "square_cover": "Square cover",
       "square_cover_desc": "Applies to 1x1 and 2x2.",
       "clear_desc": "Remove the SteamGridDB override and restore the default.",
-      "cleared": "SteamGridDB artwork cleared.",
-      "nothing_to_clear": "No SteamGridDB artwork to clear."
+      "cleared": "Artwork cleared.",
+      "nothing_to_clear": "No artwork to clear."
     }
   },
   "folder": {
@@ -971,7 +971,7 @@
       "sort_large_tiles": "Sort Large Tiles Too",
       "sort_large_tiles_desc": "Include large tiles in A-Z and Recent sorts.",
       "gift_wrap": "Gift wrap new installs",
-      "gift_wrap_desc": "New software appears as a gift on HOME.",
+      "gift_wrap_desc": "New software shows as a gift.",
       "remember_menu_position": "Remember position in menus",
       "remember_menu_position_desc": "Reopen Settings, Theme Shop, and title or folder options on the last tab.",
       "background_shapes": "Animated Background Shapes",
@@ -1319,5 +1319,11 @@
   "siderail": {
     "adjust_pack_tint": "Adjust icon pack tint",
     "adjust_pack_tint_desc": "Opens Theme Shop on the applied icon pack."
+  },
+  "album": {
+    "settings": {
+      "choose": "Choose default Album action.",
+      "notes": "Hold R + Album to open the original Nintendo Album.\nHold touch on Album at any time for the quick menu."
+    }
   }
 }

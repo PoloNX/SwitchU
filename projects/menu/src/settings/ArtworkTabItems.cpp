@@ -85,9 +85,30 @@ ArtTarget adjustTargetForCurrent(int sizeIndex) {
 }
 
 void appendArtworkItems(std::vector<Item>& items, const State& state,
-                        const Callbacks& callbacks, bool iconOnly) {
+                        const Callbacks& callbacks, bool iconOnly, bool railOnly) {
     auto& i18n = nxui::I18n::instance();
     using namespace steamgriddb::slots;
+
+    if (railOnly) {
+        Item rail;
+        rail.label = i18n.tr("siderail.artwork", "Side rail");
+        rail.description = state.hasRail || state.hasRailPresentation
+            ? i18n.tr("siderail.artwork_custom_desc",
+                      "Face shown on the side rail.")
+            : i18n.tr("siderail.artwork_inherit_desc",
+                      "Uses the 1x1 art until you set a rail face.");
+        rail.previewThumb = state.railThumb
+            ? state.railThumb
+            : (state.squareThumb ? state.squareThumb : state.systemIconThumb);
+        rail.extraHeight = 4.f;
+        const bool canEdit = state.hasRail || state.hasGridSquare || state.hasIcon
+            || state.hasRailPresentation;
+        const bool canClear = state.hasRail || state.hasRailPresentation;
+        applyChips(rail, canEdit, canClear);
+        bindTarget(rail, {ArtworkKind::Rail, 0, 0}, callbacks);
+        items.push_back(std::move(rail));
+        return;
+    }
 
     const TileSpan current = spanForSizeIndex(state.currentSizeIndex);
     const ArtFamily family = familyForSpan(current.cols, current.rows);
@@ -110,31 +131,34 @@ void appendArtworkItems(std::vector<Item>& items, const State& state,
         nxui::Texture* thumb = nullptr;
 
         if (family == ArtFamily::Wide) {
-            row.description = i18n.tr(
-                "game.artwork.current_wide_desc",
-                "Shared across all wide tiles.");
-            hasArt = state.hasGridWide || state.hasHero;
+            row.description = state.hasCurrentSlotOverride
+                ? i18n.tr("game.artwork.current_wide_custom_desc",
+                          "Override for this wide size.")
+                : i18n.tr("game.artwork.current_wide_desc",
+                          "Inherits Wide art until customized.");
+            hasArt = state.hasCurrentSlotOverride || state.hasGridWide || state.hasHero;
             thumb = state.wideThumb ? state.wideThumb : state.heroThumb;
             canEdit = hasArt;
-            // Clear removes this span's crop presentation.
-            canClear = state.hasCurrentSlotPresentation;
-            // Select → family parent; Edit/Clear → this span's crop frame.
-            target = {ArtworkKind::GridWide, 0, 0};
+            // Clear drops this size's own art or crop. Inherited parent art stays.
+            canClear = state.hasCurrentSlotOverride || state.hasCurrentSlotPresentation;
+            // Select saves this span only, so Poster / Wide parents stay independent.
+            target = adjustTargetForCurrent(state.currentSizeIndex);
         } else if (family == ArtFamily::Tall) {
-            row.description = state.hasTallOverride
+            row.description = state.hasCurrentSlotOverride
                 || state.hasCurrentSlotPresentation
                 ? i18n.tr("game.artwork.current_tall_custom_desc",
                           "Override for this tall size.")
                 : i18n.tr("game.artwork.current_tall_desc",
                           "Inherits Poster until customized.");
-            hasArt = state.hasTallOverride || state.hasPoster;
-            // tallOverrideThumb is the effective tall face (override or poster+crop).
+            hasArt = state.hasCurrentSlotOverride || state.hasPoster
+                || ((current.cols == 2 && current.rows == 3) && state.hasTallOverride);
+            // tallOverrideThumb is the effective tall face (own art or poster+crop).
             thumb = state.tallOverrideThumb ? state.tallOverrideThumb
                                             : state.posterThumb;
             canEdit = hasArt;
-            canClear = state.hasCurrentSlotPresentation
+            canClear = state.hasCurrentSlotPresentation || state.hasCurrentSlotOverride
                 || ((current.cols == 2 && current.rows == 3) && state.hasTallOverride);
-            target = {ArtworkKind::Poster, 0, 0};
+            target = adjustTargetForCurrent(state.currentSizeIndex);
         } else {
             row.description = state.hasSquare2x2
                 ? i18n.tr("game.artwork.current_2x2_custom_desc",
@@ -143,7 +167,7 @@ void appendArtworkItems(std::vector<Item>& items, const State& state,
                           "Inherits Icon until customized.");
             hasArt = state.hasSquare2x2 || state.hasGridSquare || state.hasIcon
                 || state.systemIconThumb;
-            thumb = state.hasSquare2x2 ? state.square2x2Thumb
+            thumb = state.square2x2Thumb ? state.square2x2Thumb
                 : (state.squareThumb ? state.squareThumb : state.systemIconThumb);
             canEdit = state.hasSquare2x2 || state.hasGridSquare || state.hasIcon;
             canClear = state.hasCurrentSlotPresentation || state.hasSquare2x2;

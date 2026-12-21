@@ -118,6 +118,11 @@ private:
     void rebuildButtons(const Actions& actions);
     void arrangeButtonLayouts(bool animate);
     float stackTotalHeight(int occupied, float btnSize, float gap) const;
+    /// Single-row strip metrics. Landscape centers each group in its HUD
+    /// gutter. Portrait sits under the HUD and centers each group in its half.
+    void dynamicStripLayout(int leftShown, int rightShown,
+                            float& btn, float& gap, float& stripY,
+                            float& leftGroupX, float& rightGroupX) const;
     std::function<void()> systemAction(switchu::siderail::SystemId id,
                                        const Actions& actions) const;
 

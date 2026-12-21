@@ -20,8 +20,16 @@ HomeLayoutMenu::HomeLayoutMenu() {
     setBackingEnabled(true);
     setBackingColor({0.10f, 0.12f, 0.16f, 1.f});
 
-    addDirectionAction(nxui::FocusDirection::UP, [this]() { moveSelection(-1); });
-    addDirectionAction(nxui::FocusDirection::DOWN, [this]() { moveSelection(1); });
+    addDirectionAction(nxui::FocusDirection::UP, [this]() {
+        if (m_stepperLocked)
+            return;
+        moveSelection(-1);
+    });
+    addDirectionAction(nxui::FocusDirection::DOWN, [this]() {
+        if (m_stepperLocked)
+            return;
+        moveSelection(1);
+    });
     addDirectionAction(nxui::FocusDirection::LEFT, [this]() {
         if (!m_active || m_selected < 0 ||
             m_selected >= static_cast<int>(m_items.size()))
@@ -32,11 +40,14 @@ HomeLayoutMenu::HomeLayoutMenu() {
             return;
         }
         if (item.kind == Kind::DualStepper) {
+            if (m_stepperLocked) {
+                adjustDualStepper(m_dualHalf, -1);
+                return;
+            }
             if (m_dualHalf > 0) {
                 m_dualHalf = 0;
+                m_navCol = 0;
                 if (m_onNavigate) m_onNavigate();
-            } else {
-                adjustDualStepper(0, -1);
             }
             return;
         }
@@ -59,11 +70,14 @@ HomeLayoutMenu::HomeLayoutMenu() {
             return;
         }
         if (item.kind == Kind::DualStepper) {
+            if (m_stepperLocked) {
+                adjustDualStepper(m_dualHalf, +1);
+                return;
+            }
             if (m_dualHalf < 1) {
                 m_dualHalf = 1;
+                m_navCol = 1;
                 if (m_onNavigate) m_onNavigate();
-            } else {
-                adjustDualStepper(1, +1);
             }
             return;
         }
@@ -76,10 +90,22 @@ HomeLayoutMenu::HomeLayoutMenu() {
         else
             activateSelected();
     });
-    addAction(static_cast<std::uint64_t>(nxui::Button::A),
-              [this]() { activateSelected(); });
-    addAction(static_cast<std::uint64_t>(nxui::Button::B),
-              [this]() { cancel(); });
+    addAction(static_cast<std::uint64_t>(nxui::Button::A), [this]() {
+        if (m_stepperLocked) {
+            setStepperLocked(false);
+            if (m_onActivate) m_onActivate();
+            return;
+        }
+        activateSelected();
+    });
+    addAction(static_cast<std::uint64_t>(nxui::Button::B), [this]() {
+        if (m_stepperLocked) {
+            setStepperLocked(false);
+            if (m_onNavigate) m_onNavigate();
+            return;
+        }
+        cancel();
+    });
     addAction(static_cast<std::uint64_t>(nxui::Button::Plus), [this]() {
         if (!m_active || m_selected < 0
             || m_selected >= static_cast<int>(m_items.size()))
@@ -89,9 +115,11 @@ HomeLayoutMenu::HomeLayoutMenu() {
             return;
         if (m_dualHalf < 0 || m_dualHalf >= static_cast<int>(item.icons.size()))
             return;
-        auto& chip = item.icons[static_cast<std::size_t>(m_dualHalf)];
-        if (chip.onOptions)
-            chip.onOptions();
+        // Copy first: options hides the menu, and hide must not destroy the
+        // callback that is still running (Plus on a hidden system button).
+        auto options = item.icons[static_cast<std::size_t>(m_dualHalf)].onOptions;
+        if (options)
+            options();
     });
 }
 
@@ -178,6 +206,62 @@ int HomeLayoutMenu::visualRowForIndex(int index) const {
     return row;
 }
 
+int HomeLayoutMenu::columnForIndex(int index) const {
+    if (index < 0 || index >= static_cast<int>(m_items.size()))
+        return 0;
+    if (columnCount() <= 1 || itemSpansFullWidth(index))
+        return -1;
+    const int row = visualRowForIndex(index);
+    int col = 0;
+    for (int i = 0; i < index; ++i) {
+        if (visualRowForIndex(i) == row && !itemSpansFullWidth(i))
+            ++col;
+    }
+    return col;
+}
+
+int HomeLayoutMenu::indexOnRow(int row, int preferredCol) const {
+    int fallback = -1;
+    int only = -1;
+    int countOnRow = 0;
+    for (int i = 0; i < static_cast<int>(m_items.size()); ++i) {
+        if (visualRowForIndex(i) != row)
+            continue;
+        ++countOnRow;
+        only = i;
+        if (itemSpansFullWidth(i))
+            return i;
+        if (fallback < 0)
+            fallback = i;
+        if (columnForIndex(i) == preferredCol)
+            return i;
+    }
+    if (countOnRow == 1)
+        return only;
+    return fallback;
+}
+
+void HomeLayoutMenu::focusGridItem(int index, int preferredCol) {
+    if (index < 0 || index >= static_cast<int>(m_items.size()))
+        return;
+    m_selected = index;
+    m_stepperLocked = false;
+    const auto kind = m_items[static_cast<std::size_t>(index)].kind;
+    if (kind == Kind::DualStepper) {
+        m_dualHalf = preferredCol > 0 ? 1 : 0;
+        m_navCol = m_dualHalf;
+    } else if (kind == Kind::IconRow) {
+        const int n = static_cast<int>(
+            m_items[static_cast<std::size_t>(index)].icons.size());
+        m_dualHalf = n > 0 ? std::clamp(m_dualHalf, 0, n - 1) : 0;
+    } else {
+        m_dualHalf = 0;
+        const int col = columnForIndex(index);
+        m_navCol = col < 0 ? 0 : col;
+    }
+    if (m_onNavigate) m_onNavigate();
+}
+
 int HomeLayoutMenu::visualRowCount() const {
     if (m_items.empty())
         return 1;
@@ -230,6 +314,8 @@ void HomeLayoutMenu::show(const nxui::Rect& anchor, std::string title,
     m_items = std::move(items);
     m_selected = m_items.empty() ? -1 : 0;
     m_dualHalf = 0;
+    m_navCol = 0;
+    m_stepperLocked = false;
     m_anchor = anchor;
     m_touchItem = -1;
     m_touchStepperDir = 0;
@@ -245,7 +331,7 @@ void HomeLayoutMenu::show(const nxui::Rect& anchor, std::string title,
     }
     setAccessibilityLabel(m_title.empty() ? "Layout" : m_title);
     setAccessibilityRole("menu");
-    setAccessibilityHint("Up and down to choose. A to change. B to close.");
+    setAccessibilityHint("Move like a grid. A to change. B to close.");
     m_reveal.setImmediate(0.86f);
     m_reveal.set(1.f, 0.16f, nxui::Easing::outBack);
     m_active = true;
@@ -269,6 +355,18 @@ void HomeLayoutMenu::refreshItems(std::vector<Item> items) {
     m_items = std::move(items);
     m_selected = m_items.empty() ? -1
         : std::clamp(keep, 0, static_cast<int>(m_items.size()) - 1);
+    if (m_selected >= 0) {
+        const auto kind = m_items[static_cast<std::size_t>(m_selected)].kind;
+        if (kind == Kind::IconRow) {
+            const int n = static_cast<int>(
+                m_items[static_cast<std::size_t>(m_selected)].icons.size());
+            m_dualHalf = n > 0 ? std::clamp(m_dualHalf, 0, n - 1) : 0;
+        } else if (kind != Kind::DualStepper) {
+            const int col = columnForIndex(m_selected);
+            if (col >= 0)
+                m_navCol = col;
+        }
+    }
     if (m_active)
         layoutPanel(m_anchor);
 }
@@ -276,34 +374,37 @@ void HomeLayoutMenu::refreshItems(std::vector<Item> items) {
 void HomeLayoutMenu::hide(bool notify) {
     if (!m_active && !isVisible()) return;
     m_active = false;
+    m_stepperLocked = false;
     setVisible(false);
-    m_items.clear();
+    // Keep m_items until the next show(). A/Plus on a hidden system chip
+    // calls hide() from inside that chip's callback, then continues into
+    // launch or options. Clearing here frees the running std::function.
     if (notify && m_onClose) m_onClose();
 }
 
 void HomeLayoutMenu::moveSelection(int direction) {
-    if (!m_active || m_items.empty()) return;
-    const int count = static_cast<int>(m_items.size());
+    if (!m_active || m_items.empty() || direction == 0) return;
+    const int rows = visualRowCount();
+    if (rows <= 0) return;
     const int curRow = visualRowForIndex(m_selected);
-    int best = -1;
-    int bestDist = 999;
-    for (int i = 0; i < count; ++i) {
-        const int row = visualRowForIndex(i);
-        if (direction < 0 && row >= curRow) continue;
-        if (direction > 0 && row <= curRow) continue;
-        const int dist = std::abs(row - curRow);
-        if (dist < bestDist) {
-            bestDist = dist;
-            best = i;
-        }
-    }
-    if (best < 0) {
-        m_selected = (m_selected + direction + count) % count;
+    int col = columnForIndex(m_selected);
+    if (col < 0) {
+        // Full-width rows: Columns/Rows keep their focused half as the column.
+        // The system-button well keeps the column you arrived from.
+        const auto kind = m_items[static_cast<std::size_t>(m_selected)].kind;
+        col = (kind == Kind::DualStepper) ? (m_dualHalf > 0 ? 1 : 0) : m_navCol;
     } else {
-        m_selected = best;
+        m_navCol = col;
     }
-    m_dualHalf = 0;
-    if (m_onNavigate) m_onNavigate();
+    int targetRow = curRow + (direction < 0 ? -1 : 1);
+    if (targetRow < 0)
+        targetRow = rows - 1;
+    else if (targetRow >= rows)
+        targetRow = 0;
+    const int pick = indexOnRow(targetRow, col);
+    if (pick < 0 || pick == m_selected)
+        return;
+    focusGridItem(pick, col);
 }
 
 void HomeLayoutMenu::moveSelectionHorizontal(int direction) {
@@ -319,17 +420,21 @@ void HomeLayoutMenu::moveSelectionHorizontal(int direction) {
         return;
     }
     if (item.kind == Kind::DualStepper) {
+        if (m_stepperLocked) {
+            adjustDualStepper(m_dualHalf, direction);
+            return;
+        }
         if (direction < 0 && m_dualHalf > 0) {
             m_dualHalf = 0;
+            m_navCol = 0;
             if (m_onNavigate) m_onNavigate();
             return;
         }
         if (direction > 0 && m_dualHalf < 1) {
             m_dualHalf = 1;
+            m_navCol = 1;
             if (m_onNavigate) m_onNavigate();
-            return;
         }
-        adjustDualStepper(m_dualHalf, direction);
         return;
     }
     const int count = static_cast<int>(m_items.size());
@@ -355,13 +460,12 @@ void HomeLayoutMenu::moveSelectionHorizontal(int direction) {
     }
     if (best >= 0) {
         m_selected = best;
+        m_dualHalf = 0;
+        const int col = columnForIndex(best);
+        m_navCol = col < 0 ? 0 : col;
         if (m_onNavigate) m_onNavigate();
-        return;
     }
-    if (item.kind == Kind::Stepper)
-        adjustStepper(direction);
-    else
-        activateSelected();
+    // Grid edges stay put. A still toggles the focused option.
 }
 
 void HomeLayoutMenu::applyItemChange(int index) {
@@ -377,9 +481,9 @@ void HomeLayoutMenu::activateSelected() {
     if (m_onActivate) m_onActivate();
     if (item.kind == Kind::IconRow) {
         if (m_dualHalf >= 0 && m_dualHalf < static_cast<int>(item.icons.size())) {
-            auto& chip = item.icons[static_cast<std::size_t>(m_dualHalf)];
-            if (chip.onActivate)
-                chip.onActivate();
+            auto activate = item.icons[static_cast<std::size_t>(m_dualHalf)].onActivate;
+            if (activate)
+                activate();
         }
         return;
     }
@@ -387,7 +491,7 @@ void HomeLayoutMenu::activateSelected() {
         item.boolVal = !item.boolVal;
         applyItemChange(m_selected);
     } else if (item.kind == Kind::DualStepper) {
-        adjustDualStepper(m_dualHalf, +1);
+        setStepperLocked(true);
     } else {
         adjustStepper(+1);
     }
@@ -426,6 +530,21 @@ void HomeLayoutMenu::adjustDualStepper(int which, int delta) {
 void HomeLayoutMenu::cancel() {
     if (!m_active) return;
     hide();
+}
+
+bool HomeLayoutMenu::dualStepperFocused() const {
+    if (!m_active || m_selected < 0
+        || m_selected >= static_cast<int>(m_items.size()))
+        return false;
+    return m_items[static_cast<std::size_t>(m_selected)].kind == Kind::DualStepper;
+}
+
+bool HomeLayoutMenu::stepperLocked() const {
+    return m_active && m_stepperLocked && dualStepperFocused();
+}
+
+void HomeLayoutMenu::setStepperLocked(bool locked) {
+    m_stepperLocked = locked && dualStepperFocused();
 }
 
 nxui::Rect HomeLayoutMenu::itemRect(int index) const {
@@ -511,6 +630,9 @@ void HomeLayoutMenu::handleTouch(nxui::Input& input) {
                 continue;
             m_touchItem = i;
             m_selected = i;
+            const int touchedCol = columnForIndex(i);
+            if (touchedCol >= 0)
+                m_navCol = touchedCol;
             auto& item = m_items[static_cast<std::size_t>(i)];
             if (item.kind == Kind::IconRow && !item.icons.empty()) {
                 const float chipsRegion = iconChipsRegionLeft(row, item.label);
@@ -531,6 +653,7 @@ void HomeLayoutMenu::handleTouch(nxui::Input& input) {
                 m_touchDualHalf = right.expanded(4.f).contains(
                     input.touchX(), input.touchY()) ? 1 : 0;
                 m_dualHalf = m_touchDualHalf;
+                m_navCol = m_dualHalf;
                 const nxui::Rect well = m_touchDualHalf ? right : left;
                 if (stepperMinusRect(well).expanded(4.f).contains(
                         input.touchX(), input.touchY()))
@@ -688,9 +811,11 @@ void HomeLayoutMenu::render(nxui::Renderer& renderer) {
             renderer.drawRoundedRect(row, secondary.withAlpha(0.10f * reveal), 13.f);
             if (i == m_selected) {
                 const nxui::Rect& well = m_dualHalf ? right : left;
-                renderer.drawRoundedRect(well, accent.withAlpha(0.18f * reveal), 12.f);
+                const float fill = m_stepperLocked ? 0.30f : 0.18f;
+                const float stroke = m_stepperLocked ? 2.8f : 2.f;
+                renderer.drawRoundedRect(well, accent.withAlpha(fill * reveal), 12.f);
                 renderer.drawRoundedRectOutline(well, accent.withAlpha(0.92f * reveal),
-                                                12.f, 2.f);
+                                                12.f, stroke);
             }
             auto drawInlineLabel = [&](const nxui::Rect& well, const std::string& text) {
                 if (!itemFont || text.empty()) return;

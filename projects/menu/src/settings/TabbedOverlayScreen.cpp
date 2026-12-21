@@ -833,7 +833,7 @@ float TabbedOverlayScreen::itemHeight(const SettingItem& item, float contentWidt
     const float trailingReserve = item.type == ItemType::Choice ? 148.f : 104.f;
     const float labelWidth = std::max(1.f, contentWidth - trailingReserve
         - static_cast<float>(std::max(0, item.indentLevel)) * 28.f);
-    if (item.wrapLabel) {
+    if (item.wrapLabel || item.label.find('\n') != std::string::npos) {
         // Content card inset (36), card content inset (28), row inset (40).
         std::string key = wrapHeightCacheKey(m_font, item.label, labelWidth);
         auto cached = g_wrapHeightCache.find(key);
@@ -867,7 +867,7 @@ float TabbedOverlayScreen::itemHeight(const SettingItem& item, float contentWidt
             ? (m_smallFont ? m_smallFont->measure("Ag").y * kDescScale
                            : dprobe.measureText().y)
             : dprobe.measureWrappedText(labelWidth).y;
-        if (!compactChild && m_smallFont) {
+        if (!compactChild && m_smallFont && !item.wrapDescription) {
             const float lineH = m_smallFont->measure("Ag").y * kDescScale;
             descH = std::min(descH, lineH + lineH * 1.15f);
         }
@@ -1164,6 +1164,40 @@ void TabbedOverlayScreen::computeContentLayout(const nxui::Rect& cr,
             out[i].rowTop = y;
             out[i].rowIdx = rowIdx;
             ++i;
+            continue;
+        }
+
+        if (items[i].wellGroup > 0) {
+            const int group = items[i].wellGroup;
+            int end = i;
+            while (end + 1 < n && items[end + 1].wellGroup == group)
+                ++end;
+            constexpr float kWellPadX = 8.f;
+            constexpr float kWellPadY = 6.f;
+            constexpr float kWellGap = 8.f;
+            y += kWellGap;
+            y += kWellPadY;
+            const float innerW = std::max(0.f, fullW - kWellPadX * 2.f);
+            for (int k = i; k <= end; ++k) {
+                if (items[k].hidden) {
+                    out[k] = {};
+                    out[k].rowTop = y;
+                    out[k].rowIdx = rowIdx;
+                    continue;
+                }
+                const float h = itemHeight(items[k], cr.width - kWellPadX * 2.f);
+                out[k].rect = {cr.x + kContentCardInsetX + kWellPadX, y, innerW, h};
+                out[k].rowTop = y;
+                out[k].rowHeight = h;
+                out[k].col = 0;
+                out[k].cols = 1;
+                out[k].rowIdx = rowIdx;
+                y += h;
+                ++rowIdx;
+            }
+            y += kWellPadY;
+            y += kWellGap;
+            i = end + 1;
             continue;
         }
 
@@ -1707,8 +1741,9 @@ void TabbedOverlayScreen::drawContent(nxui::Renderer& ren, const nxui::Rect& pan
         float rowOpacity = reveal * rowEase;
         if (!selected) {
             // Tile Size preview keeps the size grid readable while chrome peeks.
+            // Full peek used to leave siblings at 68%; doubled and capped at 100%.
             if (peek > 0.01f && items[i].peekRetainSiblings)
-                rowOpacity *= (0.68f + 0.32f * chrome);
+                rowOpacity *= std::min(1.f, 2.f * (0.68f + 0.32f * chrome));
             else
                 rowOpacity *= chrome;
         }
@@ -1725,12 +1760,25 @@ void TabbedOverlayScreen::drawContent(nxui::Renderer& ren, const nxui::Rect& pan
         card->sync(m_theme, multiButton ? false : selected, rowOpacity);
 
         // Hairline between list rows (not under decks / wells / sections / half-width).
-        if (!isListChromeFree(items[i].type) && !items[i].halfWidth && !items[i].recessedWell) {
+        // Shared wells keep a hairline between their own rows.
+        if (items[i].wellGroup > 0) {
+            int next = i + 1;
+            while (next < n && items[next].hidden)
+                ++next;
+            if (next < n && items[next].wellGroup == items[i].wellGroup) {
+                dividers.push_back({
+                    itemRect.bottom() + 0.5f,
+                    itemRect.x + 8.f,
+                    std::max(0.f, itemRect.width - 16.f),
+                    rowOpacity
+                });
+            }
+        } else if (!isListChromeFree(items[i].type) && !items[i].halfWidth && !items[i].recessedWell) {
             int next = i + 1;
             while (next < n && items[next].hidden)
                 ++next;
             if (next < n && !isListChromeFree(items[next].type) && !items[next].halfWidth
-                && !items[next].recessedWell) {
+                && !items[next].recessedWell && items[next].wellGroup <= 0) {
                 dividers.push_back({
                     itemRect.bottom() + 0.5f,
                     itemRect.x + 8.f,
@@ -1759,7 +1807,83 @@ void TabbedOverlayScreen::drawContent(nxui::Renderer& ren, const nxui::Rect& pan
     }
 
     ren.pushClipRect(listCr);
-    m_tabContent->render(ren);
+    // Paint the list sheet first. GlassBox::render would fill the sheet again
+    // and cover a well drawn before it.
+    if (contentPanel->isVisible() && contentPanel->opacity() > 0.f) {
+        const nxui::Rect sheet = contentPanel->rect();
+        const float sheetOp = contentPanel->opacity() * contentPanel->panelOpacity();
+        const float sheetRadius = contentPanel->cornerRadius();
+        const nxui::Color sheetBase = contentPanel->baseColor();
+        ren.drawRoundedRect(sheet, sheetBase.withAlpha(sheetBase.a * sheetOp), sheetRadius);
+        const nxui::Rect sheetInner = sheet.shrunk(1.f);
+        ren.drawRoundedRect(sheetInner,
+                            sheetBase.withAlpha(sheetBase.a * 0.25f * sheetOp),
+                            std::max(0.f, sheetRadius - 1.f));
+        const nxui::Color sheetHi = contentPanel->highlightColor();
+        if (sheetHi.a > 0.01f) {
+            ren.drawRoundedRectOutline(sheetInner,
+                                       sheetHi.withAlpha(sheetHi.a * 0.45f * sheetOp),
+                                       std::max(0.f, sheetRadius - 1.f), 1.f);
+        }
+        if (contentPanel->borderWidth() > 0.f) {
+            const nxui::Color sheetBorder = contentPanel->borderColor();
+            ren.drawRoundedRectOutline(sheet,
+                                       sheetBorder.withAlpha(sheetBorder.a * sheetOp),
+                                       sheetRadius, contentPanel->borderWidth());
+        }
+    }
+    if (m_theme) {
+        const bool dark = m_theme->mode == nxui::ThemeMode::Dark;
+        const nxui::Color well = nxui::Color::lerp(
+            m_theme->panelBase,
+            dark ? nxui::Color::black()
+                 : nxui::Color(0.52f, 0.55f, 0.62f, 1.f),
+            dark ? 0.24f : 0.20f);
+        const nxui::Color wellBorder = m_theme->panelBorder.withAlpha(dark ? 0.24f : 0.16f);
+        for (int i = 0; i < n; ++i) {
+            if (items[i].hidden || items[i].wellGroup <= 0 || layout[i].rowHeight <= 0.f)
+                continue;
+            if (i > 0 && items[i - 1].wellGroup == items[i].wellGroup && !items[i - 1].hidden)
+                continue;
+            const int group = items[i].wellGroup;
+            float top = 0.f;
+            float bottom = 0.f;
+            float wellAlpha = 0.f;
+            bool any = false;
+            for (int k = i; k < n && items[k].wellGroup == group; ++k) {
+                if (items[k].hidden || layout[k].rowHeight <= 0.f)
+                    continue;
+                nxui::Rect r = layout[k].rect;
+                r.y += baseY;
+                if (itemChildren[k]->isVisible())
+                    r = itemChildren[k]->rect();
+                if (!any) {
+                    top = r.y;
+                    bottom = r.bottom();
+                    any = true;
+                } else {
+                    top = std::min(top, r.y);
+                    bottom = std::max(bottom, r.bottom());
+                }
+                wellAlpha = std::max(wellAlpha, itemChildren[k]->opacity());
+            }
+            if (!any || wellAlpha <= 0.01f)
+                continue;
+            constexpr float kWellPadX = 8.f;
+            constexpr float kWellPadY = 6.f;
+            const nxui::Rect wellRect{
+                cr.x + kContentCardInsetX,
+                top - kWellPadY,
+                std::max(0.f, cr.width - kContentCardInsetX * 2.f),
+                (bottom - top) + kWellPadY * 2.f
+            };
+            ren.drawRoundedRect(wellRect, well.withAlpha((dark ? 0.80f : 0.84f) * wellAlpha), 18.f);
+            ren.drawRoundedRectOutline(wellRect, wellBorder.withAlpha(wellBorder.a * wellAlpha),
+                                       18.f, 1.f);
+        }
+    }
+    for (auto& child : m_tabContent->children())
+        child->render(ren);
     if (m_theme) {
         const nxui::Color div = m_theme->panelBorder.withAlpha(
             (m_theme->mode == nxui::ThemeMode::Dark ? 0.16f : 0.12f));

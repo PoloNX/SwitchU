@@ -31,6 +31,14 @@ void GameOptionsScreen::setGame(const GameInfo& info) {
     warmup();
 }
 
+void GameOptionsScreen::refreshGiftWrapImage(nxui::Texture* thumb, bool hasCustom) {
+    m_game.giftThumb = thumb;
+    m_game.hasCustomGiftImage = hasCustom;
+    if (!m_active && !m_animating)
+        return;
+    rebuildTabsPreservingFocus();
+}
+
 void GameOptionsScreen::refreshArtwork(const settings::artwork::State& art) {
     m_game.art = art;
     if (!m_active && !m_animating)
@@ -173,9 +181,12 @@ void GameOptionsScreen::buildTabs() {
             {
                 SettingItem hint;
                 hint.type = ItemType::Info;
-                hint.label = i18n.tr(
-                    "album.settings.desc",
-                    "Choose the default action when pressing Album.\n"
+                hint.wrapLabel = true;
+                hint.wrapDescription = true;
+                hint.label = i18n.tr("album.settings.choose",
+                                     "Choose default Album action.");
+                hint.description = i18n.tr(
+                    "album.settings.notes",
                     "Hold R + Album to open the original Nintendo Album.\n"
                     "Hold touch on Album at any time for the quick menu.");
                 album.items.push_back(std::move(hint));
@@ -230,8 +241,10 @@ void GameOptionsScreen::buildTabs() {
         wrap.label = i18n.tr("themeshop.options.gift_wrap", "Gift wrap new installs");
         wrap.description = i18n.tr(
             "themeshop.options.gift_wrap_desc",
-            "New software appears as a gift on HOME.");
+            "New software shows as a gift.");
         wrap.type = ItemType::Toggle;
+        wrap.wellGroup = 1;
+        wrap.compactRow = true;
         wrap.boolVal = m_game.giftWrapNewInstalls;
         wrap.anim01 = wrap.boolVal ? 1.f : 0.f;
         wrap.onChange = [this](SettingItem& self) {
@@ -244,6 +257,41 @@ void GameOptionsScreen::buildTabs() {
         data.items.push_back(std::move(wrap));
     }
 
+    if (m_game.giftWrapNewInstalls) {
+        SettingItem gift;
+        gift.label = i18n.tr("game.gift_wrap_image", "Gift wrap image");
+        gift.description = m_game.hasCustomGiftImage
+            ? i18n.tr("game.gift_wrap_image_custom_desc",
+                      "Custom wrapping.")
+            : i18n.tr("game.gift_wrap_image_desc",
+                      "Image shown on wrapped titles.");
+        gift.type = ItemType::Action;
+        gift.wellGroup = 1;
+        gift.compactRow = true;
+        gift.showPreviewThumb = true;
+        gift.previewThumb = m_game.giftThumb;
+        gift.previewThumbSize = 52.f;
+        gift.extraHeight = 6.f;
+        gift.primaryIconCp = 0xE3F4;
+        gift.buttonLabel = "Select";
+        gift.tertiaryIconCp = 0xE3C9;
+        gift.tertiaryButtonLabel = "Edit";
+        gift.tertiaryEnabled = m_game.giftThumb && m_game.giftThumb->valid();
+        gift.secondaryIconCp = 0xE872;
+        gift.secondaryButtonLabel = "Clear";
+        gift.secondaryEnabled = m_game.hasCustomGiftImage;
+        gift.onChange = [this](SettingItem&) {
+            if (m_selectGiftWrapCb) m_selectGiftWrapCb();
+        };
+        gift.onTertiary = [this](SettingItem&) {
+            if (m_adjustGiftWrapCb) m_adjustGiftWrapCb();
+        };
+        gift.onSecondary = [this](SettingItem&) {
+            if (m_clearGiftWrapCb) m_clearGiftWrapCb();
+        };
+        data.items.push_back(std::move(gift));
+    }
+
     if (m_game.giftWrapNewInstalls && m_game.canRewrapTitle) {
         SettingItem rewrap;
         rewrap.label = i18n.tr("game.rewrap_gift", "Rewrap gift");
@@ -251,9 +299,10 @@ void GameOptionsScreen::buildTabs() {
         // One short line — a newline + shortcut used to ellipsize oddly under indent.
         rewrap.description = i18n.tr(
             "game.rewrap_gift_desc",
-            "Wrap as a gift on HOME. Hold Plus to rewrap.");
+            "Wrap on HOME. Hold Plus to rewrap.");
         rewrap.type = ItemType::Action;
-        rewrap.indentLevel = 1;
+        rewrap.wellGroup = 1;
+        rewrap.compactRow = true;
         rewrap.onChange = [this](SettingItem&) {
             if (m_rewrapGiftCb)
                 m_rewrapGiftCb();
@@ -323,7 +372,8 @@ void GameOptionsScreen::buildTabs() {
         callbacks.clear = [this](const ArtTarget& target) {
             if (m_clearArtworkCb) m_clearArtworkCb(target);
         };
-        settings::artwork::appendArtworkItems(artwork.items, state, callbacks);
+        settings::artwork::appendArtworkItems(
+            artwork.items, state, callbacks, /*iconOnly=*/false, m_game.railArtwork);
     }
     m_tabs.push_back(std::move(artwork));
 

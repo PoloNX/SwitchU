@@ -66,6 +66,11 @@ public:
     const std::string& query() const { return m_searchQuery; }
     std::uint64_t titleId() const { return m_result.titleId; }
     SteamGridDbManager::ArtworkKind artworkKind() const { return m_result.kind; }
+    /// Save destination. Stays Rail while the square tabs browse Icon / 1x1.
+    SteamGridDbManager::ArtworkKind destKind() const {
+        return m_destKind != SteamGridDbManager::ArtworkKind::None
+            ? m_destKind : m_result.kind;
+    }
     const std::string& title() const { return m_result.title; }
 
     void onClosed(std::function<void()> cb) { m_closedCb = std::move(cb); }
@@ -172,6 +177,7 @@ private:
     SteamGridDbManager::ArtworkKind m_browsedKind = SteamGridDbManager::ArtworkKind::None;
     int m_slotCols = 0;
     int m_slotRows = 0;
+    SteamGridDbManager::ArtworkKind m_destKind = SteamGridDbManager::ArtworkKind::None;
     std::vector<std::future<void>> m_retiredFutures;
     std::array<nxui::Rect, 18> m_visibleRects{};
     // Square destinations (Icon row, Current 2x2) show Icon | 1x1 | Files.

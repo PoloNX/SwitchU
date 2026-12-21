@@ -29,6 +29,49 @@ constexpr float kSidebarGlideDuration = 0.40f;
 // Tiny cascade across buttons: reads as one gesture, not six snaps.
 constexpr float kSidebarGlideStagger = 0.022f;
 
+// Single-row strip order. Idle packs occupied slots. Move mode keeps empty
+// holes toward the center: left rail empties on the right, right rail empties
+// on the left, occupied icons toward the outer edges.
+void collectDynamicVisualSlots(const switchu::siderail::Side& side, bool leftSide,
+                               bool showEmpty, int* outSlots, int& outCount) {
+    outCount = 0;
+    auto pushOccupied = [&]() {
+        for (int i = 0; i < switchu::siderail::kSlotsPerSide; ++i) {
+            if (!side[static_cast<std::size_t>(i)].empty())
+                outSlots[outCount++] = i;
+        }
+    };
+    auto pushEmpty = [&]() {
+        for (int i = 0; i < switchu::siderail::kSlotsPerSide; ++i) {
+            if (side[static_cast<std::size_t>(i)].empty())
+                outSlots[outCount++] = i;
+        }
+    };
+    if (!showEmpty) {
+        pushOccupied();
+        return;
+    }
+    if (leftSide) {
+        pushOccupied();
+        pushEmpty();
+    } else {
+        pushEmpty();
+        pushOccupied();
+    }
+}
+
+int dynamicVisualIndex(const switchu::siderail::Side& side, bool leftSide,
+                       bool showEmpty, int slotIndex) {
+    int slots[switchu::siderail::kSlotsPerSide];
+    int count = 0;
+    collectDynamicVisualSlots(side, leftSide, showEmpty, slots, count);
+    for (int i = 0; i < count; ++i) {
+        if (slots[i] == slotIndex)
+            return i;
+    }
+    return -1;
+}
+
 bool pathExists(const std::string& path) {
     std::error_code ec;
     return std::filesystem::exists(path, ec);
@@ -427,6 +470,76 @@ void SidebarManager::updateButtonGlides(float dt) {
     }
 }
 
+void SidebarManager::dynamicStripLayout(int leftShown, int rightShown,
+                                        float& btn, float& gap, float& stripY,
+                                        float& leftGroupX, float& rightGroupX) const {
+    btn = kDynamicStripButtonSize;
+    gap = kDynamicStripGap;
+    const bool portrait = m_canvasH > m_canvasW + 0.5f;
+    stripY = portrait ? 98.f : kDynamicStripY;
+
+    auto groupW = [&](int shown) {
+        return stackTotalHeight(std::max(1, shown), btn, gap);
+    };
+    float leftGroupW = groupW(leftShown);
+    float rightGroupW = groupW(rightShown);
+    leftGroupX = kDynamicLeftGroupX;
+    rightGroupX = kDynamicRightGroupX;
+
+    if (portrait) {
+        // Portrait single-row: the strip is under the HUD, so landscape gutters
+        // do not apply. Each side centers in its half of the full-width row,
+        // matching landscape's "center the filled slots" behaviour. 5+5 still
+        // fits; shrink only if a half cannot hold its group.
+        const float margin = kSidebarMarginX;
+        const float mid = m_canvasW * 0.5f;
+        auto halves = [&](float useGap, float& leftMin, float& leftMax,
+                          float& rightMin, float& rightMax) {
+            leftMin = margin;
+            leftMax = mid - useGap * 0.5f;
+            rightMin = mid + useGap * 0.5f;
+            rightMax = m_canvasW - margin;
+        };
+        float leftMin = 0.f, leftMax = 0.f, rightMin = 0.f, rightMax = 0.f;
+        halves(gap, leftMin, leftMax, rightMin, rightMax);
+        const float half = std::max(1.f, std::min(leftMax - leftMin, rightMax - rightMin));
+        const float need = std::max(leftGroupW, rightGroupW);
+        if (need > half) {
+            const float scale = half / need;
+            btn *= scale;
+            gap *= scale;
+            leftGroupW = groupW(leftShown);
+            rightGroupW = groupW(rightShown);
+            halves(gap, leftMin, leftMax, rightMin, rightMax);
+        }
+        leftGroupX = leftMin
+            + std::max(0.f, (leftMax - leftMin - leftGroupW) * 0.5f);
+        rightGroupX = rightMin
+            + std::max(0.f, (rightMax - rightMin - rightGroupW) * 0.5f);
+        leftGroupX = std::clamp(leftGroupX, leftMin,
+                                std::max(leftMin, leftMax - leftGroupW));
+        rightGroupX = std::clamp(rightGroupX, rightMin,
+                                 std::max(rightMin, rightMax - rightGroupW));
+        return;
+    }
+
+    if (m_dynLeftMaxX > m_dynLeftMinX + 1.f
+        && m_dynRightMaxX > m_dynRightMinX + 1.f) {
+        leftGroupX = m_dynLeftMinX
+            + std::max(0.f, (m_dynLeftMaxX - m_dynLeftMinX - leftGroupW) * 0.5f);
+        rightGroupX = m_dynRightMinX
+            + std::max(0.f, (m_dynRightMaxX - m_dynRightMinX - rightGroupW) * 0.5f);
+        leftGroupX = std::clamp(leftGroupX, m_dynLeftMinX,
+                                std::max(m_dynLeftMinX, m_dynLeftMaxX - leftGroupW));
+        rightGroupX = std::clamp(rightGroupX, m_dynRightMinX,
+                                 std::max(m_dynRightMinX, m_dynRightMaxX - rightGroupW));
+    } else {
+        const float scaleX = m_canvasW / 1280.f;
+        leftGroupX *= scaleX;
+        rightGroupX *= scaleX;
+    }
+}
+
 void SidebarManager::arrangeButtonLayouts(bool animate) {
     std::vector<AppletButton*> ordered;
     ordered.reserve(m_leftButtons.size() + m_rightButtons.size());
@@ -455,51 +568,81 @@ void SidebarManager::arrangeButtonLayouts(bool animate) {
                       static_cast<float>(order) * kSidebarGlideStagger);
     };
 
-    const int leftCount = static_cast<int>(m_leftButtons.size());
-    const int rightCount = static_cast<int>(m_rightButtons.size());
-    const bool portrait = m_canvasH > m_canvasW + 0.5f;
-
     if (m_dynamicLine) {
-        const float btn = kDynamicStripButtonSize;
-        const float gap = kDynamicStripGap;
-        const float stripY = portrait ? 98.f : kDynamicStripY;
-        const float leftGroupW = stackTotalHeight(leftCount, btn, gap);
-        const float rightGroupW = stackTotalHeight(rightCount, btn, gap);
+        int leftSlots[switchu::siderail::kSlotsPerSide];
+        int rightSlots[switchu::siderail::kSlotsPerSide];
+        int leftShown = 0;
+        int rightShown = 0;
+        collectDynamicVisualSlots(m_state.left, true, m_showEmptySlots,
+                                  leftSlots, leftShown);
+        collectDynamicVisualSlots(m_state.right, false, m_showEmptySlots,
+                                  rightSlots, rightShown);
+
+        float btn = kDynamicStripButtonSize;
+        float gap = kDynamicStripGap;
+        float stripY = kDynamicStripY;
         float leftGroupX = kDynamicLeftGroupX;
         float rightGroupX = kDynamicRightGroupX;
-        if (portrait) {
-            leftGroupX = kSidebarMarginX;
-            rightGroupX = m_canvasW - kSidebarMarginX - rightGroupW;
-        } else if (m_dynLeftMaxX > m_dynLeftMinX + 1.f
-                   && m_dynRightMaxX > m_dynRightMinX + 1.f) {
-            // Center each group in its HUD gutter (profile→clock / flip→battery).
-            leftGroupX = m_dynLeftMinX
-                + std::max(0.f, (m_dynLeftMaxX - m_dynLeftMinX - leftGroupW) * 0.5f);
-            rightGroupX = m_dynRightMinX
-                + std::max(0.f, (m_dynRightMaxX - m_dynRightMinX - rightGroupW) * 0.5f);
-            leftGroupX = std::clamp(leftGroupX, m_dynLeftMinX,
-                                    std::max(m_dynLeftMinX, m_dynLeftMaxX - leftGroupW));
-            rightGroupX = std::clamp(rightGroupX, m_dynRightMinX,
-                                     std::max(m_dynRightMinX, m_dynRightMaxX - rightGroupW));
-        } else {
-            const float scaleX = m_canvasW / 1280.f;
-            leftGroupX *= scaleX;
-            rightGroupX *= scaleX;
-        }
-        for (std::size_t i = 0; i < ordered.size(); ++i) {
-            auto* button = ordered[i];
-            const bool rightGroup = static_cast<int>(i) >= leftCount;
-            const std::size_t groupIndex = rightGroup
-                ? i - static_cast<std::size_t>(leftCount) : i;
-            const float groupX = rightGroup ? rightGroupX : leftGroupX;
-            place(button,
-                  {groupX + static_cast<float>(groupIndex) * (btn + gap),
-                   stripY, btn, btn},
-                  static_cast<int>(groupIndex));
-            button->setCustomNavigation(nxui::FocusDirection::LEFT,
-                                        i > 0 ? ordered[i - 1] : button);
-            button->setCustomNavigation(nxui::FocusDirection::RIGHT,
-                                        i + 1 < ordered.size() ? ordered[i + 1] : button);
+        dynamicStripLayout(leftShown, rightShown, btn, gap, stripY,
+                           leftGroupX, rightGroupX);
+
+        auto findSlotButton = [](std::vector<std::shared_ptr<AppletButton>>& buttons,
+                                 const std::vector<ButtonSlotMeta>& meta,
+                                 int slot) -> AppletButton* {
+            for (std::size_t i = 0; i < buttons.size() && i < meta.size(); ++i) {
+                if (buttons[i] && meta[i].slotIndex == slot)
+                    return buttons[i].get();
+            }
+            return nullptr;
+        };
+        auto placeSide = [&](std::vector<std::shared_ptr<AppletButton>>& buttons,
+                             const std::vector<ButtonSlotMeta>& meta,
+                             const int* slots, int shown, float groupX) {
+            bool placed[switchu::siderail::kSlotsPerSide] = {};
+            for (int v = 0; v < shown; ++v) {
+                AppletButton* button = findSlotButton(buttons, meta, slots[v]);
+                if (!button)
+                    continue;
+                placed[slots[v]] = true;
+                place(button,
+                      {groupX + static_cast<float>(v) * (btn + gap),
+                       stripY, btn, btn},
+                      v);
+            }
+            for (std::size_t i = 0; i < buttons.size() && i < meta.size(); ++i) {
+                if (!buttons[i])
+                    continue;
+                const int slot = meta[i].slotIndex;
+                if (slot >= 0 && slot < switchu::siderail::kSlotsPerSide && placed[slot])
+                    continue;
+                buttons[i]->setRect({groupX, -btn * 2.f, btn, btn});
+            }
+        };
+        placeSide(m_leftButtons, m_leftMeta, leftSlots, leftShown, leftGroupX);
+        placeSide(m_rightButtons, m_rightMeta, rightSlots, rightShown, rightGroupX);
+
+        std::vector<AppletButton*> visible;
+        visible.reserve(static_cast<std::size_t>(leftShown + rightShown));
+        auto appendVisible = [&](std::vector<std::shared_ptr<AppletButton>>& buttons,
+                                 const std::vector<ButtonSlotMeta>& meta,
+                                 const int* slots, int shown) {
+            for (int v = 0; v < shown; ++v) {
+                for (std::size_t i = 0; i < buttons.size() && i < meta.size(); ++i) {
+                    if (buttons[i] && meta[i].slotIndex == slots[v]) {
+                        visible.push_back(buttons[i].get());
+                        break;
+                    }
+                }
+            }
+        };
+        appendVisible(m_leftButtons, m_leftMeta, leftSlots, leftShown);
+        appendVisible(m_rightButtons, m_rightMeta, rightSlots, rightShown);
+        for (std::size_t i = 0; i < visible.size(); ++i) {
+            visible[i]->setCustomNavigation(nxui::FocusDirection::LEFT,
+                                            i > 0 ? visible[i - 1] : visible[i]);
+            visible[i]->setCustomNavigation(
+                nxui::FocusDirection::RIGHT,
+                i + 1 < visible.size() ? visible[i + 1] : visible[i]);
         }
         return;
     }
@@ -554,8 +697,6 @@ void SidebarManager::arrangeButtonLayouts(bool animate) {
     };
     placeSide(m_leftButtons, m_leftMeta, m_state.left, kSidebarMarginX);
     placeSide(m_rightButtons, m_rightMeta, m_state.right, rightX);
-    (void)leftCount;
-    (void)rightCount;
 }
 
 void SidebarManager::setDynamicLineLayout(bool enabled, bool animate) {
@@ -629,42 +770,27 @@ nxui::Rect SidebarManager::slotScreenRect(int side, int slotIndex) const {
     }
 
     if (m_dynamicLine) {
-        const float btn = kDynamicStripButtonSize;
-        const float gap = kDynamicStripGap;
-        const bool portrait = m_canvasH > m_canvasW + 0.5f;
-        const float stripY = portrait ? 98.f : kDynamicStripY;
-        const int leftCount = m_showEmptySlots
-            ? switchu::siderail::kSlotsPerSide
-            : switchu::siderail::occupiedCount(m_state.left);
-        const int rightCount = m_showEmptySlots
-            ? switchu::siderail::kSlotsPerSide
-            : switchu::siderail::occupiedCount(m_state.right);
-        const float leftGroupW = stackTotalHeight(leftCount, btn, gap);
-        const float rightGroupW = stackTotalHeight(rightCount, btn, gap);
+        int leftSlots[switchu::siderail::kSlotsPerSide];
+        int rightSlots[switchu::siderail::kSlotsPerSide];
+        int leftShown = 0;
+        int rightShown = 0;
+        collectDynamicVisualSlots(m_state.left, true, m_showEmptySlots,
+                                  leftSlots, leftShown);
+        collectDynamicVisualSlots(m_state.right, false, m_showEmptySlots,
+                                  rightSlots, rightShown);
+        (void)leftSlots;
+        (void)rightSlots;
+        float btn = kDynamicStripButtonSize;
+        float gap = kDynamicStripGap;
+        float stripY = kDynamicStripY;
         float leftGroupX = kDynamicLeftGroupX;
         float rightGroupX = kDynamicRightGroupX;
-        if (portrait) {
-            leftGroupX = kSidebarMarginX;
-            rightGroupX = m_canvasW - kSidebarMarginX - rightGroupW;
-        } else if (m_dynLeftMaxX > m_dynLeftMinX + 1.f
-                   && m_dynRightMaxX > m_dynRightMinX + 1.f) {
-            leftGroupX = m_dynLeftMinX
-                + std::max(0.f, (m_dynLeftMaxX - m_dynLeftMinX - leftGroupW) * 0.5f);
-            rightGroupX = m_dynRightMinX
-                + std::max(0.f, (m_dynRightMaxX - m_dynRightMinX - rightGroupW) * 0.5f);
-        } else {
-            const float scaleX = m_canvasW / 1280.f;
-            leftGroupX *= scaleX;
-            rightGroupX *= scaleX;
-        }
-        // Visual index among rendered buttons (empty slots may be omitted).
-        int vis = 0;
+        dynamicStripLayout(leftShown, rightShown, btn, gap, stripY,
+                           leftGroupX, rightGroupX);
         const auto& sideSlots = side == 0 ? m_state.left : m_state.right;
-        for (int i = 0; i < slotIndex; ++i) {
-            if (m_showEmptySlots || !sideSlots[static_cast<std::size_t>(i)].empty())
-                ++vis;
-        }
-        if (!m_showEmptySlots && sideSlots[static_cast<std::size_t>(slotIndex)].empty())
+        const int vis = dynamicVisualIndex(sideSlots, side == 0, m_showEmptySlots,
+                                           slotIndex);
+        if (vis < 0)
             return {};
         const float groupX = side == 0 ? leftGroupX : rightGroupX;
         return {groupX + static_cast<float>(vis) * (btn + gap), stripY, btn, btn};

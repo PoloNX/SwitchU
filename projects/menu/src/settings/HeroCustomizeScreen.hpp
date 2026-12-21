@@ -39,6 +39,7 @@ public:
         int cols = 0;
         int rows = 0;
         bool posterPresentation = false;
+        bool railPresentation = false;
         bool hero = false;
         Presentation presentation{};
         Presentation heroPortrait{}; // used only when hero == true

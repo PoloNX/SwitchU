@@ -13,7 +13,7 @@
 class SteamGridDbManager {
 public:
     using ProgressCallback = std::function<void(const std::string&, float)>;
-    enum class ArtworkKind { None, Hero, Logo, Icon, Poster, GridWide, GridSquare };
+    enum class ArtworkKind { None, Hero, Logo, Icon, Poster, GridWide, GridSquare, Rail };
 
     struct Candidate {
         long long id = 0;
@@ -139,6 +139,14 @@ public:
     static void warmPosterPresence(const std::vector<std::uint64_t>& titleIds);
     static bool hasGridWide(std::uint64_t titleId);
     static bool hasGridSquare(std::uint64_t titleId);
+    static bool hasRail(std::uint64_t titleId);
+    /// Rail face file: rail.img, else the 1x1 chain (gridsquare, icon). Empty if only the installed icon remains.
+    static std::string railFacePath(std::uint64_t titleId);
+    static HeroPresentation railPresentation(std::uint64_t titleId);
+    static bool hasRailPresentation(std::uint64_t titleId);
+    static void saveRailPresentation(std::uint64_t titleId,
+                                     const HeroPresentation& presentation);
+    static void clearRailPresentation(std::uint64_t titleId);
 
     /// Per-title SteamGridDB search string shared across artwork kinds.
     static std::string savedSearchQuery(std::uint64_t titleId);
@@ -206,6 +214,7 @@ public:
     static std::string posterPath(std::uint64_t titleId);
     static std::string gridWidePath(std::uint64_t titleId);
     static std::string gridSquarePath(std::uint64_t titleId);
+    static std::string railPath(std::uint64_t titleId);
     static bool hasArtwork(std::uint64_t titleId);
     // Cached (see hasPoster): whether hero.img / logo.img exist on SD.
     static bool hasHeroFile(std::uint64_t titleId);

@@ -249,7 +249,8 @@ public:
         addChild(m_left);
 
         m_label = std::make_shared<nxui::Label>(item.label);
-        m_label->setMultiline(item.wrapLabel);
+        m_label->setMultiline(item.wrapLabel
+            || item.label.find('\n') != std::string::npos);
         m_label->setScale(0.94f);
         m_label->setHAlign(nxui::Label::HAlign::Left);
         m_label->setVAlign(nxui::Label::VAlign::Top);
@@ -373,15 +374,17 @@ protected:
                                      || m_item.compactRow);
         if (m_cachedShowDesc && smallFont()) {
             // Indented tree children & half-width cards stay one line so more options fit on screen.
-            const std::string fitted = singleLineDesc
-                ? fitTextToWidth(smallFont(), m_item.description, kDescScale,
-                                 std::max(1.f, leftRect.width))
-                : fitTextToTwoLines(smallFont(), m_item.description, leftRect.width);
+            const std::string fitted = m_item.wrapDescription
+                ? m_item.description
+                : (singleLineDesc
+                    ? fitTextToWidth(smallFont(), m_item.description, kDescScale,
+                                     std::max(1.f, leftRect.width))
+                    : fitTextToTwoLines(smallFont(), m_item.description, leftRect.width));
             if (fitted != m_displayedDescription) {
                 m_displayedDescription = fitted;
                 m_desc->setText(m_displayedDescription);
             }
-            m_descMeasure = singleLineDesc
+            m_descMeasure = (singleLineDesc && !m_item.wrapDescription)
                 ? m_desc->measureText()
                 : m_desc->measureWrappedText(std::max(1.f, leftRect.width));
         }
@@ -393,7 +396,7 @@ protected:
                 m_label->setText(fittedLabel);
                 m_labelMeasure = m_label->measureText();
             }
-        } else if (m_item.wrapLabel)
+        } else if (m_item.wrapLabel || m_item.label.find('\n') != std::string::npos)
             m_labelMeasure = m_label->measureWrappedText(std::max(1.f, leftRect.width));
 
         float totalTextH = m_labelMeasure.y;

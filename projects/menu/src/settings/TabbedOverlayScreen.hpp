@@ -247,6 +247,8 @@ public:
         std::string              infoText;
         float                    anim01 = 0.f;
         bool                     wrapLabel = false;
+        // Let a description use its full wrapped height instead of the two-line cap.
+        bool                     wrapDescription = false;
         // Optional large sample under the row (Theme Shop lock clock fonts).
         float                    extraHeight = 0.f;
         nxui::Font*              previewFont = nullptr;
@@ -279,6 +281,8 @@ public:
         nxui::Color previewColor{};
         // Recessed well chrome (InfoDeck-like) for a highlighted group row.
         bool recessedWell = false;
+        // Consecutive items with the same wellGroup > 0 share one recessed well.
+        int wellGroup = 0;
         // Tighter row height / card insets (Artwork list density).
         bool compactRow = false;
 

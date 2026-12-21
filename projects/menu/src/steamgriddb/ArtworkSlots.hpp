@@ -17,10 +17,10 @@ using ArtworkKind = SteamGridDbManager::ArtworkKind;
 
 enum class ArtFamily { Square, Wide, Tall, Backdrop };
 
-// Shared-art keys. Wide sizes share gridwide.img and one crop saved under 2x1.
-// Tall sizes share one optional face override (slot_2x3.img) and crop under 2x3,
-// inheriting poster.img when no override exists. 2x2 owns an optional square
-// override (slot_2x2.img) inheriting the 1x1 art.
+// Shared-art keys. Wide sizes fall back to gridwide.img and the 2x1 crop.
+// Tall sizes fall back to poster.img and the 2x3 crop. Each span may also keep
+// its own face override (slot_CxR.img). 2x2 owns an optional square override
+// (slot_2x2.img) inheriting the 1x1 art.
 inline constexpr int kWideCropCols = 2;
 inline constexpr int kWideCropRows = 1;
 inline constexpr int kTallCropCols = 2;

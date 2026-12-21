@@ -60,6 +60,9 @@ struct AppConfig {
     // Theme Shop → Interface: wrap newly installed titles as 3DS-style gifts.
     // On by default; only titles seen after the first catalog seed are wrapped.
     bool  giftWrapNewInstalls = true;
+    // Theme Shop → Interface / clock menu: hide both side rails without
+    // changing slot contents or per-button hide settings.
+    bool  hideSideRails = false;
     // Theme Shop → Interface: reopen Settings / Theme Shop / title / folder
     // options on the last tab used (shared per menu type, not per title).
     bool  rememberMenuPosition = false;

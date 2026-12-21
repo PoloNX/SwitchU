@@ -183,6 +183,7 @@ float SteamGridDbPickerScreen::destinationAspect() const {
         return 2.f / 3.f;
     case Kind::Icon:
     case Kind::GridSquare:
+    case Kind::Rail:
         return 1.f;
     case Kind::Logo:
         return 460.f / 215.f; // SGDB logo canvas is wide; cards stay short
@@ -235,7 +236,9 @@ void SteamGridDbPickerScreen::cardMetrics(float& outW, float& outH, float& outGa
         outH = 252.f * zoom;
         outW = outH * aspect;
     } else if (squareish || m_result.kind == Kind::Icon
-               || m_result.kind == Kind::GridSquare) {
+               || m_result.kind == Kind::GridSquare
+               || m_result.kind == Kind::Rail
+               || m_destKind == Kind::Rail) {
         outColumns = portrait
             ? (m_zoomLevel >= 3 ? 2 : 3)
             : (m_zoomLevel >= 4 ? 2 : (m_zoomLevel >= 3 ? 3 : 4));
@@ -343,8 +346,10 @@ void SteamGridDbPickerScreen::showLoading(std::uint64_t titleId,
     m_result.query = m_searchQuery;
     m_result.kind = kind;
     m_browsedKind = SteamGridDbManager::ArtworkKind::None;
+    m_destKind = kind;
     m_squareMode = kind == SteamGridDbManager::ArtworkKind::Icon
-        || kind == SteamGridDbManager::ArtworkKind::GridSquare;
+        || kind == SteamGridDbManager::ArtworkKind::GridSquare
+        || kind == SteamGridDbManager::ArtworkKind::Rail;
     m_tabRects = {};
     m_slotCols = slotCols;
     m_slotRows = slotRows;
@@ -389,14 +394,27 @@ void SteamGridDbPickerScreen::enterLocalDirectory(const std::string& path) {
 
 void SteamGridDbPickerScreen::leaveLocalDirectory() {
     if (localDirIsRoot()) return;
-    std::error_code ec;
-    const auto parent = std::filesystem::path(m_localDir).parent_path().string();
+    const std::string leaving = m_localDir;
+    const std::string leavingName =
+        std::filesystem::path(leaving).filename().string();
+    const auto parent = std::filesystem::path(leaving).parent_path().string();
     if (parent.empty() || parent == "sdmc:" || parent == "sdmc:/"
         || parent.size() < m_localBrowseRoot.size())
         m_localDir = m_localBrowseRoot;
     else
         m_localDir = parent;
     refreshLocalFiles();
+    // refreshLocalFiles() lands on the first card. Restore the folder we left.
+    for (std::size_t i = 0; i < m_localEntries.size(); ++i) {
+        const auto& entry = m_localEntries[i];
+        if (!entry.isDirectory)
+            continue;
+        if (entry.path == leaving
+            || (!leavingName.empty() && entry.name == leavingName)) {
+            m_selected = static_cast<int>(i);
+            break;
+        }
+    }
 }
 
 void SteamGridDbPickerScreen::refreshLocalFiles() {
@@ -433,13 +451,16 @@ void SteamGridDbPickerScreen::refreshLocalFiles() {
 
 bool SteamGridDbPickerScreen::canCycleKind() const {
     using Kind = SteamGridDbManager::ArtworkKind;
-    return m_result.kind == Kind::GridSquare || m_result.kind == Kind::Icon;
+    return m_result.kind == Kind::GridSquare || m_result.kind == Kind::Icon
+        || m_destKind == Kind::Rail;
 }
 
 int SteamGridDbPickerScreen::activeTab() const {
     if (m_source == Source::Files) return tabCount() - 1;
     if (m_squareMode)
-        return m_result.kind == SteamGridDbManager::ArtworkKind::Icon ? 0 : 1;
+        if (m_result.kind == SteamGridDbManager::ArtworkKind::GridSquare)
+            return 1;
+        return 0;
     return 0;
 }
 
@@ -549,6 +570,10 @@ void SteamGridDbPickerScreen::showGameList(const std::vector<GameMatch>& matches
 }
 
 void SteamGridDbPickerScreen::setResult(BrowseResult result) {
+    // A SteamGridDB browse can finish after the user already switched to Files.
+    // Drop that payload so the Files list is not replaced by remote results.
+    if (m_source == Source::Files)
+        return;
     const auto previousMatches = m_gameMatches;
     // Never drop the active search string when a browseGame/list payload omits it.
     if (!result.query.empty())
@@ -879,6 +904,7 @@ std::string SteamGridDbPickerScreen::kindLabel() const {
          : m_result.kind == SteamGridDbManager::ArtworkKind::Poster ? "Poster"
          : m_result.kind == SteamGridDbManager::ArtworkKind::GridWide ? "Wide"
          : m_result.kind == SteamGridDbManager::ArtworkKind::GridSquare ? "Square cover"
+         : m_destKind == SteamGridDbManager::ArtworkKind::Rail ? "Side rail"
          : "Icon";
     if (m_slotCols > 0 && m_slotRows > 0)
         label += " (" + steamgriddb::slots::spanKey(m_slotCols, m_slotRows) + ")";
