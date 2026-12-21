@@ -1,7 +1,6 @@
 <div align="center">
-<img alt="SwitchU" width="125px" src="https://github.com/user-attachments/assets/5d237f16-684b-46ee-a2e8-9a1c71455c5b" />
+<img width="250" alt="LOGO" src="https://github.com/user-attachments/assets/248ce874-7490-4d6f-a45a-32a7bbcbfc78" />
 
-# SwitchU
 ### Wii U/3DS style custom home menu for Nintendo Switch
 
 </div>
@@ -70,24 +69,24 @@ Theme Shop with community themes and icon packs
 
 | Area | What you get |
 |------|----------------|
-| **Home menu** | Grid or single-row shelf, folders, 1×1 to 4×2 tiles, instant return to where you left off, touch + trigger navigation |
+| **Home menu** | Grid or single-row shelf, folders, multi-folder membership, configurable side rails, clock layout menu, tiles from 1×1 to 4×2 plus 4×1 / 1×2 / 1×3 / 3×2 / 3×1, touch + trigger navigation |
 | **Widgets** | Clock, batteries (console + controllers), recently played, playtime, random screenshot, image / GIF pins |
 | **Flip-Grip / Portrait** | Upright HOME for Flip-Grip (rotate either way) with its own grid; mirror landscape or keep a separate layout |
-| **Theme Shop** | Browse, preview and install community themes, icon packs (with tint modes), sounds and music |
+| **Theme Shop** | Browse, preview and install community themes, icon packs (with tint modes), sounds and music; Customize wallpaper, palette and UI font on top of the active theme |
 | **Theme Studio** | Build and submit themes / icon packs from the web <br> [![Open Theme Studio](https://img.shields.io/badge/Open_Theme_Studio-6364EE?style=for-the-badge)](https://polonx.github.io/SwitchU-Themes/) |
-| **SteamGridDB** | Covers, posters, heroes and logos; hero quality + blur; per-title Customize Hero (crop / pan / zoom) |
+| **SteamGridDB** | Covers, posters, heroes and logos; per-size artwork and crops; local JPG / PNG / WebP / ICO files; hero quality + blur; per-title Customize Hero (crop / pan / zoom) |
 | **Lock Screen** | Clock fonts, transitions, your own picture; optional Sign-in (PIN / password / pattern / combo) |
 | **PlayGuard Support** | Stock parental play timer honoured; blocked launches ask for the parental PIN |
 | **Quick Settings** | Brightness (synced with stock / Tesla), volume, Wi-Fi, Bluetooth audio, sleep and power |
 | **Music** | Player with playlists, shuffle / repeat, fullscreen view, resume on return - put tracks in `sdmc:/switch/SwitchU/music/` |
 | **Controllers** | Joy-Con (incl. single sideways), Pro, GameCube; Wired Communication and Change Grip/Order like stock; controller-layout button legend (R3) |
-| **Display** | Live dock / undock fit; TV Resolution and Screen Size like stock |
+| **Display** | Live dock / undock fit; TV Resolution, HDMI RGB Range and Adjust Screen Size like stock |
 | **Languages** | 13: English, French, German, Spanish, Italian, Dutch, Portuguese (BR), Russian, Hungarian, Japanese, Chinese (Simplified / Traditional), Korean |
 | **Accessibility** | Voice Guidance (text-to-speech) with its own language; toggle with **+** and **−** together |
 | **Clock sync** | Public HTTPS time when Nintendo's servers are blocked |
 | **Performance** | Battery Saver and Performance Boost to trade visuals for power or smoothness |
 | **Frame Tap** | Optional USB HOME capture with [Switch Frame Tap](https://github.com/TomasUribe/switch-frame-tap) (see below) |
-| **Manager** | Enable / disable SwitchU and update it on the console |
+| **Manager** | Enable / disable SwitchU, update it on the console, and open Manager from the in-menu update notice |
 
 > [!NOTE]
 > **Forgot your Lock Sign-in?** Delete `sdmc:/config/SwitchU/lock_auth.bin` on the SD card, then reopen HOME. Sign-in is a privacy lock for shared consoles, not strong security.
@@ -150,6 +149,7 @@ SwitchU turns on **Battery Saver** automatically while the Viewer needs memory, 
 
 - Some settings are not implemented yet.
 - Heavy sysmodule stacks can run HOME short of memory, causing failed boots, black screens or a stopped clock. Trim your stack, or try [Born to Honk's Atmosphère fork](https://github.com/borntohonk/Atmosphere/releases/tag/1.12.1+), which can reclaim more memory on firmware 20+ and doesn't need sys-patch.
+- Some sysmodules are known to cause failed boots, black screens, or a stopped clock with SwitchU, including [nx-discord-rpc](https://github.com/0xsharkboy/nx-discord-rpc), nxfancontrol, and hoc-clk (also bundled in [Nexus USB HATS NX5](https://github.com/TR4UNEXUS/Nexus-USB-HATS/releases/tag/vNX5)). If HOME misbehaves, disable those first, then trim the rest of the stack.
 - **Frame Tap v0.7.27-beta:** title launch can hang/blackscreen while SwitchU is fine — stay on **v0.7.26** (or disable FT `boot2.flag`) until a fixed release; details in [switch-frame-tap#155](https://github.com/TomasUribe/switch-frame-tap/issues/155).
 - Screenshots may lag the newest UI; see the [release notes](https://github.com/PoloNX/SwitchU/releases) for the latest visuals.
 
@@ -164,13 +164,25 @@ Requires [devkitPro](https://devkitpro.org/wiki/Getting_Started) and [Xmake](htt
 ```bash
 git clone --recursive https://github.com/PoloNX/SwitchU
 cd SwitchU
+```
 
+On Windows:
+
+```powershell
+.\build.ps1
+```
+
+That builds the HOME menu replacement in release mode and installs the SD layout to `sd_out/`. Use `.\build.ps1 -Variant homebrew` for a test `.nro`.
+
+Or configure Xmake directly:
+
+```bash
 # HOME menu replacement (use --homebrew=y for a test .nro instead)
 xmake f -p cross --toolchain=devkita64 --homebrew=n --backend=deko3d
 xmake
 ```
 
-Outputs go to `build/cross/aarch64/<mode>/`. Clean with `xmake clean`.
+Sysmodule outputs go to `build/sysmodule/cross/aarch64/<mode>/`. Clean with `xmake clean`.
 
 ## 👾 Credits
 
