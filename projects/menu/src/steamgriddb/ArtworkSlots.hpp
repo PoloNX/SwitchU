@@ -130,16 +130,36 @@ inline constexpr TileSpan spanForSizeIndex(int index) {
 /// HOME grid span aspect (cell + pad), matching IconGrid::gridSpanRect with
 /// WiiUMenuApp kGridBaseCell*/Pad*. Crop preview and decode use this so 1x2 /
 /// 4x1 frames match the live tile instead of a shared 2x3 / 2x1 proxy.
-inline constexpr float gameTileAspect(int cols, int rows) {
+inline constexpr float gameTileSpanWidth(int cols) {
     constexpr float kCell = 150.f;
     constexpr float kPadX = 20.f;
-    constexpr float kPadY = 16.f;
     const int c = cols < 1 ? 1 : cols;
+    return kCell * static_cast<float>(c) + kPadX * static_cast<float>(c - 1);
+}
+
+inline constexpr float gameTileSpanHeight(int rows) {
+    constexpr float kCell = 150.f;
+    constexpr float kPadY = 16.f;
     const int r = rows < 1 ? 1 : rows;
-    const float w = kCell * static_cast<float>(c)
-        + kPadX * static_cast<float>(c - 1);
-    const float h = kCell * static_cast<float>(r)
-        + kPadY * static_cast<float>(r - 1);
+    return kCell * static_cast<float>(r) + kPadY * static_cast<float>(r - 1);
+}
+
+inline constexpr float gameTileAspect(int cols, int rows) {
+    const float w = gameTileSpanWidth(cols);
+    const float h = gameTileSpanHeight(rows);
+    return w / (h > 1.f ? h : 1.f);
+}
+
+/// GlossyIcon draws the face inside the span: 8px on 1x1, 10px on every
+/// larger game tile. Crop preview frame and decode use this card, not the outer span.
+inline constexpr float homeTileFaceInset(int cols, int rows) {
+    return (cols <= 1 && rows <= 1) ? 8.f : 10.f;
+}
+
+inline constexpr float gameTileFaceAspect(int cols, int rows) {
+    const float inset = homeTileFaceInset(cols, rows);
+    const float w = gameTileSpanWidth(cols) - 2.f * inset;
+    const float h = gameTileSpanHeight(rows) - 2.f * inset;
     return w / (h > 1.f ? h : 1.f);
 }
 

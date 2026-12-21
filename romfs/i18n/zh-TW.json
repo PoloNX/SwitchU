@@ -552,7 +552,7 @@
       "poster": "海報",
       "poster_desc": "單列與 2x3 的直式圖。",
       "poster_wide": "寬版海報",
-      "poster_wide_desc": "適用於此 2x1 圖塊的橫式格狀圖片。",
+      "poster_wide_desc": "適用於寬版圖塊的橫式格狀圖片。",
       "icon": "替換圖示",
       "icon_desc": "選擇圖示。",
       "clear_desc": "移除 SteamGridDB 覆寫並還原為預設值。",
