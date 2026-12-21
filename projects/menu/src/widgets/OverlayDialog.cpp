@@ -87,10 +87,13 @@ void OverlayDialog::buildWidgetTree() {
         msgH = probe.measureWrappedText(contentW).y;
     }
 
-    int  btnCount = std::max(1, (int)m_buttons.size());
+    const int btnCount = (int)m_buttons.size();
     constexpr float kLabelScale = 0.94f;
     constexpr float kLabelMinScale = 0.85f;
-    float rowBtnW = (contentW - kButtonGap * (btnCount - 1)) / (float)btnCount;
+    float rowBtnW = btnCount > 0
+        ? (contentW - kButtonGap * static_cast<float>(std::max(0, btnCount - 1)))
+            / static_cast<float>(btnCount)
+        : contentW;
     bool stackButtons = false;
     if (bodyFont && btnCount > 1) {
         for (int i = 0; i < btnCount; ++i) {
@@ -105,14 +108,29 @@ void OverlayDialog::buildWidgetTree() {
         }
     }
 
-    const float buttonStackH = stackButtons
-        ? (kButtonH * btnCount + kButtonGap * (btnCount - 1))
-        : kButtonH;
-    m_panelH = kPanelPadY
-             + (titleH > 0.f ? titleH + kTitleMsgGap : 0.f)
-             + (msgH   > 0.f ? msgH   + kMsgBtnGap   : 0.f)
-             + buttonStackH
-             + kPanelPadY;
+    const float buttonStackH = (btnCount <= 0)
+        ? 0.f
+        : (stackButtons
+            ? (kButtonH * static_cast<float>(btnCount)
+               + kButtonGap * static_cast<float>(btnCount - 1))
+            : kButtonH);
+    const float msgGap = (msgH > 0.f)
+        ? (btnCount > 0 ? kMsgBtnGap : kTitleMsgGap)
+        : 0.f;
+    // Busy (Closing Software…): keep a comfortable panel and center the title
+    // so it does not sit top-heavy after buttons disappear.
+    constexpr float kBusyMinPanelH = 168.f;
+    if (m_busy) {
+        const float natural = kPanelPadY * 2.f + titleH
+            + (msgH > 0.f ? kTitleMsgGap + msgH : 0.f);
+        m_panelH = std::max(kBusyMinPanelH, natural);
+    } else {
+        m_panelH = kPanelPadY
+                 + (titleH > 0.f ? titleH + kTitleMsgGap : 0.f)
+                 + (msgH   > 0.f ? msgH   + msgGap       : 0.f)
+                 + buttonStackH
+                 + kPanelPadY;
+    }
 
     setAxis(nxui::Axis::COLUMN);
     setRect(panelRect());
@@ -138,8 +156,14 @@ void OverlayDialog::buildWidgetTree() {
         m_titleLabel->setLineSpacing(1.04f);
         m_titleLabel->setHAlign(nxui::Label::HAlign::Center);
         m_titleLabel->setVAlign(nxui::Label::VAlign::Center);
-        m_titleLabel->setRect({0, 0, contentW, titleH});
-        m_titleLabel->setMarginBottom(kTitleMsgGap);
+        if (m_busy && msgH <= 0.f && btnCount <= 0) {
+            const float contentH = std::max(titleH, m_panelH - kPanelPadY * 2.f);
+            m_titleLabel->setRect({0, 0, contentW, contentH});
+            m_titleLabel->setMarginBottom(0.f);
+        } else {
+            m_titleLabel->setRect({0, 0, contentW, titleH});
+            m_titleLabel->setMarginBottom(kTitleMsgGap);
+        }
         addChild(m_titleLabel);
     }
 
@@ -152,62 +176,64 @@ void OverlayDialog::buildWidgetTree() {
         m_messageLabel->setHAlign(nxui::Label::HAlign::Center);
         m_messageLabel->setVAlign(nxui::Label::VAlign::Top);
         m_messageLabel->setRect({0, 0, contentW, msgH});
-        m_messageLabel->setMarginBottom(kMsgBtnGap);
+        m_messageLabel->setMarginBottom(msgGap);
         addChild(m_messageLabel);
     }
 
-    const float btnW = stackButtons ? contentW : rowBtnW;
+    if (btnCount > 0) {
+        const float btnW = stackButtons ? contentW : rowBtnW;
 
-    m_buttonRow = std::make_shared<nxui::Box>(
-        stackButtons ? nxui::Axis::COLUMN : nxui::Axis::ROW);
-    m_buttonRow->setRect({0, 0, contentW, buttonStackH});
-    m_buttonRow->setGap(kButtonGap);
-    m_buttonRow->setAlignItems(nxui::AlignItems::STRETCH);
-    m_buttonRow->setWireframeEnabled(false);
+        m_buttonRow = std::make_shared<nxui::Box>(
+            stackButtons ? nxui::Axis::COLUMN : nxui::Axis::ROW);
+        m_buttonRow->setRect({0, 0, contentW, buttonStackH});
+        m_buttonRow->setGap(kButtonGap);
+        m_buttonRow->setAlignItems(nxui::AlignItems::STRETCH);
+        m_buttonRow->setWireframeEnabled(false);
 
-    for (int i = 0; i < btnCount; ++i) {
-        auto btn = std::make_shared<ActionButton>();
-        btn->setTheme(m_theme);
-        btn->setCornerRadius(kButtonRadius);
-        btn->setRect({0, 0, btnW, kButtonH});
-        btn->setVisualState(1.f, 0.f);
-        btn->setWireframeEnabled(false);
-        btn->setGrow(1.f);
+        for (int i = 0; i < btnCount; ++i) {
+            auto btn = std::make_shared<ActionButton>();
+            btn->setTheme(m_theme);
+            btn->setCornerRadius(kButtonRadius);
+            btn->setRect({0, 0, btnW, kButtonH});
+            btn->setVisualState(1.f, 0.f);
+            btn->setWireframeEnabled(false);
+            btn->setGrow(1.f);
 
-        auto lbl = std::make_shared<nxui::Label>(m_buttons[i].label);
-        lbl->setFont(bodyFont ? bodyFont : titleFont);
-        lbl->setTextColor(textPrimary);
-        const bool hasIcon = m_buttons[i].iconCodepoint != 0 && m_iconFont
-            && m_iconFont->valid();
-        constexpr float kIconSlot = 22.f;
-        constexpr float kIconGap = 10.f;
-        float labelScale = kLabelScale;
-        const float measured = bodyFont
-            ? bodyFont->measure(m_buttons[i].label).x : 0.f;
-        if (measured > 0.f) {
-            const float reserved = hasIcon ? (kIconSlot + kIconGap + 16.f) : 16.f;
-            const float avail = std::max(8.f, btnW - reserved);
-            labelScale = std::clamp(avail / measured, kLabelMinScale, kLabelScale);
+            auto lbl = std::make_shared<nxui::Label>(m_buttons[i].label);
+            lbl->setFont(bodyFont ? bodyFont : titleFont);
+            lbl->setTextColor(textPrimary);
+            const bool hasIcon = m_buttons[i].iconCodepoint != 0 && m_iconFont
+                && m_iconFont->valid();
+            constexpr float kIconSlot = 22.f;
+            constexpr float kIconGap = 10.f;
+            float labelScale = kLabelScale;
+            const float measured = bodyFont
+                ? bodyFont->measure(m_buttons[i].label).x : 0.f;
+            if (measured > 0.f) {
+                const float reserved = hasIcon ? (kIconSlot + kIconGap + 16.f) : 16.f;
+                const float avail = std::max(8.f, btnW - reserved);
+                labelScale = std::clamp(avail / measured, kLabelMinScale, kLabelScale);
+            }
+            lbl->setScale(labelScale);
+            lbl->setHAlign(nxui::Label::HAlign::Center);
+            lbl->setVAlign(nxui::Label::VAlign::Center);
+            lbl->setRect({0.f, 0.f, btnW, kButtonH});
+            lbl->setGrow(1.f);
+            // Flex layout would left-smush icon+text; draw the pair in render().
+            if (hasIcon)
+                lbl->setOpacity(0.f);
+            btn->addChild(lbl);
+
+            m_buttonRow->addChild(btn);
+            m_btnWidgets.push_back(btn);
         }
-        lbl->setScale(labelScale);
-        lbl->setHAlign(nxui::Label::HAlign::Center);
-        lbl->setVAlign(nxui::Label::VAlign::Center);
-        lbl->setRect({0.f, 0.f, btnW, kButtonH});
-        lbl->setGrow(1.f);
-        // Flex layout would left-smush icon+text; draw the pair in render().
-        if (hasIcon)
-            lbl->setOpacity(0.f);
-        btn->addChild(lbl);
 
-        m_buttonRow->addChild(btn);
-        m_btnWidgets.push_back(btn);
+        m_buttonFocus.resize((size_t)btnCount);
+        for (int i = 0; i < btnCount; ++i)
+            m_buttonFocus[(size_t)i].setImmediate(i == m_selected ? 1.f : 0.f);
+
+        addChild(m_buttonRow);
     }
-
-    m_buttonFocus.resize((size_t)btnCount);
-    for (int i = 0; i < btnCount; ++i)
-        m_buttonFocus[(size_t)i].setImmediate(i == m_selected ? 1.f : 0.f);
-
-    addChild(m_buttonRow);
 
     layout();
 }
@@ -466,6 +492,7 @@ void OverlayDialog::show(const std::string& title,
 
     m_active       = true;
     m_animatingOut = false;
+    m_busy         = false;
     m_backdropCacheValid = false;
     m_cachedPreBlurRadius = -1.f;
     m_cachedBlurIterations = -1;
@@ -497,6 +524,50 @@ void OverlayDialog::show(const std::string& title,
     m_touchOnSelected = false;
     m_ignoreInitialTouchRelease = true;
     m_pendingInitialAccessibilityFrames = 2;
+}
+
+void OverlayDialog::showBusy(const std::string& title, const std::string& message) {
+    const bool alreadyUp = m_active && !m_animatingOut && m_overlayAlpha.value() > 0.5f;
+    m_title = title;
+    m_message = message;
+    m_buttons.clear();
+    m_selected = 0;
+    m_onCancel = {};
+    m_busy = true;
+    m_active = true;
+    m_animatingOut = false;
+    m_backdropCacheValid = false;
+
+    buildWidgetTree();
+
+    if (alreadyUp) {
+        // Stay fully opaque — no second open animation after Close.
+        m_overlayAlpha.setImmediate(1.f);
+        m_panelScale.setImmediate(1.f);
+        m_contentReveal.setImmediate(1.f);
+    } else {
+        m_overlayAlpha.setImmediate(0.f);
+        m_panelScale.setImmediate(0.92f);
+        m_contentReveal.setImmediate(0.f);
+        m_overlayAlpha.set(1.f, 0.24f, nxui::Easing::outCubic);
+        m_panelScale.set(1.f, 0.28f, nxui::Easing::outCubic);
+        m_contentReveal.set(1.f, 0.34f, nxui::Easing::outCubic);
+    }
+
+    setFocusable(true);
+    setVisible(true);
+    clearActions();
+    // Swallow A/B so repeats do not cancel or re-fire terminate.
+    addAction(static_cast<uint64_t>(nxui::Button::A), []() {});
+    addAction(static_cast<uint64_t>(nxui::Button::B), []() {});
+
+    m_touchHitButton = -1;
+    m_touchHitUser = -1;
+    m_touchOnSelected = false;
+    m_ignoreInitialTouchRelease = true;
+    m_pendingInitialAccessibilityFrames = 0;
+    if (m_accessibilityCb)
+        m_accessibilityCb(m_title.empty() ? m_message : m_title);
 }
 
 void OverlayDialog::showUserSelect(UserSelectCallback onSelect, CancelCallback onCancel) {
@@ -672,6 +743,7 @@ void OverlayDialog::hide() {
 
     if (m_closeSfxCb) m_closeSfxCb();
 
+    m_busy = false;
     m_animatingOut = true;
     m_overlayAlpha.set(0.f,   0.20f, nxui::Easing::outCubic);
     m_panelScale.set(0.96f,   0.20f, nxui::Easing::outCubic);
@@ -893,7 +965,7 @@ void OverlayDialog::cancel() {
 
 
 void OverlayDialog::handleTouch(nxui::Input& input) {
-    if (!m_active || m_animatingOut) return;
+    if (!m_active || m_animatingOut || m_busy) return;
 
     if (m_mode == DialogMode::Timezone) {
         if (input.touchDown()) {
@@ -1155,6 +1227,10 @@ void OverlayDialog::syncCursor() {
         return;
     }
 
+    if (m_busy || m_btnWidgets.empty()) {
+        m_cursor.setOpacity(0.f);
+        return;
+    }
     if (m_selected >= 0 && m_selected < (int)m_btnWidgets.size()) {
         nxui::Rect br = scaledRect(m_btnWidgets[m_selected]->rect(), m_panelScale.value());
         m_cursor.moveTo(br.expanded(3.f), kButtonRadius, 0.16f);

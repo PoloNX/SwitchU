@@ -359,8 +359,8 @@
       "icon": "Icono de reemplazo",
       "icon_desc": "Abre la galería de iconos y elige uno para este juego.",
       "clear_desc": "Quita el reemplazo de SteamGridDB y restaura el predeterminado.",
-      "cleared": "Arte de SteamGridDB eliminado.",
-      "nothing_to_clear": "No hay arte de SteamGridDB que eliminar."
+      "cleared": "Arte eliminado.",
+      "nothing_to_clear": "No hay arte que eliminar."
     }
   },
   "power": {

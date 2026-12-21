@@ -556,8 +556,8 @@
       "icon": "대체 아이콘",
       "icon_desc": "아이콘을 선택합니다.",
       "clear_desc": "SteamGridDB 재정의를 제거하고 기본값으로 복원합니다.",
-      "cleared": "SteamGridDB 아트워크를 삭제했습니다.",
-      "nothing_to_clear": "삭제할 SteamGridDB 아트워크가 없습니다."
+      "cleared": "아트워크를 삭제했습니다.",
+      "nothing_to_clear": "삭제할 아트워크가 없습니다."
     }
   },
   "folder": {

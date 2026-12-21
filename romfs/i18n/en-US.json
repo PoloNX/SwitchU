@@ -53,8 +53,8 @@
       "open": "A to open.",
       "open_user_page": "A to open the user page.",
       "grid_empty": "Plus opens the add menu. A places software being moved out of a folder.",
-      "game_launchable": "A to launch. Plus for options. Y to move. ZL or ZR to change page.",
-      "game_launchable_rewrap": "A to launch. Plus for options. Hold Plus to rewrap as a gift. Y to move. ZL or ZR to change page.",
+      "game_launchable": "A to launch. Plus for options. Y to move. ZL or ZR to change page. Hold ZL or ZR for first or last page.",
+      "game_launchable_rewrap": "A to launch. Plus for options. Hold Plus to rewrap as a gift. Y to move. ZL or ZR to change page. Hold ZL or ZR for first or last page.",
       "game_blocked": "A to show why this item is blocked. Plus for options.",
       "gift": "A to unwrap. Plus for gift options.",
       "widget": "Plus for widget options. Y to move. Minus to change view.",
@@ -65,8 +65,8 @@
       "edit_mode_folder": "Directional pad to choose the position. A to place. B to leave the folder while keeping the software selected.",
       "empty_slot": "Directional pad to navigate. Plus opens the add menu. ZL or ZR to change page.",
       "game_blocked": "A to show the reason. Plus for options. Y to move. ZL or ZR to change page.",
-      "game_launchable": "A to launch. Plus for options. Y to move. ZL or ZR to change page.",
-      "game_launchable_rewrap": "A to launch. Plus for options. Hold Plus to rewrap as a gift. Y to move. ZL or ZR to change page.",
+      "game_launchable": "A to launch. Plus for options. Y to move. ZL or ZR to change page. Hold ZL or ZR for first or last page.",
+      "game_launchable_rewrap": "A to launch. Plus for options. Hold Plus to rewrap as a gift. Y to move. ZL or ZR to change page. Hold ZL or ZR for first or last page.",
       "settings": "Up and down to choose a category. A or right to enter. B to close.",
       "themes": "Up and down to navigate. A to choose. B to close.",
       "dialog": "Left and right to change choice. A to confirm. B to cancel.",
@@ -167,9 +167,11 @@
     "controllers": "Controllers",
     "theme_shop": "Theme Shop",
     "sleep": "Sleep",
+    "power": "Power",
     "music": "Music"
   },
   "hint": {
+    "source": "Source",
     "repeat": "Repeat",
     "voice": "Voice",
     "options": "Options",
@@ -391,6 +393,8 @@
       "hero_quality_high": "High (full 1280)",
       "hero_blur": "Hero backdrop blur",
       "hero_blur_desc": "Adjust Hero blur (hides low quality well).",
+      "hero_blur_preview": "Preview Hero backdrop blur",
+      "hero_blur_preview_desc": "Peek HOME behind Settings while dragging the blur slider.",
       "api_key": "API key",
       "api_key_set": "Configured (hidden)",
       "api_key_missing": "Not configured",
@@ -606,6 +610,36 @@
     "tile_size_4x2_desc": "Large wide · Poster wide",
     "tile_size_2x2_desc": "Large square · icon or cover",
     "tile_size_2x3_desc": "Tall · Poster",
+    "tile_size_4x1_desc": "Wide strip · Poster wide, crop may be needed",
+    "tile_size_1x2_desc": "Narrow tall · Poster, crop may be needed",
+    "tile_size_1x3_desc": "Very tall · Poster, crop may be needed",
+    "tile_size_3x2_desc": "Wide block · Poster wide, crop may be needed",
+    "tile_size_standard": "Standard",
+    "tile_size_nonstandard": "Non-standard",
+    "tile_size_nonstandard_note": "Art is cropped to fit these sizes. Use Edit in the Artwork tab to reposition it.",
+    "tile_size_columns_hint": "Landscape left · Portrait right",
+    "tile_size.preview": "Preview",
+    "tile_size.preview_desc": "Peek HOME while browsing sizes.",
+    "artwork_tab": "Artwork",
+    "artwork": {
+      "icon": "Icon",
+      "custom_size": "Custom {size}",
+      "standard_section": "Always shown",
+      "hero_desc": "HOME backdrop behind this title.",
+      "logo_desc": "Logo overlaid on the hero.",
+      "icon_desc": "1x1 tile and lock screen.",
+      "poster_row_desc": "Single-row view and tall-tile default.",
+      "current_wide_desc": "Shared across all wide tiles.",
+      "current_tall_desc": "Inherits Poster until customized.",
+      "current_tall_custom_desc": "Override for this tall size.",
+      "current_2x2_desc": "Inherits Icon until customized.",
+      "current_2x2_custom_desc": "Override for 2x2 (lock screen stays 1x1).",
+      "adjust_title": "Adjust Artwork",
+      "no_source": "No artwork to adjust.",
+      "crop_saved": "Crop saved.",
+      "local_title": "Applying artwork",
+      "local_applying": "Applying local file..."
+    },
     "options": "Software Options",
     "data_management": "Data Management",
     "information": "Information",
@@ -614,7 +648,7 @@
     "move_desc": "Move software grid position.",
     "move_prefix": "Move: ",
     "rewrap_gift": "Rewrap gift",
-    "rewrap_gift_desc": "Wrap this software as a gift on HOME again.",
+    "rewrap_gift_desc": "Wrap on HOME. Hold Plus to rewrap.",
     "rewrap_gift_shortcut": "Shortcut: Hold Plus to rewrap.",
     "version": "Version",
     "version_unknown": "Unknown",
@@ -634,6 +668,29 @@
     "close_title": "Close game",
     "close_prefix": "Close",
     "close_suffix": "?\nUnsaved progress will be lost.",
+    "closing": "Closing…",
+    "closing_software": "Closing Software…",
+    "folders": {
+      "title": "Folders",
+      "home": "HOME",
+      "home_desc": "Show this software on HOME.",
+      "landscape_home": "Landscape HOME",
+      "portrait_home": "Portrait HOME",
+      "list_section": "Folders",
+      "min_one_desc": "Required: software must stay in at least one location.",
+      "sort": "Sort folders",
+      "sort_desc": "Order of the list below.",
+      "sort_az": "A - Z",
+      "sort_za": "Z - A",
+      "sort_selected": "Selected first",
+      "sort_most": "Most titles",
+      "sort_fewest": "Fewest titles",
+      "sort_created": "Created",
+      "none": "No folders yet",
+      "none_desc": "Create a folder from HOME to add this software to collections.",
+      "full_desc": "Folder is full.",
+      "empty_desc": "Empty folder"
+    },
     "steamgriddb": {
       "hero": "Hero",
       "hero_desc": "Choose a hero image.",
@@ -654,13 +711,13 @@
       "poster_desc": "Tall art in single-row and 2x3.",
       "poster_wide": "Poster wide",
       "poster_wide_desc": "Landscape grid art for 2x1 / 4x2 tiles.",
-      "icon": "Replacement icon",
-      "icon_desc": "Applies to 1x1 and 2x2.",
+      "icon": "Icon",
+      "icon_desc": "1x1 tile and lock screen.",
       "square_cover": "Square cover",
       "square_cover_desc": "Applies to 1x1 and 2x2.",
       "clear_desc": "Remove the SteamGridDB override and restore the default.",
-      "cleared": "SteamGridDB artwork cleared.",
-      "nothing_to_clear": "No SteamGridDB artwork to clear."
+      "cleared": "Artwork cleared.",
+      "nothing_to_clear": "No artwork to clear."
     }
   },
   "folder": {
@@ -717,7 +774,6 @@
     "style_ring": "Ring",
     "style_manila": "Manila",
     "style_label": "Label",
-    "style_none": "None",
     "show_cover": "Show cover",
     "show_cover_desc": "Show first apps icon on folders.",
     "custom_icon": "Custom cover icon",
@@ -829,6 +885,7 @@
     "cannot_launch": "This game cannot be launched."
   },
   "button": {
+    "edit": "Edit",
     "ok": "OK",
     "cancel": "Cancel",
     "save": "Save",
@@ -862,6 +919,7 @@
       "unknown": "Unknown"
     },
     "tabs": {
+      "customize": "Customize",
       "installed": "Installed",
       "community": "Community",
       "options": "Options",
@@ -869,13 +927,53 @@
       "interface": "Interface",
       "lock_screen": "Lock Screen"
     },
+    "customize": {
+      "page": "Page",
+      "page_desc": "Background wallpapers or color palette.",
+      "page_background": "Background",
+      "page_palette": "Palette",
+      "override_background": "Override current theme",
+      "override_background_desc": "Use your wallpapers on top of the active theme. Applying a theme turns this off.",
+      "override_palette": "Override current theme",
+      "override_palette_desc": "Use your colors and light/dark on top of the active theme. Applying a theme turns this off.",
+      "theme_mode": "Theme mode",
+      "theme_mode_desc": "Light or dark chrome for your custom palette.",
+      "mode_dark": "Dark",
+      "mode_light": "Light",
+      "wallpaper": "Wallpaper",
+      "home_landscape": "Homescreen (Landscape)",
+      "home_landscape_desc": "Master wallpaper. Other slots inherit until customized.",
+      "home_portrait": "Homescreen (Portrait)",
+      "home_portrait_desc": "Inherits Homescreen Landscape when empty.",
+      "lock_landscape": "Lockscreen (Landscape)",
+      "lock_landscape_desc": "Inherits Homescreen Landscape when empty.",
+      "lock_portrait": "Lockscreen (Portrait)",
+      "lock_portrait_desc": "Inherits Lock Landscape, then Homescreen.",
+      "ui_font": "UI Font",
+      "ui_font_desc": "HOME menus and labels. Empty follows the active theme.",
+      "font_theme": "Theme default",
+      "palette_color": "Color",
+      "palette_color_desc": "Which theme color to edit.",
+      "color_cursor": "Cursor",
+      "color_accent": "Accent",
+      "color_background": "Background",
+      "color_bg_accent": "Background Accent",
+      "color_shapes": "Shapes",
+      "hue": "Hue",
+      "sat": "Saturation",
+      "light": "Lightness",
+      "reset_palette": "Reset palette",
+      "reset_palette_desc": "Clear saved colors and use the active theme."
+    },
     "options": {
       "action_hints": "Action Hints",
       "action_hints_desc": "How controls appear in the bottom-right.",
       "sort_large_tiles": "Sort Large Tiles Too",
       "sort_large_tiles_desc": "Include large tiles in A-Z and Recent sorts.",
       "gift_wrap": "Gift wrap new installs",
-      "gift_wrap_desc": "New software appears as a gift on HOME.",
+      "gift_wrap_desc": "New software shows as a gift.",
+      "remember_menu_position": "Remember position in menus",
+      "remember_menu_position_desc": "Reopen Settings, Theme Shop, and title or folder options on the last tab.",
       "background_shapes": "Animated Background Shapes",
       "background_shapes_desc": "Show or hide the moving shapes over your background image.",
       "hint_panel": "Panel",
@@ -1095,7 +1193,22 @@
     "style_glass": "Glass keyboard",
     "symbols": "#+="
   },
-    "clock": {
+  "picker": {
+    "source": {
+      "sgdb": "SteamGridDB",
+      "icon": "SteamGridDB · Icon",
+      "square": "SteamGridDB · 1×1",
+      "files": "Files"
+    },
+    "files": {
+      "count": "files",
+      "folders": "folders",
+      "folder": "Folder",
+      "empty": "No images found in sdmc:/switch/SwitchU/artwork",
+      "formats": "Copy JPG, PNG, WebP or ICO files there (max 12 MiB, 3840x2160). Folders work too."
+    }
+  },
+  "clock": {
     "label": "Clock",
     "hint": "A to open layout settings.",
     "menu_grid": "Grid view",
@@ -1201,6 +1314,16 @@
       "10": "October",
       "11": "November",
       "12": "December"
+    }
+  },
+  "siderail": {
+    "adjust_pack_tint": "Adjust icon pack tint",
+    "adjust_pack_tint_desc": "Opens Theme Shop on the applied icon pack."
+  },
+  "album": {
+    "settings": {
+      "choose": "Choose default Album action.",
+      "notes": "Hold R + Album to open the original Nintendo Album.\nHold touch on Album at any time for the quick menu."
     }
   }
 }

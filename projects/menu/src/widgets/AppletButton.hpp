@@ -5,8 +5,7 @@
 #include <nxui/core/I18n.hpp>
 #include <nxui/core/Types.hpp>
 #include <string>
-
-
+#include <vector>
 
 class AppletButton : public nxui::GlassWidget {
 public:
@@ -54,8 +53,30 @@ public:
 
     bool hitTest(float sx, float sy) const { return m_rect.contains(sx, sy); }
 
+    /// HOME move-mode wobble (mirrors GlossyIcon::setJiggle).
+    void setJiggle(bool on, float phaseSeed = 0.f);
+    bool isJiggling() const { return m_jiggle; }
+
+    /// Dim drop-target chrome for empty side-rail holes (no icon).
+    void setEmptyHoleStyle(bool on);
+
+    /// Match GlossyIcon: green breathing ring + play badge while suspended.
+    void setSuspended(bool suspended) { m_suspended = suspended; }
+    bool isSuspended() const { return m_suspended; }
+
+    /// Side-rail gift wrap (same beat as HOME GlossyIcon).
+    void setGifted(bool gifted) { m_gifted = gifted; }
+    bool isGifted() const { return m_gifted; }
+    void setGiftTexture(nxui::Texture* tex) { m_giftTex = tex; }
+    void startGiftUnwrap(nxui::VoidCallback onDone = {},
+                         nxui::VoidCallback onBurst = {});
+    bool isGiftUnwrapping() const { return m_giftUnwrapActive; }
+    void completeGiftUnwrapNow();
+
 protected:
+    void onRender(nxui::Renderer& ren) override;
     void onContentRender(nxui::Renderer& ren) override;
+    void onContentUpdate(float dt) override;
 
 private:
     void refreshLocalizedLabel();
@@ -79,4 +100,30 @@ private:
     std::string    m_labelFallback;
     bool           m_useLabelKey = false;
     int            m_i18nListenerId = -1;
+    bool           m_jiggle = false;
+    float          m_jigglePhase = 0.f;
+    float          m_jiggleSeed = 0.f;
+    float          m_jiggleAmount = 0.f;
+    bool           m_emptyHole = false;
+    bool           m_suspended = false;
+    float          m_suspendPulse = 0.f;
+
+    bool           m_gifted = false;
+    nxui::Texture* m_giftTex = nullptr;
+    bool           m_giftUnwrapActive = false;
+    bool           m_giftUnwrapRevealed = false;
+    bool           m_giftUnwrapBurstSpawned = false;
+    float          m_giftUnwrapT = 0.f;
+    float          m_giftFlash = 0.f;
+    nxui::VoidCallback m_onGiftUnwrapDone;
+    nxui::VoidCallback m_onGiftUnwrapBurst;
+    struct GiftParticle {
+        float x = 0.f, y = 0.f;
+        float vx = 0.f, vy = 0.f;
+        float life = 0.f, maxLife = 0.f;
+        float size = 4.f;
+        float spin = 0.f, angle = 0.f;
+        nxui::Color color{1.f, 1.f, 1.f, 1.f};
+    };
+    std::vector<GiftParticle> m_giftParticles;
 };

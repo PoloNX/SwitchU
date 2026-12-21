@@ -47,6 +47,14 @@ public:
     void setUse12HourClock(bool enabled) { m_use12Hour = enabled; m_lastMinute = -1; }
     void setBatteryStatus(int percent, bool charging) { m_battery = percent; m_charging = charging; }
     void setBackdropDrawer(BackdropDraw cb) { m_onDrawBackdrop = std::move(cb); }
+    /// Optional Customize lock wallpaper (idle Lock only; hero still wins).
+    void setCustomWallpaper(nxui::Texture* tex, bool cover = true,
+                            float focusX = 0.5f, float focusY = 0.5f) {
+        m_customWallpaper = tex;
+        m_customWallpaperCover = cover;
+        m_customWallpaperFocusX = focusX;
+        m_customWallpaperFocusY = focusY;
+    }
     void setTransition(Transition mode) { m_transition = mode; }
     void setZoomDir(int dir) { m_zoomDir = std::clamp(dir, 0, 1); } // 0 Out, 1 In
     void setWipeDir(int dir) { m_wipeDir = std::clamp(dir, 0, 3); } // U R D L
@@ -146,6 +154,10 @@ private:
     nxui::Texture m_heroTex;
     std::vector<std::uint8_t> m_pendingHero;
     bool m_hasHero = false;
+    nxui::Texture* m_customWallpaper = nullptr;
+    bool m_customWallpaperCover = true;
+    float m_customWallpaperFocusX = 0.5f;
+    float m_customWallpaperFocusY = 0.5f;
 
     nxui::Texture m_iconTex;
     std::vector<std::uint8_t> m_pendingIcon;

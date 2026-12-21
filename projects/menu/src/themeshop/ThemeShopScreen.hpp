@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ThemeCatalogClient.hpp"
+#include "core/ThemePreset.hpp"
 #include "settings/TabbedOverlayScreen.hpp"
 #include "widgets/AdaptiveIconLoad.hpp"
 #include "widgets/LockClockFonts.hpp"
@@ -25,6 +26,7 @@ class IconsTab;
 class SoundsTab;
 class InterfaceTab;
 class LockScreenTab;
+class CustomizeTab;
 }
 
 namespace nxui {
@@ -97,6 +99,62 @@ public:
     void onThemeIconPackOverrideChange(BoolCb cb) {
         m_themeIconPackOverrideCb = std::move(cb);
     }
+    void onCustomizeBackgroundOverrideChange(BoolCb cb) {
+        m_customizeBackgroundOverrideCb = std::move(cb);
+    }
+    void onCustomizePaletteOverrideChange(BoolCb cb) {
+        m_customizePaletteOverrideCb = std::move(cb);
+    }
+    void onCustomizePageChange(IntCb cb) { m_customizePageCb = std::move(cb); }
+    void onCustomizeWallpaperSelect(IntCb cb) {
+        m_customizeWallpaperSelectCb = std::move(cb);
+    }
+    void onCustomizeWallpaperAdjust(IntCb cb) {
+        m_customizeWallpaperAdjustCb = std::move(cb);
+    }
+    void onCustomizeWallpaperClear(IntCb cb) {
+        m_customizeWallpaperClearCb = std::move(cb);
+    }
+    void onCustomizeUiFontChange(std::function<void(const std::string&, const std::string&)> cb) {
+        m_customizeUiFontCb = std::move(cb);
+    }
+    void onCustomizePaletteAdjust(IntCb cb) {
+        m_customizePaletteAdjustCb = std::move(cb);
+    }
+    void onCustomizePaletteChange(std::function<void(const ThemeColorSet&)> cb) {
+        m_customizePaletteChangeCb = std::move(cb);
+    }
+    void onCustomizePaletteReset(VoidCb cb) { m_customizePaletteResetCb = std::move(cb); }
+    void onCustomizeModeChange(IntCb cb) { m_customizeModeCb = std::move(cb); }
+    void setCustomizeBackgroundOverrideState(bool enabled) {
+        m_customizeBackgroundOverride = enabled;
+    }
+    void setCustomizePaletteOverrideState(bool enabled) {
+        m_customizePaletteOverride = enabled;
+    }
+    void setCustomizePageState(int page) {
+        m_customizePage = std::clamp(page, 0, 1);
+    }
+    void setCustomizePaletteState(const ThemeColorSet& colors) {
+        m_customizePalette = colors;
+    }
+    /// 0 = Dark, 1 = Light (Customize → Palette).
+    void setCustomizeModeState(int modeIndex) {
+        m_customizeModeIndex = modeIndex ? 1 : 0;
+    }
+    void setCustomizeFontChoices(std::vector<std::string> ids,
+                                 std::vector<std::string> labels,
+                                 int selectedIndex) {
+        m_customizeFontIds = std::move(ids);
+        m_customizeFontLabels = std::move(labels);
+        m_customizeFontIndex = selectedIndex;
+    }
+    void setCustomizeWallpaperThumbs(nxui::Texture* thumbs[4], const bool hasImage[4]) {
+        for (int i = 0; i < 4; ++i) {
+            m_customizeThumbs[i] = thumbs ? thumbs[i] : nullptr;
+            m_customizeHasImage[i] = hasImage ? hasImage[i] : false;
+        }
+    }
     void onThemeMusicOverrideChange(BoolCb cb) { m_themeMusicOverrideCb = std::move(cb); }
     void onThemeMusicAddToPlaylistChange(BoolCb cb) { m_themeMusicAddToPlaylistCb = std::move(cb); }
     void onThemeMusicPlayOnApplyChange(BoolCb cb) { m_themeMusicPlayOnApplyCb = std::move(cb); }
@@ -123,7 +181,15 @@ public:
     void onInfiniteScrollDynamicLineChange(BoolCb cb) {
         m_infiniteScrollDynamicLineCb = std::move(cb);
     }
+    void onPageEdgeJumpHoldChange(BoolCb cb) { m_pageEdgeJumpHoldCb = std::move(cb); }
     void onGiftWrapNewInstallsChange(BoolCb cb) { m_giftWrapNewInstallsCb = std::move(cb); }
+    void onHideSideRailsChange(BoolCb cb) { m_hideSideRailsCb = std::move(cb); }
+    void onRememberMenuPositionChange(BoolCb cb) {
+        m_rememberMenuPositionCb = std::move(cb);
+    }
+    void setRememberMenuPositionState(bool enabled) {
+        m_rememberMenuPosition = enabled;
+    }
     void onBackgroundShapesChange(BoolCb cb) { m_backgroundShapesCb = std::move(cb); }
     void onPageTransitionModeChange(IntCb cb) { m_pageTransitionModeCb = std::move(cb); }
     void onNextTrack(VoidCb cb)          { m_nextTrackCb = std::move(cb); }
@@ -228,8 +294,12 @@ public:
     void setInfiniteScrollDynamicLineState(bool enabled) {
         m_infiniteScrollDynamicLine = enabled;
     }
+    void setPageEdgeJumpHoldState(bool enabled) { m_pageEdgeJumpHold = enabled; }
     void setGiftWrapNewInstallsState(bool enabled) {
         m_giftWrapNewInstalls = enabled;
+    }
+    void setHideSideRailsState(bool hidden) {
+        m_hideSideRails = hidden;
     }
     void setBackgroundShapesState(bool enabled) {
         m_backgroundShapesEnabled = enabled;
@@ -257,11 +327,18 @@ public:
     void setActiveShelfMode(ShelfMode mode);
     // Themes / Theme Shop / Icons / Icon Shop as always-visible rail slots.
     void focusRailSlot(int tabIndex, bool shopBranch);
+    // Icons → Installed → applied pack detail, with focus on the tint controls.
+    void openAppliedIconPackDetail(const std::string& packId);
     // Linear focus order including inset shop rows, then Sounds/Interface/Lock.
     int currentRailFocusIndex() const;
     bool stepRailFocus(int delta);
-    // Shelf pages for legend (ZL/ZR Page when > 1).
-    int shelfPageCount() const { return pageCount(); }
+    // Shelf / Customize sub-pages for legend (ZL/ZR Page when > 1).
+    int shelfPageCount() const {
+        if (m_tabIndex == 0)
+            return 2;
+        return pageCount();
+    }
+    bool isCustomizeTab() const { return m_tabIndex == 0; }
 
     void setThemeShopState(const std::vector<ThemeShopEntry>& entries,
                            const std::string& activeId);
@@ -282,7 +359,10 @@ public:
 
 protected:
     void buildTabs() override;
-    bool usesCustomContentLayout() const override { return m_tabIndex < 2; }
+    // Themes + Icons shelves (Customize is a settings list at index 0).
+    bool usesCustomContentLayout() const override {
+        return m_tabIndex == 1 || m_tabIndex == 2;
+    }
     void drawCustomContent(nxui::Renderer& ren, const nxui::Rect& panel, const nxui::Rect& content, float opacity) override;
     void updateCustomContent(float dt) override;
     bool handleCustomPressA() override;
@@ -293,6 +373,12 @@ protected:
     bool handleCustomNavLeft() override;
     bool handleCustomNavRight() override;
     bool handleCustomTouch(nxui::Input& input, const nxui::Rect& panel, const nxui::Rect& tabs, const nxui::Rect& content) override;
+    float contentStickyHeaderHeight() const override;
+    void drawContentStickyHeader(nxui::Renderer& ren, const nxui::Rect& content,
+                                 float opacity) override;
+    bool handleContentStickyHeaderTouch(nxui::Input& input,
+                                        const nxui::Rect& content) override;
+    bool contentItemFocusActive() const override;
     bool railUsesPeerSlots() const override { return true; }
     float tabBranchExtraHeight(int tabIndex) const override;
     float topTabRailBranchStripHeight() const override;
@@ -323,6 +409,7 @@ private:
     friend class themeshop::tabs::SoundsTab;
     friend class themeshop::tabs::InterfaceTab;
     friend class themeshop::tabs::LockScreenTab;
+    friend class themeshop::tabs::CustomizeTab;
 
     enum class PreviewPhase {
         Idle,
@@ -412,6 +499,11 @@ private:
     int pageCount() const;
     void setCurrentPage(int page);
     void stepPage(int delta);
+    void stepCustomizePage(int delta);
+    void enterCustomizeSubTabsFocus();
+    bool customizeSubTabsFocused() const;
+    void drawCustomizeSubTabs(nxui::Renderer& ren, const nxui::Rect& panel, float opacity);
+    bool customizeSubTabRects(const nxui::Rect& content, nxui::Rect outRects[2]) const;
     void applySearchFilter();
     bool promptSearchQuery();
     int detailScreenshotCount() const;
@@ -526,6 +618,17 @@ private:
     VoidCb m_lockAuthDisableCb;
     BoolCb m_themeLockClockFontOverrideCb;
     BoolCb m_themeIconPackOverrideCb;
+    BoolCb m_customizeBackgroundOverrideCb;
+    BoolCb m_customizePaletteOverrideCb;
+    IntCb m_customizePageCb;
+    IntCb m_customizeWallpaperSelectCb;
+    IntCb m_customizeWallpaperAdjustCb;
+    IntCb m_customizeWallpaperClearCb;
+    std::function<void(const std::string&, const std::string&)> m_customizeUiFontCb;
+    IntCb m_customizePaletteAdjustCb;
+    std::function<void(const ThemeColorSet&)> m_customizePaletteChangeCb;
+    VoidCb m_customizePaletteResetCb;
+    IntCb m_customizeModeCb;
     BoolCb m_themeMusicOverrideCb;
     BoolCb m_themeMusicAddToPlaylistCb;
     BoolCb m_themeMusicPlayOnApplyCb;
@@ -536,7 +639,10 @@ private:
     BoolCb m_showPageArrowsCb;
     BoolCb m_infiniteScrollGridCb;
     BoolCb m_infiniteScrollDynamicLineCb;
+    BoolCb m_pageEdgeJumpHoldCb;
     BoolCb m_giftWrapNewInstallsCb;
+    BoolCb m_hideSideRailsCb;
+    BoolCb m_rememberMenuPositionCb;
     BoolCb m_backgroundShapesCb;
     IntCb m_pageTransitionModeCb;
     VoidCb m_nextTrackCb;
@@ -577,6 +683,20 @@ private:
     bool m_lockAuthEnabled = false;
     bool m_themeLockClockFontOverride = true;
     bool m_themeIconPackOverride = true;
+    bool m_customizeBackgroundOverride = false;
+    bool m_customizePaletteOverride = false;
+    int m_customizePage = 0;
+    int m_customizePaletteColorIndex = 0;
+    float m_customizeHue = 0.f;
+    float m_customizeSat = 0.55f;
+    float m_customizeLight = 0.55f;
+    ThemeColorSet m_customizePalette{};
+    int m_customizeModeIndex = 0; // 0 Dark, 1 Light
+    nxui::Texture* m_customizeThumbs[4] = {};
+    bool m_customizeHasImage[4] = {};
+    std::vector<std::string> m_customizeFontIds;
+    std::vector<std::string> m_customizeFontLabels;
+    int m_customizeFontIndex = 0;
     bool m_themeMusicOverride = true;
     bool m_themeMusicAddToPlaylist = true;
     bool m_themeMusicPlayOnApply = true;
@@ -598,7 +718,10 @@ private:
     bool m_showPageArrows = true;
     bool m_infiniteScrollGrid = false;
     bool m_infiniteScrollDynamicLine = false;
+    bool m_pageEdgeJumpHold = false;
     bool m_giftWrapNewInstalls = true;
+    bool m_hideSideRails = false;
+    bool m_rememberMenuPosition = false;
     bool m_backgroundShapesEnabled = true;
     int m_pageTransitionMode = 0;
     std::string m_searchQuery;

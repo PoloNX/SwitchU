@@ -1416,7 +1416,7 @@ void GlossyIcon::onContentRender(nxui::Renderer& ren) {
         return;
     }
 
-    // Landscape wide face: 2x1 / 4x2 (same 2:1 aspect). 3x2 removed — aspect misfit.
+    // Landscape wide face: 2x1 / 3x1 / 4x1 / 3x2 / 4x2 (gridwide family).
     const bool landscapeWideTile =
         switchu::widgets::isLandscapeWideGameTile(m_widgetColumns, m_widgetRows);
     // Tall poster face: 2x3 (and legacy 1x2). 2x2 / 1x1 always use the icon path.
@@ -1471,12 +1471,14 @@ void GlossyIcon::onContentRender(nxui::Renderer& ren) {
     if (m_entryKind == GridEntryKind::Application && tallPosterTile) {
         const nxui::Rect card = r.shrunk(std::max(8.f, 10.f * s));
         const float contentRadius = std::max(8.f, rad - 5.f);
-        // Prefer dedicated high-res game-artwork poster (same treatment as
-        // 4x2 hero); fall back to streamer icon/poster while it loads.
+        // Prefer the dedicated tall face (2×3 / 1×2 / 1×3), cropped to this
+        // span. Do not fall back to the streamer texture: page turns rebind a
+        // square icon (or an uncropped poster) for a frame and that cover-fits
+        // as the wrong art until the customized face returns.
         nxui::Texture* face = (m_tallGamePoster && m_tallGamePoster->valid())
             ? m_tallGamePoster
-            : m_tex;
-        if (face && face->valid()) {
+            : nullptr;
+        if (face) {
             // Cover-fit so poster/icon aspect is never stretched into the cell.
             ren.drawTextureSubRounded(
                 face, centeredCoverSource(*face, card), card,
@@ -1497,11 +1499,10 @@ void GlossyIcon::onContentRender(nxui::Renderer& ren) {
             ren.drawTextureSubRounded(
                 m_wideGameHero, centeredCoverSource(*m_wideGameHero, card), card,
                 contentRadius, nxui::Color::white().withAlpha(m_opacity));
-        } else if (m_tex && m_tex->valid()) {
-            ren.drawTextureSubRounded(
-                m_tex, centeredCoverSource(*m_tex, card), card,
-                contentRadius, nxui::Color::white().withAlpha(m_opacity));
         } else {
+            // Never fall back to m_tex here — IconStreamer often holds the tall
+            // Poster (or square icon) which cover-fits as a wrong flash while
+            // gridwide is decoding after page wrap / resize / layout morph.
             ren.drawRoundedRect(card,
                 m_loadingColor.withAlpha(0.18f * m_opacity), contentRadius);
         }
@@ -1561,6 +1562,19 @@ void GlossyIcon::onContentRender(nxui::Renderer& ren) {
                 color,
                 std::max(1.f, (2.4f - 0.9f * ((float)i / (float)kSpokes)) * s));
         }
+        return;
+    }
+
+    // 2×2 custom faces are cropped to the live tile. Cover-fit so HOME fills
+    // the card the same way the cropper preview does. Stock icons stay contain.
+    if (m_entryKind == GridEntryKind::Application
+        && m_widgetColumns == 2 && m_widgetRows == 2
+        && m_tex && m_tex->valid()) {
+        const nxui::Rect card = r.shrunk(std::max(8.f, 10.f * s));
+        const float contentRadius = std::max(8.f, rad - 5.f);
+        ren.drawTextureSubRounded(
+            m_tex, centeredCoverSource(*m_tex, card), card,
+            contentRadius, nxui::Color::white().withAlpha(m_opacity));
         return;
     }
 

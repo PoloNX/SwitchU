@@ -138,6 +138,24 @@ ThemeShopScreen::Tab themeshop::tabs::InterfaceTab::build(ThemeShopScreen& scree
 
     {
         SettingItem it;
+        it.label = i18n.tr("settings.display.page_edge_jump",
+                           "Hold ZL/ZR for first/last page");
+        it.description = i18n.tr(
+            "settings.display.page_edge_jump_desc",
+            "Hold ZL or ZR to jump to the first or last HOME page. Tap still turns one page.");
+        it.type = ItemType::Toggle;
+        it.boolVal = screen.m_pageEdgeJumpHold;
+        it.anim01 = it.boolVal ? 1.f : 0.f;
+        it.onChange = [&screen](SettingItem& self) {
+            screen.m_pageEdgeJumpHold = self.boolVal;
+            if (screen.m_pageEdgeJumpHoldCb)
+                screen.m_pageEdgeJumpHoldCb(self.boolVal);
+        };
+        t.items.push_back(std::move(it));
+    }
+
+    {
+        SettingItem it;
         it.label = i18n.tr("themeshop.options.sort_large_tiles", "Sort Large Tiles Too");
         it.description = i18n.tr("themeshop.options.sort_large_tiles_desc",
                                  "A-Z and Recent also move applications that use a larger tile size.");
@@ -238,10 +256,27 @@ ThemeShopScreen::Tab themeshop::tabs::InterfaceTab::build(ThemeShopScreen& scree
 
     {
         SettingItem it;
+        it.label = i18n.tr("themeshop.options.hide_siderails", "Hide Siderails");
+        it.description = i18n.tr(
+            "themeshop.options.hide_siderails_desc",
+            "Hide both side rails. Individual system button hide settings are kept.");
+        it.type = ItemType::Toggle;
+        it.boolVal = screen.m_hideSideRails;
+        it.anim01 = it.boolVal ? 1.f : 0.f;
+        it.onChange = [&screen](SettingItem& self) {
+            screen.m_hideSideRails = self.boolVal;
+            if (screen.m_hideSideRailsCb)
+                screen.m_hideSideRailsCb(self.boolVal);
+        };
+        t.items.push_back(std::move(it));
+    }
+
+    {
+        SettingItem it;
         it.label = i18n.tr("themeshop.options.gift_wrap", "Gift wrap new installs");
         it.description = i18n.tr(
             "themeshop.options.gift_wrap_desc",
-            "New software appears as a gift on HOME.");
+            "New software shows as a gift.");
         it.type = ItemType::Toggle;
         it.boolVal = screen.m_giftWrapNewInstalls;
         it.anim01 = it.boolVal ? 1.f : 0.f;
@@ -249,6 +284,24 @@ ThemeShopScreen::Tab themeshop::tabs::InterfaceTab::build(ThemeShopScreen& scree
             screen.m_giftWrapNewInstalls = self.boolVal;
             if (screen.m_giftWrapNewInstallsCb)
                 screen.m_giftWrapNewInstallsCb(self.boolVal);
+        };
+        t.items.push_back(std::move(it));
+    }
+
+    {
+        SettingItem it;
+        it.label = i18n.tr("themeshop.options.remember_menu_position",
+                           "Remember position in menus");
+        it.description = i18n.tr(
+            "themeshop.options.remember_menu_position_desc",
+            "Reopen Settings, Theme Shop, and title or folder options on the last tab.");
+        it.type = ItemType::Toggle;
+        it.boolVal = screen.m_rememberMenuPosition;
+        it.anim01 = it.boolVal ? 1.f : 0.f;
+        it.onChange = [&screen](SettingItem& self) {
+            screen.m_rememberMenuPosition = self.boolVal;
+            if (screen.m_rememberMenuPositionCb)
+                screen.m_rememberMenuPositionCb(self.boolVal);
         };
         t.items.push_back(std::move(it));
     }

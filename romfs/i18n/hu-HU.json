@@ -575,8 +575,8 @@
       "icon": "Egyéni ikon",
       "icon_desc": "Válassz ikont.",
       "clear_desc": "A SteamGridDB-felülírás törlése és az alapértelmezett visszaállítása.",
-      "cleared": "SteamGridDB-kép törölve.",
-      "nothing_to_clear": "Nincs törölhető SteamGridDB-kép."
+      "cleared": "Kép törölve.",
+      "nothing_to_clear": "Nincs törölhető kép."
     }
   },
   "folder": {
