@@ -274,7 +274,8 @@ void applyGrayscaleRgb(std::uint8_t* rgba, int w, int h) {
 
 // Rotate every pixel's hue and pivot sat/light - keeps multi-colour artwork
 // multi-colour (Photoshop Hue/Saturation style), unlike a flat colorize.
-void applyHslAdjust(std::uint8_t* rgba, int w, int h, const HslAdjust& adj) {
+void applyHslAdjust(std::uint8_t* rgba, int w, int h, const HslAdjust& adj,
+                    bool chromaticOnly = false) {
     if (!rgba || w <= 0 || h <= 0 || !adj.enabled)
         return;
     const float hueOff = std::clamp(adj.hue, 0.f, 1.f) - 0.5f;
@@ -288,6 +289,10 @@ void applyHslAdjust(std::uint8_t* rgba, int w, int h, const HslAdjust& adj) {
     for (std::size_t i = 0; i < n; ++i) {
         const std::size_t p = i * 4u;
         if (rgba[p + 3] < 8)
+            continue;
+        const int chroma = std::max({rgba[p], rgba[p + 1], rgba[p + 2]})
+            - std::min({rgba[p], rgba[p + 1], rgba[p + 2]});
+        if (chromaticOnly && chroma <= 28)
             continue;
         float r = rgba[p] / 255.f;
         float g = rgba[p + 1] / 255.f;
@@ -336,6 +341,70 @@ void applyGrayscaleColorize(std::uint8_t* rgba, int w, int h, const HslAdjust& a
 }
 
 } // namespace
+
+void applyHslAdjustToRgba(std::uint8_t* rgba, int w, int h, const HslAdjust& adj) {
+    applyHslAdjust(rgba, w, h, adj);
+}
+
+bool meanHslFromRgba(const std::uint8_t* rgba, int w, int h,
+                     float& outH, float& outS, float& outL) {
+    return sampleMeanHsl(rgba, w, h, outH, outS, outL);
+}
+
+void applyFollowPackTintToRgba(std::uint8_t* rgba, int w, int h,
+                               const FollowPackTintRequest& req) {
+    if (!rgba || w <= 0 || h <= 0)
+        return;
+    const HslAdjust& pack = req.pack;
+    if (!pack.enabled && !pack.flatten && !pack.grayscale)
+        return;
+
+    // Same presentation the pack glyphs already use. Match theme writes its
+    // computed hue/sat/light pivots into pack, so Follow just reapplies them.
+    if (pack.flatten) {
+        float meanH = 0.f, meanS = 0.45f, meanL = 0.55f;
+        sampleMeanHsl(rgba, w, h, meanH, meanS, meanL);
+        buildFlatSilhouetteMask(rgba, w, h);
+        float fillH = meanH;
+        float fillS = meanS;
+        float fillL = meanL;
+        if (pack.grayscale) {
+            if (pack.enabled) {
+                fillH = std::clamp(pack.hue, 0.f, 1.f);
+                fillS = std::clamp(pack.sat, 0.f, 1.f);
+                fillL = std::clamp(adjustChannelPivot(meanL, pack.light), 0.f, 1.f);
+            } else {
+                fillS = 0.f;
+            }
+        } else if (pack.enabled) {
+            const float hueOff = std::clamp(pack.hue, 0.f, 1.f) - 0.5f;
+            fillH += hueOff;
+            fillH -= std::floor(fillH);
+            fillS = std::clamp(adjustChannelPivot(meanS, pack.sat), 0.f, 1.f);
+            fillL = std::clamp(adjustChannelPivot(meanL, pack.light), 0.f, 1.f);
+        }
+        fillSilhouetteWithHsl(rgba, w, h, fillH, fillS, fillL);
+        return;
+    }
+
+    if (pack.grayscale) {
+        applyGrayscaleRgb(rgba, w, h);
+        if (pack.enabled)
+            applyGrayscaleColorize(rgba, w, h, pack);
+        return;
+    }
+
+    if (!pack.enabled)
+        return;
+
+    // Colour mode is the pack's relative HSL rotate. White/gray have no hue
+    // (rgbToHsl stores 0); sat toward 1 would paint that fake hue. Leave them.
+    applyHslAdjust(rgba, w, h, pack, true);
+}
+
+void buildColourContrastMaskInPlace(std::uint8_t* rgba, int w, int h) {
+    buildColourCoverageMask(rgba, w, h);
+}
 
 ColourIconForce resolveColourIconContrast(float iconMeanLuma,
                                           float backdropLuma,

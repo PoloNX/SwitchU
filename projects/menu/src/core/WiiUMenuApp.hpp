@@ -35,10 +35,12 @@
 #include "widgets/FolderZoom.hpp"
 #include "steamgriddb/SteamGridDbManager.hpp"
 #include "steamgriddb/ArtworkCache.hpp"
+#include "steamgriddb/ArtworkSlots.hpp"
 #include "settings/SettingsScreen.hpp"
 #include "settings/GameOptionsScreen.hpp"
 #include "settings/SteamGridDbPickerScreen.hpp"
 #include "settings/HeroCustomizeScreen.hpp"
+#include "settings/PaletteCustomizeScreen.hpp"
 #include "settings/FolderOptionsScreen.hpp"
 #include "settings/AutoThemeScreen.hpp"
 #include "settings/ControllerTestScreen.hpp"
@@ -47,6 +49,7 @@
 #include "core/Config.hpp"
 #include "core/FrameHealth.hpp"
 #include "core/HomeLayoutMetrics.hpp"
+#include "core/SideRail.hpp"
 #include "core/FolderStore.hpp"
 #include "core/GiftWrapStore.hpp"
 #include "core/FolderPeekComposite.hpp"
@@ -141,10 +144,13 @@ private:
     /// Portrait with separatePortraitLayout off — view-only dense projection.
     bool portraitLayoutDerived() const;
     const std::vector<std::uint64_t>& viewLayoutSlots() const;
-    /// Landscape slots, or portrait slots (auto-enables separate on first edit).
+    /// Landscape slots, separate portrait slots, or the linked portrait view.
     std::vector<std::uint64_t>& mutableLayoutSlots();
     void refreshDerivedPortraitLayout();
     void ensurePortraitLayoutEditable();
+    /// Write a linked portrait edit back into the landscape slots. Does not
+    /// turn Separate Portrait Layout on.
+    void projectLinkedPortraitLayout();
     void setSeparatePortraitLayout(bool enabled);
     bool isTitleOnLandscapeHome(std::uint64_t titleId) const;
     bool isTitleOnPortraitHome(std::uint64_t titleId) const;
@@ -164,8 +170,13 @@ private:
     void wireClockNavigation();
     void showHomeLayoutMenu();
     void restoreHomeLayoutMenuFocus();
+    void syncHomeLayoutMenuTitlePill();
     bool infiniteScrollActive() const;
     void focusHomeGridFallback();
+    bool portraitSingleRowRailNav() const;
+    nxui::Widget* railButtonBelow(nxui::Widget* from) const;
+    void focusPortraitSingleRowRailBelow(nxui::Widget* from);
+    void wirePortraitSingleRowRailUp();
     void ensureHomeTitleFocus(std::uint64_t preferredTitleId = 0);
     std::uint64_t mostRecentlyOpenedTitleId() const;
     void createProfileCarousel();
@@ -206,6 +217,17 @@ private:
     void syncGiftWrapFromCatalog(const std::vector<std::uint64_t>& titleIds);
     // Shared by Theme Shop Interface + Game Options Data Management toggles.
     void setGiftWrapNewInstalls(bool enabled);
+    void setHideSideRails(bool hidden);
+    bool sideRailsShown() const;
+    void applySideRailVisibility();
+    void reloadGiftTexture();
+    void rebindGiftTextures();
+    bool hasCustomGiftImage() const;
+    void openGiftWrapPicker();
+    void applyGiftWrapImage(const std::string& path);
+    void openGiftWrapCustomize();
+    void clearGiftWrapImage();
+    void refreshGiftWrapOptions();
     void applyGiftPresentation(GlossyIcon& icon, std::uint64_t titleId,
                                const std::string& realTitle);
     void unwrapGift(std::uint64_t titleId, GlossyIcon* icon);
@@ -261,7 +283,10 @@ private:
     void ensureRecentWidgetAssets(std::uint64_t titleId);
     void pollRecentWidgetAssets();
     void syncRecentWidgetTextures();
-    void ensureGameArtwork(std::uint64_t titleId);
+    /// Queue tall/wide face decode. `forceReload` re-decodes even when a face
+    /// is already resident (Tile Size change) without dropping the old GPU
+    /// textures until the replacement uploads.
+    void ensureGameArtwork(std::uint64_t titleId, bool forceReload = false);
     void startNextGameArtworkDecode();
     void pollGameArtworkAssets();
     void syncGameArtworkTextures(std::uint64_t titleId);
@@ -294,6 +319,10 @@ private:
 #endif
     void scheduleLeaveCapture(std::function<void()> afterCapture,
                               std::uint64_t previewSuspendedTitleId = 0);
+    /// Show Closing Software… then terminate after a couple of paints (same-frame
+    /// terminate freezes on the old Close buttons).
+    void beginCloseSoftwareBusy();
+    void tickPendingCloseSoftwareTerminate();
     bool hasActiveLeaveCaptureOverlay() const;
     /// Settings / Theme Shop / Game·Folder Options and related tabbed windows.
     bool settingsLikeWindowActive() const;
@@ -326,16 +355,36 @@ private:
     void confirmSteamGridDbClearDecodeCaches();
     void confirmSteamGridDbClearUnused();
     void confirmSteamGridDbClearAll();
-    void openSteamGridDbPicker(GameOptionsScreen::ArtworkKind kind,
+    using ArtTarget = settings::artwork::ArtTarget;
+    void openSteamGridDbPicker(const ArtTarget& target,
                                const std::string& query = std::string());
     void openSteamGridDbPickerForTitle(std::uint64_t titleId,
                                        const std::string& title,
-                                       GameOptionsScreen::ArtworkKind kind,
+                                       const ArtTarget& target,
                                        const std::string& query = std::string());
+    void startSteamGridDbBrowse(SteamGridDbManager::ArtworkKind kind);
     void openHeroCustomize(std::uint64_t titleId = 0,
                            const std::string& titleName = {});
-    void clearSteamGridDbArtwork(std::uint64_t titleId,
-                                 GameOptionsScreen::ArtworkKind kind);
+    void openSlotCustomize(std::uint64_t titleId, int cols, int rows);
+    void openParentCustomize(std::uint64_t titleId, SteamGridDbManager::ArtworkKind kind);
+    /// Multi-tab crop for every available art kind on a title/folder.
+    void openArtworkCustomize(std::uint64_t titleId, const ArtTarget& initial);
+    void raiseHeroCustomizeOverlay();
+    void clearSteamGridDbArtwork(std::uint64_t titleId, const ArtTarget& target);
+    // Confirms first when clearing a family parent that still has size children.
+    void requestClearSteamGridDbArtwork(std::uint64_t titleId, const ArtTarget& target);
+    void applyLocalArtwork(const std::string& path);
+    settings::artwork::State buildArtworkState(std::uint64_t titleId, int sizeIndex);
+    void fillFolderOptionsInfo(FolderOptionsScreen::FolderInfo& info,
+                               const switchu::folders::Folder& folder,
+                               std::uint64_t pseudo);
+    // Re-push artwork rows to whichever options screen shows this title / folder.
+    void refreshArtworkOptions(std::uint64_t titleId);
+    void refreshGameOptionsHeaderIcon(std::uint64_t titleId);
+    void onArtworkCropSaved(std::uint64_t titleId, bool posterPresentation = false,
+                            bool railPresentation = false);
+    void showArtworkToast(const std::string& msg, float seconds = 2.6f);
+    std::string artworkTitleFor(std::uint64_t titleId, const std::string& hint) const;
     void editSteamGridDbPickerQuery();
     void applySteamGridDbCandidate(const SteamGridDbManager::BrowseResult& browse,
                                    const SteamGridDbManager::Candidate& candidate);
@@ -357,6 +406,14 @@ private:
     void applyUiLanguage();
     void rebuildThemeFromColors();
     ThemePreset buildEffectiveThemePreset();
+    void refreshCustomizeThemeShopState();
+    /// Drop cached Customize wallpaper thumbs so the next refresh reloads from disk.
+    void invalidateCustomizeWallpaperThumbs();
+    void openCustomizeWallpaperPicker(int slot);
+    void openCustomizeWallpaperAdjust(int slot);
+    void openCustomizePaletteAdjust(int colorIndex);
+    void clearCustomizeWallpaperSlot(int slot);
+    void syncLockCustomizeWallpaper();
     std::string resolveThemeAssetPath(const ThemePreset& preset, const std::string& rawPath) const;
     ThemePreset* findPresetPtr(const std::string& name);
     void deletePreset(const std::string& presetId);
@@ -410,8 +467,13 @@ private:
     nxui::Rect deletePageButtonRect() const;
     void kickPageArrow(int dir);
     bool flipPage(int dir);
+    // Hold ZL/ZR: first / last page (or shelf ends in single-row).
+    // Skips last-page ZR when add-page owns that hold.
+    bool jumpToPageEdge(int dir);
     // Single-row: jump by grid page size (same local cell when possible).
     bool flipDynamicLinePage(int dir);
+    // Move mode: keep the carried tile on the single-row landing slot.
+    void followSingleRowEditFocus(int index);
     bool addPageAvailable();
     bool currentPageEmpty() const;
     bool deletePageAvailable() const;
@@ -422,8 +484,21 @@ private:
     float m_addPageHold = 0.f;
     bool  m_addPageMode = false;
     bool  m_addPageTouchHold = false;
+    // Hold ZL/ZR past tap threshold → first/last page (opt-in) or page walk.
+    float m_pageEdgeHoldSec = 0.f;
+    int   m_pageEdgeHoldDir = 0; // -1 ZL, +1 ZR, 0 idle
+    bool  m_pageEdgeHoldFired = false;
+    float m_pageWalkRepeatSec = 0.f; // interval between walk flips when jump off
+    // Move-mode D-pad at grid edge: short → pin to rail, hold → page.
+    float m_editEdgeHoldSec = 0.f;
+    int   m_editEdgeHoldDir = 0; // -1 left, +1 right, 0 idle
+    bool  m_editEdgeHoldPaged = false;
+    bool  m_editEdgeHoldArmed = false;
     // Hold Plus (Start) on an unwrapped title → rewrap with Add Page-style ring.
+    // m_rewrapPressSec tracks raw Plus time; ring progress starts only after
+    // kHomeChordTapMaxSec so a tap that opens options never paints the gift ring.
     float m_rewrapHold = 0.f;
+    float m_rewrapPressSec = 0.f;
     std::uint64_t m_rewrapHoldTitleId = 0;
     float m_deletePageShow = 0.f;
     float m_deletePageHold = 0.f;
@@ -431,6 +506,7 @@ private:
     bool  m_deletePageMinusArmed = false; // Minus pressed while empty-page delete is available
     int findTitleIndex(uint64_t titleId) const;
     bool focusTitle(uint64_t titleId, bool instantFocus = false);
+    bool focusSideRailTitle(std::uint64_t titleId);
     void markSuspendedIcon(uint64_t titleId);
     void closeActiveOverlays(bool closeFolders = true);
     void handleTouch();
@@ -535,6 +611,8 @@ private:
     void enterLockView(bool instant = false);
     void finishExitLockView(bool resumeSuspended);
     bool lockViewActive() const { return m_lockViewActive; }
+    /// Lock covers HOME/customize; Sign-in must stay above Lock; launch anim on top.
+    void raiseLockInputStack();
     void applyLockScreenClockFont();
     void refreshLockClockFontEntries();
     void restoreFocusAfterLock();
@@ -615,6 +693,32 @@ private:
     std::vector<std::string> scanAvailablePresets();
     void loadMenuLayout();
     void saveMenuLayout();
+    void applySideRailState(bool rebuildGrid = false);
+    void remountSidebarButtons();
+    void syncSideRailTitleIcons();
+    IconStreamer::DecodedIcon decodeRailTitleFace(std::uint64_t titleId) const;
+    void setEditRailSlotsVisible(bool show);
+    bool setEditTargetRail(int side, int slotIndex);
+    bool singleRowSideRailEdit() const;
+    bool moveEditAlongSingleRowRail(int delta);
+    bool leaveSingleRowRailToTitles();
+    bool moveEditTowardNearestRail();
+    bool commitEditToRailTarget();
+    bool enterEditModeFromRail();
+    void showSideRailOptions();
+    void showSystemRailOptions(switchu::siderail::SystemId sysId);
+    void showRailTitleOptions(std::uint64_t titleId, nxui::Texture* icon);
+    void bindGameOptionsFolderControls(std::uint64_t titleId, bool railPin);
+    void openAppliedIconPackTint();
+    void fillSideRailSystemVisibility(GameOptionsScreen::GameInfo& game) const;
+    void bindSideRailSystemVisibility();
+    void activateRailTitle(std::uint64_t titleId);
+    bool isRailButton(nxui::Widget* w) const;
+    bool resolveFocusedRailSlot(int& side, int& slotIndex) const;
+    const SidebarManager::ButtonSlotMeta* focusedRailMeta() const;
+    void bindEditRailActions(AppletButton* btn);
+    void unbindEditRailActions();
+    bool moveEditTowardRail(bool leftSide);
     bool quiesceWritersForPowerAction();
     void applyMenuLayoutToPending(std::vector<PendingApp>& apps);
     void startEditGhost(GlossyIcon* sourceIcon);
@@ -794,12 +898,24 @@ private:
     std::shared_ptr<QuickSettingsOverlay> m_quickSettings;
     std::shared_ptr<ContextMenu>       m_contextMenu;
     std::shared_ptr<HomeLayoutMenu>    m_homeLayoutMenu;
+    bool m_homeLayoutMenuRebuild = false;
     std::shared_ptr<ProgressDialog>    m_progressDialog;
     std::shared_ptr<SettingsScreen>    m_settings;
     std::shared_ptr<ThemeShopScreen>   m_themeShop;
     std::shared_ptr<GameOptionsScreen> m_gameOptions;
+    std::vector<std::unique_ptr<nxui::Texture>> m_artworkThumbs;
+    /// Options header 1x1 face. Owned here so artwork-thumb rebuilds and
+    /// streamer reloads cannot leave the chip pointing at a freed texture.
+    std::unique_ptr<nxui::Texture> m_gameOptionsHeaderIcon;
+    std::unique_ptr<nxui::Texture> m_customizeThumbs[4];
+    std::string m_customizeThumbPaths[4];
+    /// path + mtime/size fingerprint — same path with new bytes must reload.
+    std::string m_customizeThumbKeys[4];
+    std::unique_ptr<nxui::Texture> m_lockCustomizeWallpaper;
+    int m_customizePendingSlot = -1;
     std::shared_ptr<SteamGridDbPickerScreen> m_steamGridDbPicker;
     std::shared_ptr<HeroCustomizeScreen> m_heroCustomize;
+    std::shared_ptr<PaletteCustomizeScreen> m_paletteCustomize;
     std::shared_ptr<FolderOptionsScreen> m_folderOptions;
     std::shared_ptr<AutoThemeScreen>   m_autoThemeScreen;
     std::shared_ptr<ControllerTestScreen> m_controllerTest;
@@ -841,6 +957,7 @@ private:
 
     nxui::Texture m_gameCardTex;
     nxui::Texture m_giftTex;
+    bool m_giftWrapPickPending = false;
     nxui::Texture m_arrowTexLeft;
     nxui::Texture m_arrowTexRight;
     nxui::Texture m_batteryConsoleTex;
@@ -916,6 +1033,23 @@ private:
 
     nxui::ThreadPool m_threadPool{2};
     SidebarManager  m_sidebar;
+    switchu::siderail::State m_sideRail = switchu::siderail::makeDefaultState();
+    /// Owned GPU faces for title pins (AppletButton holds raw pointers).
+    std::unordered_map<std::uint64_t, std::unique_ptr<nxui::Texture>> m_sideRailTitleIcons;
+    /// Adaptive-contrast twins for colour rail title/system override faces.
+    std::unordered_map<std::uint64_t, std::unique_ptr<nxui::Texture>> m_sideRailTitleContrastMasks;
+    /// Pack-HSL bake fingerprint per rail face (avoids stale tint after theme apply).
+    std::unordered_map<std::uint64_t, std::string> m_sideRailTitleIconKeys;
+    void invalidateSideRailPackTintedFaces();
+    /// Header preview for Game Options when side-rail pack tint is on.
+    nxui::Texture* sideRailTintedTitleFace(std::uint64_t titleId);
+    /// Unified move target on a side rail (−1 = grid target).
+    int m_editTargetRailSide = -1;
+    int m_editTargetRailSlot = -1;
+    bool m_editFromRail = false;
+    int m_editOriginRailSide = -1;
+    int m_editOriginRailSlot = -1;
+    switchu::siderail::Slot m_editHeldRailSlot{};
     HomeLayoutMetrics m_homeLayout;
     AppletLauncher  m_launcher;
     AppListLoader   m_appLoader;
@@ -951,6 +1085,9 @@ private:
     std::string m_editHeldTitle;
     GlossyIcon* m_editBoundIcon = nullptr;
     GlossyIcon* m_editSourceIcon = nullptr;
+    /// Rail face dimmed while carrying (not vacated mid-gesture).
+    AppletButton* m_editSourceRailButton = nullptr;
+    AppletButton* m_editBoundRailButton = nullptr;
     std::shared_ptr<GlossyIcon> m_editGhostIcon;
     std::unique_ptr<nxui::Texture> m_editGhostTexture;
     nxui::Rect m_editGhostTargetRect {0.f, 0.f, 0.f, 0.f};
@@ -970,6 +1107,7 @@ private:
     std::vector<uint64_t> m_layoutSlots;          // canonical landscape
     std::vector<uint64_t> m_portraitLayoutSlots;  // when separatePortraitLayout
     std::vector<uint64_t> m_derivedPortraitSlots; // ephemeral dense projection
+    bool m_linkedPortraitLayoutDirty = false;
     // The A-Z / Recent grid as shown (empty when the personal layout is shown).
     std::vector<uint64_t> m_lastProjectedSlots;
     std::unordered_map<std::uint64_t, switchu::widgets::WidgetSize> m_gameSizes;
@@ -978,6 +1116,8 @@ private:
     struct FolderCoverCacheEntry {
         std::unique_ptr<nxui::Texture> texture;
         bool preferPoster = false;
+        // Cold load found no usable bytes — do not retry every fill frame (#251).
+        bool missing = false;
     };
     std::unordered_map<std::uint64_t, FolderCoverCacheEntry> m_folderCoverCache;
     // Custom folder posters decoded on a worker so the one-folder-per-frame
@@ -1080,11 +1220,14 @@ private:
     /// Leave-splash folder restore deferred until HUD/layers exist (frosted capture).
     std::uint32_t m_leaveRestoreFolderId = 0;
     std::uint64_t m_leaveRestoreFolderFocus = 0;
+    /// Rail launch: restore focus onto the pin after sidebars exist.
+    std::uint64_t m_leaveRestoreRailTitleId = 0;
     bool m_folderCaptureRequested = false;
     bool m_folderCaptureReady = false;
     bool m_folderClosing = false;
     bool m_folderOriginStale = false;
     bool m_gridSliding = false;
+    bool m_iconGridSlideActive = false;
 
     // Prefetch correct icon/poster art, then morph (or reveal).
     enum class LayoutTransitionKind : std::uint8_t {
@@ -1222,6 +1365,8 @@ private:
 
     bool m_leaveCapturePending = false;
     std::function<void()> m_leaveCaptureAfter;
+    /// Frames to wait after showBusy before SMI terminate (0 = idle).
+    int m_pendingCloseSoftwareTerminateFrames = 0;
     bool m_leaveCaptureDeferred = false;
     std::function<void()> m_leaveCaptureDeferredAfter;
     std::uint64_t m_leaveCaptureDeferredSuspendedTitleId = 0;

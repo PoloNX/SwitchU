@@ -323,12 +323,16 @@ SettingsScreen::Tab settings::tabs::StorageTab::build(SettingsScreen& screen) {
     };
 
     // Per-title nsCalculateApplicationOccupiedSize / content-meta walks are slow
-    // at library scale (hundreds of titles). Build a fast shell from records +
-    // control cache, then resolve location/size only for the selected title.
+    // at library scale (hundreds of titles). Build a fast shell from records,
+    // then resolve name/location/size only for the selected title.
     auto ensureAppDetails = [&i18n](AppEntry& app) {
         if (app.detailsLoaded)
             return;
 #ifndef SWITCHU_HOMEBREW
+        auto controlInfo = queryApplicationControlInfo(app.titleId);
+        if (!controlInfo.title.empty())
+            app.title = std::move(controlInfo.title);
+        app.state = controlInfo.state;
         app.location = applicationStorageLocation(app.titleId, i18n);
         const uint64_t sizeBytes = queryApplicationSize(app.titleId);
         if (sizeBytes > 0)
@@ -352,18 +356,19 @@ SettingsScreen::Tab settings::tabs::StorageTab::build(SettingsScreen& screen) {
             if (titleId == 0)
                 continue;
 
+            // Shell only — 611× control_cache::readMeta was 3–4.5s on open
+            // (Beruchan #251). Names resolve for the selected title below.
             AppEntry app;
             app.titleId = titleId;
-            auto controlInfo = queryApplicationControlInfo(titleId);
-            app.title = std::move(controlInfo.title);
-            app.state = controlInfo.state;
+            app.title = fmt::format("{:016X}", titleId);
+            app.state = AppState::Installed;
             apps.push_back(std::move(app));
         }
     }
 #endif
 
     std::sort(apps.begin(), apps.end(), [](const AppEntry& a, const AppEntry& b) {
-        return a.title < b.title;
+        return a.titleId < b.titleId;
     });
 
     if (apps.empty()) {
@@ -402,6 +407,7 @@ SettingsScreen::Tab settings::tabs::StorageTab::build(SettingsScreen& screen) {
     selector.intVal = 0;
     selector.options.reserve(appsPtr->size());
     for (auto& app : *appsPtr) {
+        // Unresolved titles stay as Title ID until selected (details load).
         selector.options.push_back(app.title);
     }
 
@@ -426,6 +432,8 @@ SettingsScreen::Tab settings::tabs::StorageTab::build(SettingsScreen& screen) {
         *selectedIndex = newIndex;
         auto& app = (*appsPtr)[newIndex];
         ensureAppDetails(app);
+        if (newIndex >= 0 && newIndex < static_cast<int>(selector.options.size()))
+            selector.options[static_cast<std::size_t>(newIndex)] = app.title;
         std::string details = formatAppDetails(app.location,
                                                app.sizeText,
                                                appStateLabel(i18n, app.state));

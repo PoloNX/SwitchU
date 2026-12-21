@@ -114,6 +114,8 @@ public:
     bool lineWrap() const { return m_lineWrap; }
     void startPageTransition(int targetPage, int slideDir = 0);
     bool isTransitioning() const { return m_sliding; }
+    // Page still sliding out. Valid while isTransitioning().
+    int slideSourcePage() const { return m_slidePrevPage; }
 
     void bumpEdge(int dir);
 

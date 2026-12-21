@@ -1,6 +1,8 @@
 #include "SteamGridDbManager.hpp"
 
 #include "ArtworkCache.hpp"
+#include "ArtworkLocal.hpp"
+#include "ArtworkSlots.hpp"
 #include "core/ChunkedIo.hpp"
 #include "core/DebugLog.hpp"
 #include <mutex>
@@ -73,6 +75,12 @@ ArtworkKindInfo kindInfo(SteamGridDbManager::ArtworkKind kind) {
                 "selectedGridSquareIndex",
                 "&mimes=image/png,image/jpeg&dimensions=512x512,1024x1024",
                 true, false, false, true, 512, 512};
+    case Kind::Rail:
+        // Side-rail faces browse the same square sources as a 1x1 icon, then
+        // save into rail.img so HOME / folder art stays untouched.
+        return {"/icons", "Side rail", "rail", "selectedRailId", "selectedRailIndex",
+                "&mimes=image/png&dimensions=256,512,1024",
+                false, false, false, false, 0, 0};
     case Kind::Icon:
     default:
         // Icons are PNG-only on SGDB. Grid icons draw at 160px; prefer 256/512,
@@ -91,6 +99,7 @@ std::string pathForKind(SteamGridDbManager::ArtworkKind kind, std::uint64_t titl
     case Kind::Poster:     return SteamGridDbManager::posterPath(titleId);
     case Kind::GridWide:   return SteamGridDbManager::gridWidePath(titleId);
     case Kind::GridSquare: return SteamGridDbManager::gridSquarePath(titleId);
+    case Kind::Rail:       return SteamGridDbManager::railPath(titleId);
     case Kind::Icon:
     default:               return SteamGridDbManager::iconPath(titleId);
     }
@@ -205,7 +214,34 @@ float titleSimilarity(const std::string& requested, const std::string& candidate
 nlohmann::json apiData(const std::string& url, const std::list<std::string>& headers,
                        const themeshop::http::AbortCheck& shouldAbort = {}) {
     auto body = themeshop::http::getText(url, headers, shouldAbort);
-    auto json = nlohmann::json::parse(body);
+    // Trim BOM / leading whitespace so we can tell empty vs junk.
+    std::size_t start = 0;
+    while (start < body.size()
+           && (body[start] == '\0' || body[start] == ' ' || body[start] == '\t'
+               || body[start] == '\r' || body[start] == '\n')) {
+        ++start;
+    }
+    if (start > 0)
+        body.erase(0, start);
+    if (body.size() >= 3
+        && static_cast<unsigned char>(body[0]) == 0xEF
+        && static_cast<unsigned char>(body[1]) == 0xBB
+        && static_cast<unsigned char>(body[2]) == 0xBF) {
+        body.erase(0, 3);
+    }
+    if (body.empty()) {
+        throw std::runtime_error(
+            "SteamGridDB returned an empty response. Check internet connection "
+            "and your API key in Settings.");
+    }
+    nlohmann::json json;
+    try {
+        json = nlohmann::json::parse(body);
+    } catch (const nlohmann::json::parse_error& ex) {
+        throw std::runtime_error(
+            std::string("SteamGridDB response was not valid JSON (")
+            + (ex.what() ? ex.what() : "parse error") + ")");
+    }
     if (!json.value("success", false)) {
         std::string error = "SteamGridDB request failed";
         if (json.contains("errors") && json["errors"].is_array() && !json["errors"].empty())
@@ -391,9 +427,13 @@ std::unordered_map<std::uint64_t, PresenceBits> g_posterPresence;
 std::uint64_t g_posterPresenceGen = 0;
 
 void invalidatePosterPresence() {
-    std::lock_guard<std::mutex> lock(g_posterPresenceMutex);
-    g_posterPresence.clear();
-    ++g_posterPresenceGen;
+    {
+        std::lock_guard<std::mutex> lock(g_posterPresenceMutex);
+        g_posterPresence.clear();
+        ++g_posterPresenceGen;
+    }
+    // Face resolution keys off the same SD files / metadata writes.
+    steamgriddb::slots::invalidateSlotFaceCache();
 }
 
 template <typename Probe>
@@ -476,6 +516,112 @@ void removePreparedArtwork(SteamGridDbManager::ArtworkKind kind, const std::stri
         return;
     }
     steamgriddb::artwork::remove(path, info.prepW, info.prepH);
+}
+
+std::string slotOverrideFileName(int cols, int rows) {
+    return "slot_" + steamgriddb::slots::spanKey(cols, rows) + ".img";
+}
+
+// Drop every *.rgba-cache sidecar of one source file (any size / focus / zoom).
+int removeDecodeCachesForFile(std::uint64_t titleId, const std::string& fileName) {
+    if (titleId == 0 || fileName.empty()) return 0;
+    std::error_code ec;
+    const std::string dir = titleDirectory(titleId);
+    if (!std::filesystem::exists(dir, ec)) return 0;
+    int removed = 0;
+    for (std::filesystem::directory_iterator it(dir, ec), end; !ec && it != end;
+         it.increment(ec)) {
+        std::error_code entryEc;
+        if (!it->is_regular_file(entryEc)) continue;
+        const std::string name = it->path().filename().string();
+        if (name.rfind(fileName, 0) != 0 || name.find(".rgba-cache") == std::string::npos)
+            continue;
+        if (std::filesystem::remove(it->path(), entryEc))
+            ++removed;
+    }
+    return removed;
+}
+
+SteamGridDbManager::HeroPresentation presentationFromJson(const nlohmann::json& node) {
+    SteamGridDbManager::HeroPresentation out;
+    if (!node.is_object()) return out;
+    const std::string fit = node.value("fit", std::string("fill"));
+    out.fill = fit != "fit" && fit != "contain";
+    out.focusX = std::clamp(node.value("focusX", 0.5f), 0.f, 1.f);
+    out.focusY = std::clamp(node.value("focusY", 0.5f), 0.f, 1.f);
+    out.zoomFill = std::clamp(node.value("zoomFill", 1.f), 1.f, 2.5f);
+    out.zoomFit = std::clamp(node.value("zoomFit", 1.f), 1.f, 2.5f);
+    return out;
+}
+
+nlohmann::json presentationToJson(const SteamGridDbManager::HeroPresentation& p) {
+    nlohmann::json node;
+    node["fit"] = p.fill ? "fill" : "fit";
+    node["focusX"] = std::clamp(p.focusX, 0.f, 1.f);
+    node["focusY"] = std::clamp(p.focusY, 0.f, 1.f);
+    node["zoomFill"] = std::clamp(p.zoomFill, 1.f, 2.5f);
+    node["zoomFit"] = std::clamp(p.zoomFit, 1.f, 2.5f);
+    return node;
+}
+
+const nlohmann::json* findSlot(const nlohmann::json& metadata, int cols, int rows) {
+    const auto rootIt = metadata.find("sizeSlots");
+    if (rootIt == metadata.end() || !rootIt->is_object()) return nullptr;
+    const auto slotIt = rootIt->find(steamgriddb::slots::spanKey(cols, rows));
+    if (slotIt == rootIt->end() || !slotIt->is_object()) return nullptr;
+    return &*slotIt;
+}
+
+void dropEmptySlot(nlohmann::json& metadata, int cols, int rows) {
+    auto rootIt = metadata.find("sizeSlots");
+    if (rootIt == metadata.end() || !rootIt->is_object()) return;
+    const std::string key = steamgriddb::slots::spanKey(cols, rows);
+    const auto slotIt = rootIt->find(key);
+    if (slotIt != rootIt->end() && slotIt->is_object() && slotIt->empty())
+        rootIt->erase(key);
+    if (rootIt->empty())
+        metadata.erase("sizeSlots");
+}
+
+// A new parent image invalidates the per-size crops saved against the old one.
+void resetFamilyPresentations(nlohmann::json& metadata, steamgriddb::slots::ArtFamily family) {
+    auto rootIt = metadata.find("sizeSlots");
+    if (rootIt == metadata.end() || !rootIt->is_object()) return;
+    if (family == steamgriddb::slots::ArtFamily::Tall) {
+        // A shared tall override owns the crop; a new poster does not invalidate it.
+        const auto* tall = findSlot(metadata, steamgriddb::slots::kTallCropCols,
+                                    steamgriddb::slots::kTallCropRows);
+        if (tall && !tall->value("override", std::string()).empty()) return;
+    }
+    for (auto slotIt = rootIt->begin(); slotIt != rootIt->end(); ++slotIt) {
+        int cols = 0;
+        int rows = 0;
+        if (!steamgriddb::slots::parseSpanKey(slotIt.key(), cols, rows)
+            || steamgriddb::slots::familyForSpan(cols, rows) != family
+            || !slotIt->is_object())
+            continue;
+        slotIt->erase("presentation");
+    }
+    for (auto slotIt = rootIt->begin(); slotIt != rootIt->end();) {
+        if (slotIt->is_object() && slotIt->empty())
+            slotIt = rootIt->erase(slotIt);
+        else
+            ++slotIt;
+    }
+    if (rootIt->empty())
+        metadata.erase("sizeSlots");
+}
+
+bool isFamilyParentKind(SteamGridDbManager::ArtworkKind kind,
+                        steamgriddb::slots::ArtFamily& family) {
+    using Kind = SteamGridDbManager::ArtworkKind;
+    using steamgriddb::slots::ArtFamily;
+    switch (kind) {
+    case Kind::GridWide: family = ArtFamily::Wide; return true;
+    case Kind::Poster: family = ArtFamily::Tall; return true;
+    case Kind::GridSquare: family = ArtFamily::Square; return true;
+    default: return false;
+    }
 }
 
 /// Cheap existence check for the selected artwork kind. Network failures return
@@ -561,28 +707,21 @@ SteamGridDbManager::BrowseResult SteamGridDbManager::browse(
         if (ranked.empty())
             throw std::runtime_error("No sufficiently close game match for '" + result.query + "'");
 
-        // Probe each ranked game for the requested artwork kind so empty
-        // SteamGridDB entries (no icons/heroes/logos) never reach the picker.
+        // Probe ranked games for the requested artwork kind so empty SteamGridDB
+        // entries never reach the picker. Sequential — Theme HTTP is mutexed and
+        // Switch curl + many std::async workers was returning empty bodies.
         {
-            std::vector<std::future<bool>> probes;
-            probes.reserve(ranked.size());
-            for (const auto& match : ranked) {
-                probes.push_back(std::async(std::launch::async,
-                    [apiKey, kind, id = match.id]() {
-                        return probeGameHasArtwork(apiKey, id, kind);
-                    }));
-            }
             std::vector<GameMatch> withArt;
             withArt.reserve(ranked.size());
-            for (std::size_t i = 0; i < ranked.size(); ++i) {
+            for (const auto& match : ranked) {
                 bool keep = true;
                 try {
-                    keep = probes[i].get();
+                    keep = probeGameHasArtwork(apiKey, match.id, kind);
                 } catch (...) {
                     keep = true;
                 }
                 if (keep)
-                    withArt.push_back(std::move(ranked[i]));
+                    withArt.push_back(match);
             }
             ranked = std::move(withArt);
         }
@@ -672,7 +811,7 @@ SteamGridDbManager::BrowseResult SteamGridDbManager::browseGame(
 SteamGridDbManager::ApplyResult SteamGridDbManager::applyCandidate(
     const BrowseResult& browseResult, const Candidate& candidate,
     const ProgressCallback& onProgress,
-    const AbortCheck& shouldAbort) {
+    const AbortCheck& shouldAbort, int slotCols, int slotRows) {
     ApplyResult result;
     result.titleId = browseResult.titleId;
     result.kind = browseResult.kind;
@@ -686,10 +825,18 @@ SteamGridDbManager::ApplyResult SteamGridDbManager::applyCandidate(
             return result;
         }
         const auto info = kindInfo(result.kind);
-        const std::string destination = pathForKind(result.kind, result.titleId);
+        const bool slot = slotCols > 0 && slotRows > 0;
+        const std::string slotFile = slot ? slotOverrideFileName(slotCols, slotRows)
+                                          : std::string();
+        const std::string destination = slot
+            ? titleDirectory(result.titleId) + "/" + slotFile
+            : pathForKind(result.kind, result.titleId);
+        const bool prepareParent = info.prepareCache && !slot;
         std::error_code ec;
         std::filesystem::create_directories(titleDirectory(result.titleId), ec);
-        if (info.prepareCache)
+        removeDecodeCachesForFile(result.titleId,
+                                  std::filesystem::path(destination).filename().string());
+        if (prepareParent)
             removePreparedArtwork(result.kind, destination);
         if (onProgress) onProgress("Downloading artwork...", 0.02f);
         DebugLog::log("[steamgriddb] apply start title=%016llX kind=%d url=%s %dx%d",
@@ -721,7 +868,7 @@ SteamGridDbManager::ApplyResult SteamGridDbManager::applyCandidate(
                       static_cast<unsigned long long>(result.titleId),
                       bytes.size());
 
-        if (info.prepareCache) {
+        if (prepareParent) {
             if (aborted()) {
                 result.cancelled = true;
                 result.message = "Cancelled";
@@ -747,9 +894,32 @@ SteamGridDbManager::ApplyResult SteamGridDbManager::applyCandidate(
         metadata["matchScore"] = browseResult.matchScore;
         if (!browseResult.query.empty())
             metadata["searchQuery"] = browseResult.query;
-        metadata[info.flag] = true;
-        metadata[info.idKey] = candidate.id;
+        if (slot) {
+            nlohmann::json& root = metadata["sizeSlots"];
+            if (!root.is_object())
+                root = nlohmann::json::object();
+            nlohmann::json& entry = root[steamgriddb::slots::spanKey(slotCols, slotRows)];
+            if (!entry.is_object())
+                entry = nlohmann::json::object();
+            entry["override"] = slotFile;
+            entry.erase("presentation");
+        } else {
+            metadata[info.flag] = true;
+            metadata[info.idKey] = candidate.id;
+            steamgriddb::slots::ArtFamily family{};
+            if (isFamilyParentKind(result.kind, family))
+                resetFamilyPresentations(metadata, family);
+            if (result.kind == ArtworkKind::Poster)
+                metadata.erase("posterPresentation");
+            if (result.kind == ArtworkKind::Hero)
+                metadata.erase("heroPresentation");
+            if (result.kind == ArtworkKind::Rail)
+                metadata.erase("railPresentation");
+        }
         writeMetadata(result.titleId, metadata);
+        // gridsquare.img outranks icon.img on load; a fresh Icon must be visible.
+        if (!slot && result.kind == ArtworkKind::Icon && hasGridSquare(result.titleId))
+            clearArtwork(result.titleId, ArtworkKind::GridSquare);
         result.success = true;
         result.message = std::string(info.label) + " applied";
         if (onProgress) onProgress(result.message, 1.f);
@@ -811,6 +981,10 @@ std::string SteamGridDbManager::gridSquarePath(std::uint64_t titleId) {
     return titleDirectory(titleId) + "/gridsquare.img";
 }
 
+std::string SteamGridDbManager::railPath(std::uint64_t titleId) {
+    return titleDirectory(titleId) + "/rail.img";
+}
+
 bool SteamGridDbManager::hasHeroFile(std::uint64_t titleId) {
     return cachedArtPresent(titleId, kPresHero, &SteamGridDbManager::heroPath);
 }
@@ -849,6 +1023,63 @@ bool SteamGridDbManager::hasGridWide(std::uint64_t titleId) {
 
 bool SteamGridDbManager::hasGridSquare(std::uint64_t titleId) {
     return cachedArtPresent(titleId, kPresSquare, &SteamGridDbManager::gridSquarePath);
+}
+
+bool SteamGridDbManager::hasRail(std::uint64_t titleId) {
+    if (titleId == 0)
+        return false;
+    std::error_code ec;
+    return std::filesystem::is_regular_file(railPath(titleId), ec);
+}
+
+std::string SteamGridDbManager::railFacePath(std::uint64_t titleId) {
+    if (hasRail(titleId))
+        return railPath(titleId);
+    if (hasGridSquare(titleId))
+        return gridSquarePath(titleId);
+    if (hasIcon(titleId))
+        return iconPath(titleId);
+    return {};
+}
+
+SteamGridDbManager::HeroPresentation SteamGridDbManager::railPresentation(
+    std::uint64_t titleId) {
+    HeroPresentation out;
+    if (titleId == 0)
+        return out;
+    const nlohmann::json metadata = readMetadata(titleId);
+    const auto it = metadata.find("railPresentation");
+    if (it == metadata.end() || !it->is_object())
+        return out;
+    return presentationFromJson(*it);
+}
+
+bool SteamGridDbManager::hasRailPresentation(std::uint64_t titleId) {
+    if (titleId == 0)
+        return false;
+    const nlohmann::json metadata = readMetadata(titleId);
+    const auto it = metadata.find("railPresentation");
+    return it != metadata.end() && it->is_object() && !it->empty();
+}
+
+void SteamGridDbManager::saveRailPresentation(
+    std::uint64_t titleId, const HeroPresentation& presentation) {
+    if (titleId == 0)
+        return;
+    nlohmann::json metadata = readMetadata(titleId);
+    metadata["titleId"] = titleId;
+    metadata["railPresentation"] = presentationToJson(presentation);
+    writeMetadata(titleId, metadata);
+}
+
+void SteamGridDbManager::clearRailPresentation(std::uint64_t titleId) {
+    if (titleId == 0)
+        return;
+    nlohmann::json metadata = readMetadata(titleId);
+    if (!metadata.contains("railPresentation"))
+        return;
+    metadata.erase("railPresentation");
+    writeMetadata(titleId, metadata);
 }
 std::string SteamGridDbManager::savedSearchQuery(std::uint64_t titleId) {
     if (titleId == 0) return {};
@@ -926,6 +1157,47 @@ void SteamGridDbManager::clearHeroPresentation(std::uint64_t titleId) {
     writeMetadata(titleId, metadata);
 }
 
+SteamGridDbManager::HeroPresentation SteamGridDbManager::posterPresentation(
+    std::uint64_t titleId) {
+    HeroPresentation out;
+    if (titleId == 0) return out;
+    const nlohmann::json metadata = readMetadata(titleId);
+    const auto it = metadata.find("posterPresentation");
+    if (it == metadata.end() || !it->is_object())
+        return out;
+    return presentationFromJson(*it);
+}
+
+void SteamGridDbManager::savePosterPresentation(std::uint64_t titleId,
+                                                const HeroPresentation& presentation) {
+    if (titleId == 0) return;
+    nlohmann::json metadata = readMetadata(titleId);
+    metadata["titleId"] = titleId;
+    metadata["posterPresentation"] = presentationToJson(presentation);
+    writeMetadata(titleId, metadata);
+}
+
+bool SteamGridDbManager::hasPosterPresentation(std::uint64_t titleId) {
+    if (titleId == 0) return false;
+    const nlohmann::json metadata = readMetadata(titleId);
+    const auto it = metadata.find("posterPresentation");
+    return it != metadata.end() && it->is_object() && !it->empty();
+}
+
+void SteamGridDbManager::clearPosterPresentation(std::uint64_t titleId) {
+    if (titleId == 0) return;
+    nlohmann::json metadata = readMetadata(titleId);
+    if (!metadata.contains("posterPresentation"))
+        return;
+    metadata.erase("posterPresentation");
+    writeMetadata(titleId, metadata);
+}
+
+int SteamGridDbManager::clearFileDecodeCaches(std::uint64_t titleId, const char* fileName) {
+    if (!fileName || !*fileName) return 0;
+    return removeDecodeCachesForFile(titleId, fileName);
+}
+
 int SteamGridDbManager::clearHeroDecodeCaches(std::uint64_t titleId) {
     if (titleId == 0) return 0;
     std::error_code ec;
@@ -959,6 +1231,261 @@ int SteamGridDbManager::clearHeroDecodeCaches(std::uint64_t titleId) {
     return removed;
 }
 
+std::string SteamGridDbManager::lastArtSource(std::uint64_t titleId) {
+    if (titleId == 0) return "sgdb";
+    const std::string value = readMetadata(titleId).value("lastArtSource", std::string("sgdb"));
+    return value == "local" ? "local" : "sgdb";
+}
+
+void SteamGridDbManager::saveLastArtSource(std::uint64_t titleId, const std::string& source) {
+    if (titleId == 0) return;
+    const std::string value = source == "local" ? "local" : "sgdb";
+    nlohmann::json metadata = readMetadata(titleId);
+    if (metadata.value("lastArtSource", std::string("sgdb")) == value && metadata.contains("lastArtSource"))
+        return;
+    metadata["titleId"] = titleId;
+    metadata["lastArtSource"] = value;
+    writeMetadata(titleId, metadata);
+}
+
+SteamGridDbManager::HeroPresentation SteamGridDbManager::slotPresentation(
+    std::uint64_t titleId, int cols, int rows) {
+    if (titleId == 0) return {};
+    const nlohmann::json metadata = readMetadata(titleId);
+    const nlohmann::json* slot = findSlot(metadata, cols, rows);
+    if (!slot) return {};
+    const auto it = slot->find("presentation");
+    return it == slot->end() ? HeroPresentation{} : presentationFromJson(*it);
+}
+
+bool SteamGridDbManager::hasSlotPresentation(std::uint64_t titleId, int cols, int rows) {
+    if (titleId == 0) return false;
+    const nlohmann::json metadata = readMetadata(titleId);
+    const nlohmann::json* slot = findSlot(metadata, cols, rows);
+    return slot && slot->contains("presentation");
+}
+
+void SteamGridDbManager::saveSlotPresentation(std::uint64_t titleId, int cols, int rows,
+                                              const HeroPresentation& presentation) {
+    if (titleId == 0 || cols <= 0 || rows <= 0) return;
+    nlohmann::json metadata = readMetadata(titleId);
+    metadata["titleId"] = titleId;
+    nlohmann::json& root = metadata["sizeSlots"];
+    if (!root.is_object())
+        root = nlohmann::json::object();
+    nlohmann::json& slot = root[steamgriddb::slots::spanKey(cols, rows)];
+    if (!slot.is_object())
+        slot = nlohmann::json::object();
+    slot["presentation"] = presentationToJson(presentation);
+    writeMetadata(titleId, metadata);
+    // Face cache stores the crop. Decode sidecars are keyed by focus/zoom/fit.
+    invalidatePosterPresence();
+}
+
+void SteamGridDbManager::clearSlotPresentation(std::uint64_t titleId, int cols, int rows) {
+    if (titleId == 0) return;
+    nlohmann::json metadata = readMetadata(titleId);
+    const auto rootIt = metadata.find("sizeSlots");
+    if (rootIt == metadata.end() || !rootIt->is_object()) return;
+    const auto slotIt = rootIt->find(steamgriddb::slots::spanKey(cols, rows));
+    if (slotIt == rootIt->end() || !slotIt->is_object() || !slotIt->contains("presentation"))
+        return;
+    slotIt->erase("presentation");
+    dropEmptySlot(metadata, cols, rows);
+    writeMetadata(titleId, metadata);
+    invalidatePosterPresence();
+}
+
+SteamGridDbManager::SlotInfo SteamGridDbManager::slotInfo(std::uint64_t titleId, int cols, int rows) {
+    SlotInfo info;
+    if (titleId == 0) return info;
+    const nlohmann::json metadata = readMetadata(titleId);
+    const nlohmann::json* slot = findSlot(metadata, cols, rows);
+    if (!slot) return info;
+    const auto presIt = slot->find("presentation");
+    if (presIt != slot->end()) {
+        info.hasPresentation = true;
+        info.presentation = presentationFromJson(*presIt);
+    }
+    const std::string name = std::filesystem::path(slot->value("override", std::string()))
+                                 .filename().string();
+    if (!name.empty()) {
+        const std::string path = titleDirectory(titleId) + "/" + name;
+        std::error_code ec;
+        if (std::filesystem::is_regular_file(path, ec))
+            info.overridePath = path;
+    }
+    return info;
+}
+
+std::string SteamGridDbManager::slotOverrideFilePath(std::uint64_t titleId, int cols, int rows) {
+    return titleDirectory(titleId) + "/" + slotOverrideFileName(cols, rows);
+}
+
+std::string SteamGridDbManager::slotOverridePath(std::uint64_t titleId, int cols, int rows) {
+    if (titleId == 0) return {};
+    const nlohmann::json metadata = readMetadata(titleId);
+    const nlohmann::json* slot = findSlot(metadata, cols, rows);
+    if (!slot) return {};
+    const std::string name = std::filesystem::path(slot->value("override", std::string()))
+                                 .filename().string();
+    if (name.empty()) return {};
+    const std::string path = titleDirectory(titleId) + "/" + name;
+    std::error_code ec;
+    return std::filesystem::is_regular_file(path, ec) ? path : std::string();
+}
+
+bool SteamGridDbManager::hasSlotOverride(std::uint64_t titleId, int cols, int rows) {
+    return !slotOverridePath(titleId, cols, rows).empty();
+}
+
+bool SteamGridDbManager::clearSlotOverride(std::uint64_t titleId, int cols, int rows) {
+    if (titleId == 0) return false;
+    nlohmann::json metadata = readMetadata(titleId);
+    const nlohmann::json* found = findSlot(metadata, cols, rows);
+    if (!found) return false;
+    const std::string name = std::filesystem::path(found->value("override", std::string()))
+                                 .filename().string();
+    bool removed = false;
+    std::error_code ec;
+    if (!name.empty()) {
+        removed = std::filesystem::remove(titleDirectory(titleId) + "/" + name, ec);
+        ec.clear();
+        removeDecodeCachesForFile(titleId, name);
+    }
+    auto rootIt = metadata.find("sizeSlots");
+    rootIt->erase(steamgriddb::slots::spanKey(cols, rows));
+    if (rootIt->empty())
+        metadata.erase("sizeSlots");
+    writeMetadata(titleId, metadata);
+    invalidatePosterPresence();
+    return removed;
+}
+
+std::string SteamGridDbManager::slotSourcePath(std::uint64_t titleId, int cols, int rows) {
+    if (titleId == 0) return {};
+    // A span keeps its own override when customized; otherwise it inherits the
+    // family parent (wide → gridwide/hero, tall → poster, 2x2 → 1x1 art).
+    namespace slots = steamgriddb::slots;
+    switch (slots::familyForSpan(cols, rows)) {
+    case slots::ArtFamily::Wide: {
+        const std::string own = slotOverridePath(titleId, cols, rows);
+        if (!own.empty()) return own;
+        if (hasGridWide(titleId)) return gridWidePath(titleId);
+        if (hasHeroFile(titleId)) return heroPath(titleId);
+        return {};
+    }
+    case slots::ArtFamily::Tall: {
+        const std::string own = slotOverridePath(titleId, cols, rows);
+        if (!own.empty()) return own;
+        return hasPoster(titleId) ? posterPath(titleId) : std::string();
+    }
+    case steamgriddb::slots::ArtFamily::Square:
+        if (cols == slots::kSquareLargeCols && rows == slots::kSquareLargeRows) {
+            const std::string large = slotOverridePath(titleId, cols, rows);
+            if (!large.empty()) return large;
+        }
+        if (hasGridSquare(titleId)) return gridSquarePath(titleId);
+        if (hasIcon(titleId)) return iconPath(titleId);
+        return {};
+    case steamgriddb::slots::ArtFamily::Backdrop:
+    default:
+        return hasHeroFile(titleId) ? heroPath(titleId) : std::string();
+    }
+}
+
+bool SteamGridDbManager::clearParentArtwork(std::uint64_t titleId, ArtworkKind kind) {
+    return clearArtwork(titleId, kind);
+}
+
+SteamGridDbManager::ApplyResult SteamGridDbManager::applyLocalFile(
+    std::uint64_t titleId, const std::string& localPath, ArtworkKind destKind,
+    int cols, int rows, const ProgressCallback& onProgress,
+    const AbortCheck& shouldAbort) {
+    ApplyResult result;
+    result.titleId = titleId;
+    result.kind = destKind;
+    auto aborted = [&]() { return shouldAbort && shouldAbort(); };
+    auto cancel = [&]() {
+        result.cancelled = true;
+        result.message = "Cancelled";
+        return result;
+    };
+    try {
+        if (titleId == 0 || destKind == ArtworkKind::None)
+            throw std::runtime_error("No artwork destination");
+        const bool slot = cols > 0 && rows > 0;
+        if (aborted()) return cancel();
+        if (onProgress) onProgress("Checking image...", 0.05f);
+        std::vector<std::uint8_t> bytes;
+        std::string error;
+        if (!steamgriddb::local::readLocalArtworkForStorage(localPath, bytes, error))
+            throw std::runtime_error(error.empty() ? "Image could not be read" : error);
+        if (aborted()) return cancel();
+
+        const auto info = kindInfo(destKind);
+        const std::string fileName = slot ? slotOverrideFileName(cols, rows)
+                                          : std::filesystem::path(pathForKind(destKind, titleId))
+                                                .filename().string();
+        const std::string destination = titleDirectory(titleId) + "/" + fileName;
+        std::error_code ec;
+        std::filesystem::create_directories(titleDirectory(titleId), ec);
+        removeDecodeCachesForFile(titleId, fileName);
+        if (!slot && info.prepareCache)
+            removePreparedArtwork(destKind, destination);
+        if (onProgress) onProgress("Saving artwork...", 0.4f);
+        if (!saveBytes(destination, bytes))
+            throw std::runtime_error("Artwork could not be saved");
+        if (!slot && info.prepareCache) {
+            if (aborted()) return cancel();
+            if (onProgress) onProgress("Preparing artwork cache...", 0.74f);
+            if (!prepareArtwork(destKind, destination)) {
+                std::filesystem::remove(destination, ec);
+                invalidatePosterPresence();
+                throw std::runtime_error("Artwork decode failed");
+            }
+        }
+        if (onProgress) onProgress("Saving artwork...", 0.96f);
+
+        nlohmann::json metadata = readMetadata(titleId);
+        metadata["titleId"] = titleId;
+        metadata["matcherVersion"] = kMatcherVersion;
+        if (slot) {
+            nlohmann::json& root = metadata["sizeSlots"];
+            if (!root.is_object())
+                root = nlohmann::json::object();
+            nlohmann::json& entry = root[steamgriddb::slots::spanKey(cols, rows)];
+            if (!entry.is_object())
+                entry = nlohmann::json::object();
+            entry["override"] = fileName;
+            entry.erase("presentation");
+        } else {
+            metadata[info.flag] = true;
+            metadata.erase(info.idKey);
+            metadata.erase(info.indexKey);
+            steamgriddb::slots::ArtFamily family{};
+            if (isFamilyParentKind(destKind, family))
+                resetFamilyPresentations(metadata, family);
+            if (destKind == ArtworkKind::Hero)
+                metadata.erase("heroPresentation");
+            if (destKind == ArtworkKind::Poster)
+                metadata.erase("posterPresentation");
+            if (destKind == ArtworkKind::Rail)
+                metadata.erase("railPresentation");
+        }
+        writeMetadata(titleId, metadata);
+        if (!slot && destKind == ArtworkKind::Icon && hasGridSquare(titleId))
+            clearArtwork(titleId, ArtworkKind::GridSquare);
+        result.success = true;
+        result.message = std::string(info.label) + " applied";
+        if (onProgress) onProgress(result.message, 1.f);
+    } catch (const std::exception& ex) {
+        result.message = ex.what();
+        DebugLog::log("[steamgriddb] apply local failed: %s", ex.what());
+    }
+    return result;
+}
+
 bool SteamGridDbManager::clearArtwork(std::uint64_t titleId, ArtworkKind kind) {
     if (titleId == 0)
         return false;
@@ -977,6 +1504,7 @@ bool SteamGridDbManager::clearArtwork(std::uint64_t titleId, ArtworkKind kind) {
     const bool clearPoster = kind == ArtworkKind::None || kind == ArtworkKind::Poster;
     const bool clearGridWide = kind == ArtworkKind::None || kind == ArtworkKind::GridWide;
     const bool clearGridSquare = kind == ArtworkKind::None || kind == ArtworkKind::GridSquare;
+    const bool clearRail = kind == ArtworkKind::None || kind == ArtworkKind::Rail;
 
     if (clearHero) {
         removeFile(heroPath(titleId));
@@ -993,17 +1521,63 @@ bool SteamGridDbManager::clearArtwork(std::uint64_t titleId, ArtworkKind kind) {
         removeFile(posterPath(titleId));
         removeFile(posterPath(titleId) + ".fit320x480.rgba-cache");
         removeFile(posterPath(titleId) + ".600x900.rgba-cache");
+        removeDecodeCachesForFile(titleId, "poster.img");
     }
     if (clearGridWide) {
         removeFile(gridWidePath(titleId));
         removeFile(gridWidePath(titleId) + ".460x215.rgba-cache");
+        removeDecodeCachesForFile(titleId, "gridwide.img");
     }
     if (clearGridSquare) {
         removeFile(gridSquarePath(titleId));
         removeFile(gridSquarePath(titleId) + ".512x512.rgba-cache");
+        removeDecodeCachesForFile(titleId, "gridsquare.img");
+    }
+    if (clearRail) {
+        removeFile(railPath(titleId));
+        removeDecodeCachesForFile(titleId, "rail.img");
     }
 
     nlohmann::json metadata = readMetadata(titleId);
+    // Clearing a parent also clears its per-size overrides and crops.
+    auto clearFamilySlots = [&](steamgriddb::slots::ArtFamily family) {
+        auto rootIt = metadata.find("sizeSlots");
+        if (rootIt == metadata.end() || !rootIt->is_object()) return;
+        for (auto slotIt = rootIt->begin(); slotIt != rootIt->end();) {
+            int cols = 0;
+            int rows = 0;
+            if (!steamgriddb::slots::parseSpanKey(slotIt.key(), cols, rows)
+                || steamgriddb::slots::familyForSpan(cols, rows) != family) {
+                ++slotIt;
+                continue;
+            }
+            const std::string name = slotIt->is_object()
+                ? std::filesystem::path(slotIt->value("override", std::string()))
+                      .filename().string()
+                : std::string();
+            if (!name.empty()) {
+                removeFile(titleDirectory(titleId) + "/" + name);
+                removeDecodeCachesForFile(titleId, name);
+            }
+            slotIt = rootIt->erase(slotIt);
+        }
+        if (rootIt->empty())
+            metadata.erase("sizeSlots");
+    };
+    // The 2x2 override is independent of the 1x1 face (only a full wipe drops it);
+    // the shared tall override survives a poster-only clear.
+    if (kind == ArtworkKind::None) clearFamilySlots(steamgriddb::slots::ArtFamily::Square);
+    if (clearGridWide) clearFamilySlots(steamgriddb::slots::ArtFamily::Wide);
+    if (clearPoster) {
+        using namespace steamgriddb::slots;
+        if (kind == ArtworkKind::None) {
+            clearFamilySlots(ArtFamily::Tall);
+        } else {
+            const auto* tall = findSlot(metadata, kTallCropCols, kTallCropRows);
+            const bool tallOverride = tall && !tall->value("override", std::string()).empty();
+            if (!tallOverride) clearFamilySlots(ArtFamily::Tall);
+        }
+    }
     if (clearHero) {
         metadata["hero"] = false;
         metadata.erase("selectedHeroId");
@@ -1024,6 +1598,7 @@ bool SteamGridDbManager::clearArtwork(std::uint64_t titleId, ArtworkKind kind) {
         metadata["poster"] = false;
         metadata.erase("selectedPosterId");
         metadata.erase("selectedPosterIndex");
+        metadata.erase("posterPresentation");
     }
     if (clearGridWide) {
         metadata["gridWide"] = false;
@@ -1035,6 +1610,12 @@ bool SteamGridDbManager::clearArtwork(std::uint64_t titleId, ArtworkKind kind) {
         metadata.erase("selectedGridSquareId");
         metadata.erase("selectedGridSquareIndex");
     }
+    if (clearRail) {
+        metadata["rail"] = false;
+        metadata.erase("selectedRailId");
+        metadata.erase("selectedRailIndex");
+        metadata.erase("railPresentation");
+    }
 
     const bool anyLeft = metadata.value("hero", false)
                       || metadata.value("logo", false)
@@ -1042,12 +1623,16 @@ bool SteamGridDbManager::clearArtwork(std::uint64_t titleId, ArtworkKind kind) {
                       || metadata.value("poster", false)
                       || metadata.value("gridWide", false)
                       || metadata.value("gridSquare", false)
+                      || metadata.value("rail", false)
+                      || metadata.contains("sizeSlots")
+                      || metadata.contains("railPresentation")
                       || std::filesystem::exists(heroPath(titleId), ec)
                       || std::filesystem::exists(logoPath(titleId), ec)
                       || std::filesystem::exists(iconPath(titleId), ec)
                       || std::filesystem::exists(posterPath(titleId), ec)
                       || std::filesystem::exists(gridWidePath(titleId), ec)
-                      || std::filesystem::exists(gridSquarePath(titleId), ec);
+                      || std::filesystem::exists(gridSquarePath(titleId), ec)
+                      || std::filesystem::exists(railPath(titleId), ec);
     ec.clear();
     invalidatePosterPresence();
     if (!anyLeft) {

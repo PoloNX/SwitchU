@@ -24,22 +24,45 @@ struct WidgetSize {
     bool operator==(const WidgetSize&) const = default;
 };
 
-/// 2×1 and 4×2 share the same 2:1 aspect — Hero / Poster-wide landscape faces.
+/// Wide game faces: 2×1, 4×2 (2:1), plus non-standard 4×1 and 3×2.
 inline constexpr bool isLandscapeWideGameTile(int columns, int rows) {
-    return (columns == 2 && rows == 1) || (columns == 4 && rows == 2);
+    // Keep in sync with steamgriddb::slots::familyForSpan → ArtFamily::Wide.
+    return (columns == 2 && rows == 1) || (columns == 4 && rows == 2) ||
+           (columns == 4 && rows == 1) || (columns == 3 && rows == 2) ||
+           (columns == 3 && rows == 1);
 }
 
 inline constexpr bool isLandscapeWideGameTile(WidgetSize size) {
     return isLandscapeWideGameTile(size.columns, size.rows);
 }
 
-/// 2×3 (and legacy 1×2) — tall Poster faces via dedicated game-artwork GPU art.
+/// Tall Poster faces: 2×3, plus non-standard 1×2 and 1×3.
 inline constexpr bool isTallPosterGameTile(int columns, int rows) {
-    return (columns == 2 && rows == 3) || (columns == 1 && rows == 2);
+    return (columns == 2 && rows == 3) || (columns == 1 && rows == 2) ||
+           (columns == 1 && rows == 3);
 }
 
 inline constexpr bool isTallPosterGameTile(WidgetSize size) {
     return isTallPosterGameTile(size.columns, size.rows);
+}
+
+/// Square faces (GridSquare → Icon parent chain).
+inline constexpr bool isSquareGameTile(int columns, int rows) {
+    return (columns == 1 && rows == 1) || (columns == 2 && rows == 2);
+}
+
+inline constexpr bool isSquareGameTile(WidgetSize size) {
+    return isSquareGameTile(size.columns, size.rows);
+}
+
+/// 4×1, 1×2, 1×3, 3×2 — need crop/adjust more often than standard sizes.
+inline constexpr bool isNonStandardGameTile(int columns, int rows) {
+    return (columns == 4 && rows == 1) || (columns == 1 && rows == 2) ||
+           (columns == 1 && rows == 3) || (columns == 3 && rows == 2);
+}
+
+inline constexpr bool isNonStandardGameTile(WidgetSize size) {
+    return isNonStandardGameTile(size.columns, size.rows);
 }
 
 struct Widget {
@@ -80,8 +103,8 @@ std::vector<WidgetSize> supportedSizes(WidgetType type, AppLayoutMode layout);
 WidgetSize validatedSize(WidgetType type, WidgetSize requested, AppLayoutMode layout);
 
 /// Preferred game/folder tile sizes in demotion order (largest → 1×1).
-/// Starts at `preferred` (legacy 3×2 normalized to 2×2), then steps down the
-/// ladder so a 4×2 can become 2×2 / 2×1 before 1×1. Never writes storage.
+/// Starts at `preferred`, then steps down the ladder so a 4×2 can become
+/// 2×2 / 2×1 before 1×1. Never writes storage.
 std::vector<WidgetSize> gameTileDemotionChain(WidgetSize preferred);
 
 /// Largest size in the demotion chain that fits inside gridCols×gridRows.

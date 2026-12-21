@@ -556,8 +556,8 @@
       "icon": "替換圖示",
       "icon_desc": "選擇圖示。",
       "clear_desc": "移除 SteamGridDB 覆寫並還原為預設值。",
-      "cleared": "SteamGridDB 圖片已清除。",
-      "nothing_to_clear": "沒有可清除的 SteamGridDB 圖片。"
+      "cleared": "圖片已清除。",
+      "nothing_to_clear": "沒有可清除的圖片。"
     }
   },
   "folder": {

@@ -1,7 +1,9 @@
 #pragma once
 
+#include "ArtworkTabItems.hpp"
 #include "TabbedOverlayScreen.hpp"
 #include <nxui/core/Texture.hpp>
+#include <algorithm>
 #include <cstdint>
 
 class FolderOptionsScreen final : public TabbedOverlayScreen {
@@ -13,19 +15,13 @@ public:
         int colorIndex = 0;
         // Internal capacity: Small / Medium / Large.
         int sizeIndex = 1;
-        // HOME grid span: 0=1x1, 1=2x1, 2=4x2, 3=2x2, 4=2x3 (same as games).
+        // HOME grid span: canonical index into kGameTileSizes.
         int tileSizeIndex = 0;
         int styleIndex = 0;
         // 0 = Auto, 1 = Grid, 2 = Single-row. Global for all folders.
         int defaultViewIndex = 0;
         bool showCover = false;
-        bool hasCustomIcon = false;
-        bool hasCustomSquareCover = false;
-        bool hasCustomPoster = false;
-        bool hasCustomPosterWide = false;
-        bool hasCustomLogo = false;
-        bool hasCustomHero = false;
-        bool hasHeroPresentation = false;
+        settings::artwork::State art;
         bool overrideTitleHeroes = false;
         nxui::Texture* cover = nullptr;
     };
@@ -39,23 +35,27 @@ public:
     void onColorChange(IntCb cb) { m_colorCb = std::move(cb); }
     void onSizeChange(IntCb cb) { m_sizeCb = std::move(cb); }
     void onTileSizeChange(IntCb cb) { m_tileSizeCb = std::move(cb); }
+    void setTileSizePreviewState(bool enabled) { m_tileSizePreview = enabled; }
+    void setGridLayoutState(int columns, int rows) {
+        m_gridColumns = std::max(1, columns);
+        m_gridRows = std::max(1, rows);
+    }
+    void onTileSizePreviewChange(BoolCb cb) {
+        m_tileSizePreviewCb = std::move(cb);
+    }
     void onStyleChange(IntCb cb) { m_styleCb = std::move(cb); }
     void onDefaultViewChange(IntCb cb) { m_defaultViewCb = std::move(cb); }
     void onCoverChange(BoolCb cb) { m_coverCb = std::move(cb); }
-    void onCustomIconSelect(VoidCb cb) { m_customIconSelectCb = std::move(cb); }
-    void onCustomIconClear(VoidCb cb) { m_customIconClearCb = std::move(cb); }
-    void onCustomSquareCoverSelect(VoidCb cb) { m_customSquareCoverSelectCb = std::move(cb); }
-    void onCustomSquareCoverClear(VoidCb cb) { m_customSquareCoverClearCb = std::move(cb); }
-    void onCustomPosterSelect(VoidCb cb) { m_customPosterSelectCb = std::move(cb); }
-    void onCustomPosterClear(VoidCb cb) { m_customPosterClearCb = std::move(cb); }
-    void onCustomPosterWideSelect(VoidCb cb) { m_customPosterWideSelectCb = std::move(cb); }
-    void onCustomPosterWideClear(VoidCb cb) { m_customPosterWideClearCb = std::move(cb); }
-    void onCustomLogoSelect(VoidCb cb) { m_customLogoSelectCb = std::move(cb); }
-    void onCustomLogoClear(VoidCb cb) { m_customLogoClearCb = std::move(cb); }
-    void onCustomHeroSelect(VoidCb cb) { m_customHeroSelectCb = std::move(cb); }
-    void onCustomHeroClear(VoidCb cb) { m_customHeroClearCb = std::move(cb); }
-    void onCustomizeHero(VoidCb cb) { m_customizeHeroCb = std::move(cb); }
-    void onClearHeroPresentation(VoidCb cb) { m_clearHeroPresentationCb = std::move(cb); }
+    using ArtTarget = settings::artwork::ArtTarget;
+    void onSelectArtwork(std::function<void(const ArtTarget&)> cb) {
+        m_selectArtworkCb = std::move(cb);
+    }
+    void onAdjustArtwork(std::function<void(const ArtTarget&)> cb) {
+        m_adjustArtworkCb = std::move(cb);
+    }
+    void onClearArtwork(std::function<void(const ArtTarget&)> cb) {
+        m_clearArtworkCb = std::move(cb);
+    }
     void onOverrideTitleHeroesChange(BoolCb cb) { m_overrideTitleHeroesCb = std::move(cb); }
 
 protected:
@@ -68,7 +68,13 @@ protected:
                            float opacity) override;
 
 private:
+    void rebuildTabsPreservingFocus();
+
     FolderInfo m_folder;
+    bool m_tileSizePreview = false;
+    int m_gridColumns = 5;
+    int m_gridRows = 3;
+    BoolCb m_tileSizePreviewCb;
     VoidCb m_openCb;
     VoidCb m_renameCb;
     VoidCb m_deleteCb;
@@ -78,19 +84,8 @@ private:
     IntCb m_styleCb;
     IntCb m_defaultViewCb;
     BoolCb m_coverCb;
-    VoidCb m_customIconSelectCb;
-    VoidCb m_customIconClearCb;
-    VoidCb m_customSquareCoverSelectCb;
-    VoidCb m_customSquareCoverClearCb;
-    VoidCb m_customPosterSelectCb;
-    VoidCb m_customPosterClearCb;
-    VoidCb m_customPosterWideSelectCb;
-    VoidCb m_customPosterWideClearCb;
-    VoidCb m_customLogoSelectCb;
-    VoidCb m_customLogoClearCb;
-    VoidCb m_customHeroSelectCb;
-    VoidCb m_customHeroClearCb;
-    VoidCb m_customizeHeroCb;
-    VoidCb m_clearHeroPresentationCb;
+    std::function<void(const ArtTarget&)> m_selectArtworkCb;
+    std::function<void(const ArtTarget&)> m_adjustArtworkCb;
+    std::function<void(const ArtTarget&)> m_clearArtworkCb;
     BoolCb m_overrideTitleHeroesCb;
 };

@@ -27,7 +27,9 @@ struct HomeLayoutMetrics {
     static constexpr float kSidebarBtn = 70.f;
     static constexpr float kSidebarGap = 16.f;
     static constexpr float kSidebarMargin = ui::kMargin;
-    static constexpr float kGridSafeSideLandscape = 220.f;
+    // Landscape: room for side applet columns (~90px) + a slim arrow gutter
+    // (Elfer15 #243 — was 220 and crushed 8×N tiles). Portrait stays tighter.
+    static constexpr float kGridSafeSideLandscape = 128.f;
     static constexpr float kGridSafeSidePortrait = 100.f;
     static constexpr float kGridSafeTopBottom = 20.f;
 

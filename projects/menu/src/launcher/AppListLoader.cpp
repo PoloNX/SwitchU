@@ -322,7 +322,8 @@ void AppListLoader::fetchApps(std::vector<PendingApp>& output, bool prefetchIcon
 }
 
 
-std::vector<uint8_t> AppListLoader::loadIconData(uint64_t titleId, bool preferPoster) {
+std::vector<uint8_t> AppListLoader::loadIconData(uint64_t titleId, bool preferPoster,
+                                                 int cols, int rows) {
     std::vector<uint8_t> iconData;
     if (titleId == 0)
         return iconData;
@@ -338,7 +339,11 @@ std::vector<uint8_t> AppListLoader::loadIconData(uint64_t titleId, bool preferPo
     };
     if (preferPoster && readFile(SteamGridDbManager::posterPath(titleId), iconData))
         return iconData;
-    // Square SGDB grids win over Replacement icon for 1x1 / 2x2 faces.
+    // Optional 2x2 override only for known 2x2 tiles (never 1x1 / lock screen),
+    // then square SGDB grids, then the Replacement icon.
+    if (cols == 2 && rows == 2
+        && readFile(SteamGridDbManager::slotOverrideFilePath(titleId, 2, 2), iconData))
+        return iconData;
     if (readFile(SteamGridDbManager::gridSquarePath(titleId), iconData))
         return iconData;
     if (readFile(SteamGridDbManager::iconPath(titleId), iconData))

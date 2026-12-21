@@ -55,9 +55,25 @@ struct AppConfig {
     // Wrap first↔last HOME/folder page (grid) or first↔last title (single-row).
     bool  infiniteScrollGrid = false;
     bool  infiniteScrollDynamicLine = false;
+    // Hold ZL/ZR past the tap threshold → first / last HOME page (opt-in).
+    bool  pageEdgeJumpHold = false;
     // Theme Shop → Interface: wrap newly installed titles as 3DS-style gifts.
     // On by default; only titles seen after the first catalog seed are wrapped.
     bool  giftWrapNewInstalls = true;
+    // Theme Shop → Interface / clock menu: hide both side rails without
+    // changing slot contents or per-button hide settings.
+    bool  hideSideRails = false;
+    // Theme Shop → Interface: reopen Settings / Theme Shop / title / folder
+    // options on the last tab used (shared per menu type, not per title).
+    bool  rememberMenuPosition = false;
+    int   rememberedSettingsTab = 0;
+    int   rememberedThemeShopTab = 0;
+    int   rememberedGameOptionsTab = 0;
+    int   rememberedFolderOptionsTab = 0;
+    // Title / folder Tile Size tab: Preview peeks HOME while browsing sizes.
+    bool  tileSizePreview = false;
+    // Settings → SteamGridDB → Hero blur: Preview peeks HOME while adjusting.
+    bool  heroBlurPreview = false;
     // Alternate to Nintendo auto clock correction: HTTPS Date sync on boot.
     bool  webClockSyncEnabled = false;
     // Quiet GitHub release check on boot + About → Check for updates.
@@ -136,6 +152,11 @@ struct AppConfig {
     bool themeLockClockFontOverride = true;
     // Theme Shop → Interface: applying a theme with icons may switch icon pack.
     bool themeIconPackOverride = true;
+    // Theme Shop → Customize: independent layers over the active theme.
+    bool customizeBackgroundOverride = false;
+    bool customizePaletteOverride = false;
+    // Customize tab page: 0 = Background, 1 = Palette.
+    int rememberedCustomizePage = 0;
     // Theme Shop → Sounds: applying a theme with bundled music.
     // Override on = replace the current playlist (legacy). Off = keep the
     // user's library; optionally append theme tracks and/or start them.
