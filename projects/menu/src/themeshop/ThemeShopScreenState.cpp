@@ -10,6 +10,8 @@ void ThemeShopScreen::buildTabs() {
     // m_tabs is still empty (cache resized to 0); Icons → Icon Shop → Down into
     // Sounds then indexed a null cache (Data Abort at null+0x30).
     m_tabs.clear();
+    DebugLog::log("[themeshop]   CustomizeTab...");
+    m_tabs.push_back(themeshop::tabs::CustomizeTab::build(*this));
     DebugLog::log("[themeshop]   ThemesTab...");
     m_tabs.push_back(themeshop::tabs::InstalledTab::build(*this));
     DebugLog::log("[themeshop]   IconsTab...");

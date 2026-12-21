@@ -94,6 +94,17 @@ public:
     void setPageCacheRadiusCap(int radius);
     int pageCacheRadiusCap() const { return m_pageCacheRadiusCap; }
 
+    // When infinite scroll wraps last↔first, treat the page window as circular
+    // so the outgoing page is not evicted mid-slide (and the opposite end stays
+    // warm for the next wrap).
+    void setPageWrap(bool wrap) { m_pageWrap = wrap; }
+    bool pageWrap() const { return m_pageWrap; }
+
+    // Keep one extra grid page resident while it is still sliding off-screen.
+    // A ZL/ZR jump lands more than one page away, so the ±1 window would
+    // otherwise blank those 1×1 tiles mid-slide. Pass -1 when the slide ends.
+    void setRetainedPage(int page) { m_retainedPage = page; }
+
     // Single-row carousel: keep the visible ~5-up shelf (±2) warm even when
     // soft-landing / light-path caps would otherwise shrink radius.
     void setCarouselWarmFloor(bool enabled) { m_carouselWarmFloor = enabled; }
@@ -259,5 +270,7 @@ private:
         return clampRadius(steady);
     }
     int m_pageCacheRadiusCap = -1;
+    bool m_pageWrap = false;
+    int m_retainedPage = -1;
     static constexpr std::uint64_t kGpuImageReserve = 4u * 1024u * 1024u;
 };

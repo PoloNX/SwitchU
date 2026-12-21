@@ -1,11 +1,14 @@
 #include "IconStreamer.hpp"
 #include "widgets/GlossyIcon.hpp"
 #include "core/DebugLog.hpp"
+#include "launcher/AppListLoader.hpp"
 #include "steamgriddb/ArtworkCache.hpp"
+#include "steamgriddb/ArtworkSlots.hpp"
 #include "steamgriddb/SteamGridDbManager.hpp"
 #include <nxui/third_party/stb/stb_image.h>
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstring>
 #include <future>
 #include <limits>
@@ -16,12 +19,71 @@ namespace {
 constexpr int kPosterFitMaxW = 320;
 constexpr int kPosterFitMaxH = 480;
 
+// Square HOME faces (1×1 / 2×2) store crop as presentation, not a baked file.
+// Decode that crop to the live tile aspect so the shelf matches the cropper.
+IconStreamer::DecodedIcon decodeSquareFace(std::uint64_t titleId, int cols, int rows) {
+    IconStreamer::DecodedIcon out{};
+    if (titleId == 0)
+        return out;
+    const bool large = cols == 2 && rows == 2;
+    const int spanCols = large ? 2 : 1;
+    const int spanRows = large ? 2 : 1;
+    const std::string path =
+        SteamGridDbManager::slotSourcePath(titleId, spanCols, spanRows);
+    if (path.empty())
+        return out;
+
+    bool cropped = SteamGridDbManager::hasSlotPresentation(titleId, spanCols, spanRows);
+    auto presentation = cropped
+        ? SteamGridDbManager::slotPresentation(titleId, spanCols, spanRows)
+        : SteamGridDbManager::HeroPresentation{};
+    if (!cropped && large
+        && SteamGridDbManager::hasSlotPresentation(titleId, 1, 1)) {
+        cropped = true;
+        presentation = SteamGridDbManager::slotPresentation(titleId, 1, 1);
+    }
+    // Custom 2×2 art opens in Fill. Without a saved crop the shelf still has
+    // to fill the tile, or the cropper preview and HOME disagree.
+    const bool customLarge = large && !path.empty();
+    if (!cropped && !customLarge)
+        return out;
+    if (!cropped) {
+        presentation.fill = true;
+        presentation.focusX = 0.5f;
+        presentation.focusY = 0.5f;
+    }
+
+    const float aspect = steamgriddb::slots::gameTileAspect(spanCols, spanRows);
+    const int width = large ? 320 : 256;
+    const int height = std::max(64, static_cast<int>(std::lround(
+        static_cast<double>(width) / static_cast<double>(std::max(0.2f, aspect)))));
+    auto decoded = steamgriddb::artwork::decode(
+        path, width, height, presentation.fill,
+        presentation.focusX, presentation.focusY, presentation.activeZoom());
+    if (decoded.rgba.empty())
+        return out;
+    out.rgba = std::move(decoded.rgba);
+    out.w = decoded.width;
+    out.h = decoded.height;
+    return out;
+}
+
 IconStreamer::DecodedIcon decodePosterFromCache(std::uint64_t titleId) {
     IconStreamer::DecodedIcon out{};
     if (titleId == 0 || !SteamGridDbManager::hasPoster(titleId))
         return out;
-    auto decoded = steamgriddb::artwork::decodeFit(
-        SteamGridDbManager::posterPath(titleId), kPosterFitMaxW, kPosterFitMaxH);
+    const std::string path = SteamGridDbManager::posterPath(titleId);
+    // Uncropped posters keep the legacy letterbox fit. Once the user saves a
+    // Poster crop, bake that presentation into the single-row card.
+    steamgriddb::artwork::DecodedImage decoded;
+    if (SteamGridDbManager::hasPosterPresentation(titleId)) {
+        const auto presentation = SteamGridDbManager::posterPresentation(titleId);
+        decoded = steamgriddb::artwork::decode(
+            path, kPosterFitMaxW, kPosterFitMaxH, presentation.fill,
+            presentation.focusX, presentation.focusY, presentation.activeZoom());
+    } else {
+        decoded = steamgriddb::artwork::decodeFit(path, kPosterFitMaxW, kPosterFitMaxH);
+    }
     if (decoded.rgba.empty())
         return out;
     out.rgba = std::move(decoded.rgba);
@@ -261,12 +323,25 @@ bool IconStreamer::needsVisibleLoads(int currentPage, int iconsPerPage) const {
     int end = std::min(totalApps, begin + iconsPerPage);
     // In single-row mode callers use one icon per logical page. Keep nearby
     // icons hot (radius shrinks during soft-landing after HOME return).
+    // Grid keeps the same ±1 window it already retains, so the next ZL/ZR
+    // page is warm before the slide starts.
     if (iconsPerPage == 1) {
         const int radius = pageCacheRadius();
         begin = std::max(0, currentPage - radius);
         end = std::min(totalApps, currentPage + radius + 1);
+    } else if (!(m_pageWrap && totalPages > 1)) {
+        const int radius = kGridPageCacheRadius;
+        const int startPage = std::max(0, currentPage - radius);
+        const int endPage = std::min(totalPages - 1, currentPage + radius);
+        begin = startPage * iconsPerPage;
+        end = std::min(totalApps, (endPage + 1) * iconsPerPage);
+    } else {
+        begin = 0;
+        end = 0;
     }
-    for (int i = begin; i < end; ++i) {
+    auto slotNeedsLoad = [&](int i) {
+        if (i < 0 || i >= totalApps)
+            return false;
         const uint64_t titleId = i < (int)m_titleIds.size() ? m_titleIds[(size_t)i] : 0;
         const bool failed = std::find(m_failedTitleIds.begin(), m_failedTitleIds.end(), titleId)
             != m_failedTitleIds.end();
@@ -274,8 +349,46 @@ bool IconStreamer::needsVisibleLoads(int currentPage, int iconsPerPage) const {
             m_pendingDecodes.begin(), m_pendingDecodes.end(),
             [titleId](const PendingDecode& decode) { return decode.titleId == titleId; });
         const bool needsSlot = m_appToSlot[i] < 0 || isArtStale(i);
-        if (needsSlot && !failed && (pending || hasData(i)))
+        return needsSlot && !failed && (pending || hasData(i));
+    };
+    for (int i = begin; i < end; ++i) {
+        if (slotNeedsLoad(i))
             return true;
+    }
+    if (iconsPerPage > 1 && m_pageWrap && totalPages > 1) {
+        for (int page = 0; page < totalPages; ++page) {
+            const int dist = std::abs(page - currentPage);
+            if (std::min(dist, totalPages - dist) > kGridPageCacheRadius)
+                continue;
+            const int pageBegin = page * iconsPerPage;
+            const int pageEnd = std::min(totalApps, pageBegin + iconsPerPage);
+            for (int i = pageBegin; i < pageEnd; ++i) {
+                if (slotNeedsLoad(i))
+                    return true;
+            }
+        }
+    }
+    if (iconsPerPage > 1 && m_retainedPage >= 0 && m_retainedPage < totalPages
+        && m_retainedPage != currentPage) {
+        const int retainedBegin = m_retainedPage * iconsPerPage;
+        const int retainedEnd = std::min(totalApps, retainedBegin + iconsPerPage);
+        for (int i = retainedBegin; i < retainedEnd; ++i) {
+            if (slotNeedsLoad(i))
+                return true;
+        }
+    }
+    const int gridRadius = (m_pageCacheRadiusCap >= 0)
+        ? std::min(kGridPageCacheRadius, m_pageCacheRadiusCap)
+        : kGridPageCacheRadius;
+    if (iconsPerPage > 1 && gridRadius > 0 && totalPages > 2) {
+        for (const int page : {0, totalPages - 1}) {
+            const int pageBegin = page * iconsPerPage;
+            const int pageEnd = std::min(totalApps, pageBegin + iconsPerPage);
+            for (int i = pageBegin; i < pageEnd; ++i) {
+                if (slotNeedsLoad(i))
+                    return true;
+            }
+        }
     }
     return false;
 }
@@ -483,9 +596,32 @@ void IconStreamer::onPageChanged(int currentPage, int iconsPerPage,
     int cacheEndPage    = std::min(totalPages - 1, currentPage + cacheRadius);
     int cacheStartApp   = cacheStartPage * iconsPerPage;
     int cacheEndApp     = std::min(totalApps, (cacheEndPage + 1) * iconsPerPage);
+    const bool wrapPages = m_pageWrap && totalPages > 1;
+    auto circularPageDist = [](int a, int b, int total) {
+        const int d = std::abs(a - b);
+        return std::min(d, total - d);
+    };
+    auto appInCacheWindow = [&](int app) {
+        if (app < 0 || app >= totalApps)
+            return false;
+        if (app == m_pinnedIndex)
+            return true;
+        const int page = app / iconsPerPage;
+        if (page == m_retainedPage)
+            return true;
+        // Hold ZL/ZR jumps to the first or last page. Those pages sit outside
+        // the ±1 window, so keep them resident or the jump lands on blank 1×1s.
+        if (iconsPerPage > 1 && cacheRadius > 0 && totalPages > 2
+            && (page == 0 || page == totalPages - 1))
+            return true;
+        if (!wrapPages)
+            return app >= cacheStartApp && app < cacheEndApp;
+        return circularPageDist(page, currentPage, totalPages) <= cacheRadius;
+    };
 
     // 1. Evict textures outside the local page window. This keeps GPU memory
-    //    bounded while preserving quick navigation to nearby pages.
+    //    bounded while preserving quick navigation to nearby pages. With page
+    //    wrap, the window is circular so last↔first slides keep both ends.
     for (int i = 0; i < (int)m_pool.size(); ++i) {
         if (!m_pool[i])
             continue;
@@ -494,7 +630,7 @@ void IconStreamer::onPageChanged(int currentPage, int iconsPerPage,
         if (app < 0 || app == m_pinnedIndex)
             continue;
 
-        if (app < cacheStartApp || app >= cacheEndApp) {
+        if (!appInCacheWindow(app)) {
             if (app < (int)allIcons.size())
                 allIcons[app]->setTexture(nullptr);
             if (app < (int)m_appToSlot.size())
@@ -508,10 +644,12 @@ void IconStreamer::onPageChanged(int currentPage, int iconsPerPage,
     //    folder/model rebuild GlossyIcons are new widgets; only rebinding the
     //    focused tile left neighbours blank until they gained focus. Cover the
     //    whole hot window so single-row neighbours keep their art.
-    for (int i = cacheStartApp; i < cacheEndApp; ++i) {
+    auto reattachApp = [&](int i) {
+        if (i < 0 || i >= (int)m_appToSlot.size())
+            return;
         int slotIdx = m_appToSlot[i];
         if (slotIdx < 0)
-            continue;
+            return;
 
         bool validSlot = slotIdx < (int)m_pool.size() &&
                          m_pool[slotIdx] &&
@@ -524,6 +662,29 @@ void IconStreamer::onPageChanged(int currentPage, int iconsPerPage,
             m_appToSlot[i] = -1;
             if (i < (int)allIcons.size())
                 allIcons[i]->setTexture(nullptr);
+        }
+    };
+    if (!wrapPages) {
+        for (int i = cacheStartApp; i < cacheEndApp; ++i)
+            reattachApp(i);
+    } else {
+        for (int page = 0; page < totalPages; ++page) {
+            if (circularPageDist(page, currentPage, totalPages) > cacheRadius)
+                continue;
+            const int start = page * iconsPerPage;
+            const int end = std::min(totalApps, start + iconsPerPage);
+            for (int i = start; i < end; ++i)
+                reattachApp(i);
+        }
+    }
+    if (iconsPerPage > 1 && cacheRadius > 0 && totalPages > 2) {
+        for (const int page : {0, totalPages - 1, m_retainedPage}) {
+            if (page < 0 || page >= totalPages)
+                continue;
+            const int start = page * iconsPerPage;
+            const int end = std::min(totalApps, start + iconsPerPage);
+            for (int i = start; i < end; ++i)
+                reattachApp(i);
         }
     }
 
@@ -573,7 +734,7 @@ void IconStreamer::onPageChanged(int currentPage, int iconsPerPage,
         auto titleIt = std::find(m_titleIds.begin(), m_titleIds.end(), titleId);
         const int appIndex = titleIt == m_titleIds.end()
             ? -1 : static_cast<int>(titleIt - m_titleIds.begin());
-        const bool stillWanted = appIndex >= cacheStartApp && appIndex < cacheEndApp;
+        const bool stillWanted = appInCacheWindow(appIndex);
         auto state = std::move(pending.state);
         m_pendingDecodes[pendingIndex] = std::move(m_pendingDecodes.back());
         m_pendingDecodes.pop_back();
@@ -663,14 +824,66 @@ void IconStreamer::onPageChanged(int currentPage, int iconsPerPage,
     if (iconsPerPage == 1) {
         loadOrder.push_back(visibleStartApp);
         for (int distance = 1; distance <= cacheRadius; ++distance) {
-            if (visibleStartApp + distance < cacheEndApp)
-                loadOrder.push_back(visibleStartApp + distance);
-            if (visibleStartApp - distance >= cacheStartApp)
-                loadOrder.push_back(visibleStartApp - distance);
+            if (wrapPages) {
+                const int hi = (visibleStartApp + distance) % totalApps;
+                const int lo = (visibleStartApp - distance % totalApps + totalApps) % totalApps;
+                loadOrder.push_back(hi);
+                if (lo != hi)
+                    loadOrder.push_back(lo);
+            } else {
+                if (visibleStartApp + distance < cacheEndApp)
+                    loadOrder.push_back(visibleStartApp + distance);
+                if (visibleStartApp - distance >= cacheStartApp)
+                    loadOrder.push_back(visibleStartApp - distance);
+            }
         }
-    } else {
+    } else if (wrapPages) {
+        // Visible page first, then circular neighbours so wrap ends stay warm.
         for (int appIndex = visibleStartApp; appIndex < visibleEndApp; ++appIndex)
             loadOrder.push_back(appIndex);
+        for (int distance = 1; distance <= cacheRadius; ++distance) {
+            for (const int page : {
+                     (currentPage + distance) % totalPages,
+                     (currentPage - distance % totalPages + totalPages) % totalPages }) {
+                if (circularPageDist(page, currentPage, totalPages) != distance)
+                    continue;
+                const int start = page * iconsPerPage;
+                const int end = std::min(totalApps, start + iconsPerPage);
+                for (int appIndex = start; appIndex < end; ++appIndex)
+                    loadOrder.push_back(appIndex);
+            }
+        }
+    } else {
+        // Visible page first, then the ±1 neighbours already inside the cache
+        // window. Without this, ZL/ZR landed on a cold page and 1×1 art blinked
+        // in one icon per frame.
+        for (int appIndex = visibleStartApp; appIndex < visibleEndApp; ++appIndex)
+            loadOrder.push_back(appIndex);
+        for (int distance = 1; distance <= cacheRadius; ++distance) {
+            for (const int page : {currentPage + distance, currentPage - distance}) {
+                if (page < 0 || page >= totalPages)
+                    continue;
+                const int start = page * iconsPerPage;
+                const int end = std::min(totalApps, start + iconsPerPage);
+                for (int appIndex = start; appIndex < end; ++appIndex)
+                    loadOrder.push_back(appIndex);
+            }
+        }
+        if (m_retainedPage >= 0 && m_retainedPage < totalPages
+            && std::abs(m_retainedPage - currentPage) > cacheRadius) {
+            const int start = m_retainedPage * iconsPerPage;
+            const int end = std::min(totalApps, start + iconsPerPage);
+            for (int appIndex = start; appIndex < end; ++appIndex)
+                loadOrder.push_back(appIndex);
+        }
+    }
+    if (iconsPerPage > 1 && cacheRadius > 0 && totalPages > 2) {
+        for (const int page : {0, totalPages - 1}) {
+            const int start = page * iconsPerPage;
+            const int end = std::min(totalApps, start + iconsPerPage);
+            for (int appIndex = start; appIndex < end; ++appIndex)
+                loadOrder.push_back(appIndex);
+        }
     }
     for (int appIndex : loadOrder) {
         if ((int)m_pendingDecodes.size() >= maxPendingDecodes())
@@ -698,10 +911,32 @@ void IconStreamer::onPageChanged(int currentPage, int iconsPerPage,
         PreferPosterQuery preferQuery = m_preferPosterQuery;
         const bool preferPoster = m_preferPosterArt
             || (preferQuery && preferQuery(titleId));
-        auto work = [state, titleId, loader, preferPoster,
+        // 2x2 tiles honour the optional 2x2 override; every other span (and the
+        // lock screen) keeps the shared 1x1 face.
+        const bool largeSquare = !preferPoster && appIndex < (int)allIcons.size()
+            && allIcons[(size_t)appIndex]
+            && allIcons[(size_t)appIndex]->gridSpanColumns() == 2
+            && allIcons[(size_t)appIndex]->gridSpanRows() == 2;
+        const int spanCols = largeSquare ? 2 : 1;
+        const int spanRows = largeSquare ? 2 : 1;
+        auto work = [state, titleId, loader, preferPoster, largeSquare,
+                     spanCols, spanRows,
                      compressed = std::move(compressed)]() mutable {
             if (state->cancelled.load())
                 return;
+            if (!preferPoster) {
+                state->decoded = decodeSquareFace(titleId, spanCols, spanRows);
+                if (!state->decoded.rgba.empty())
+                    return;
+            }
+            if (largeSquare) {
+                compressed = AppListLoader::loadIconData(titleId, false, 2, 2);
+                if (!compressed.empty()) {
+                    state->decoded = IconStreamer::decodeIconData(compressed);
+                    state->failed = state->decoded.rgba.empty();
+                    return;
+                }
+            }
             if (preferPoster) {
                 state->decoded = decodePosterFromCache(titleId);
                 if (!state->decoded.rgba.empty())
@@ -818,7 +1053,8 @@ void IconStreamer::startShadowPrefetch(bool preferPoster,
             if (titlePreferPoster) {
                 state->decoded = decodePosterFromCache(titleId);
                 if (!state->decoded.rgba.empty()) {
-                    source = "fit-cache";
+                    source = SteamGridDbManager::hasPosterPresentation(titleId)
+                        ? "poster-crop" : "fit-cache";
                     DebugLog::log("[layout-prefetch] shadow decode title=%016lX "
                                   "source=%s %dx%d in %ldms",
                                   static_cast<unsigned long>(titleId), source,

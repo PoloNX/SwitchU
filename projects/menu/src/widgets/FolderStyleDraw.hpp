@@ -15,11 +15,11 @@ class Texture;
 
 namespace switchu::folders {
 
-/// Live peek icons: up to 5×2 (10) for large grid folder tiles. Single-row
+/// Live peek icons: up to 6×2 (12) for large grid folder tiles. Single-row
 /// baked composites still use the first 6 in a fixed 2×3 mosaic.
-inline constexpr int kFolderPeekMax = 10;
+inline constexpr int kFolderPeekMax = 12;
 inline constexpr int kFolderPeekCompositeSlots = 6;
-inline constexpr int kFolderPeekMaxColumns = 5;
+inline constexpr int kFolderPeekMaxColumns = 6;
 inline constexpr int kFolderPeekMaxRows = 3;
 
 /// Peek mosaic for a HOME folder tile span (not always 1:1 with the span).
@@ -28,6 +28,18 @@ inline constexpr void folderPeekGridForSpan(int spanColumns, int spanRows,
     // 2×1 is wide enough for three icons in a row.
     if (spanColumns == 2 && spanRows == 1) {
         outColumns = 3;
+        outRows = 1;
+        return;
+    }
+    // 3×1 sits between 2×1 and 4×1 — four peeks in one row.
+    if (spanColumns == 3 && spanRows == 1) {
+        outColumns = 4;
+        outRows = 1;
+        return;
+    }
+    // 4×1 is a single-row strip — six peeks in one row fill the empty space.
+    if (spanColumns == 4 && spanRows == 1) {
+        outColumns = 6;
         outRows = 1;
         return;
     }
@@ -56,7 +68,7 @@ struct FolderStyleDrawArgs {
     /// Small member icons when no custom folder poster/hero is set.
     std::array<nxui::Texture*, kFolderPeekMax> peekCovers{};
     int peekCoverCount = 0;
-    /// Peek mosaic for the folder tile (2×1→3×1, 4×2→5×2, else span).
+    /// Peek mosaic for the folder tile (2×1→3×1, 3×1→4×1, 4×1→6×1, 4×2→5×2, else span).
     int peekColumns = 2;
     int peekRows = 3;
     bool showCover = false;

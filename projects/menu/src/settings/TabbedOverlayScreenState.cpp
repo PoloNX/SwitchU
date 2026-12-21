@@ -43,7 +43,9 @@ bool TabbedOverlayScreen::applyStashedFocusRestore() {
     else
         m_contentIdx = 0;
 
-    float maxScroll = std::max(0.f, contentTotalHeight() + 16.f - contentRect().height + 20.f);
+    const nxui::Rect cr = contentRect();
+    const float viewH = std::max(1.f, cr.height - contentStickyHeaderHeight());
+    float maxScroll = std::max(0.f, contentTotalHeight() + contentListTopPad() - viewH + 20.f);
     m_scrollTarget = std::clamp(m_stashScrollY, 0.f, maxScroll);
     scrollToFocused();
     m_scrollY = m_scrollTarget;

@@ -556,8 +556,8 @@
       "icon": "替换图标",
       "icon_desc": "选择图标。",
       "clear_desc": "移除 SteamGridDB 覆盖并恢复默认。",
-      "cleared": "SteamGridDB 图片已清除。",
-      "nothing_to_clear": "没有可清除的 SteamGridDB 图片。"
+      "cleared": "图片已清除。",
+      "nothing_to_clear": "没有可清除的图片。"
     }
   },
   "folder": {

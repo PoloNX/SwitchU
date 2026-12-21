@@ -58,6 +58,10 @@ public:
               std::vector<ButtonDef> buttons,
               int initialSelected = 0,
               CancelCallback onCancel = {});
+    /// Replace the open dialog with a no-button busy state (keeps panel up,
+    /// swallows A/B). Used after Close so the confirm does not look frozen.
+    void showBusy(const std::string& title, const std::string& message);
+    bool isBusy() const { return m_busy; }
     bool loadUsers(nxui::GpuDevice& gpu, nxui::Renderer& ren);
     void showUserSelect(UserSelectCallback onSelect, CancelCallback onCancel = {});
     void showDateTimeEditor(const DateTimeValue& initial,
@@ -172,6 +176,7 @@ private:
     int  m_selected     = 0;
     bool m_active       = false;
     bool m_animatingOut = false;
+    bool m_busy         = false;
     DialogMode m_mode = DialogMode::Buttons;
 
     std::shared_ptr<nxui::Label>                     m_titleLabel;
