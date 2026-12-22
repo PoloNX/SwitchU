@@ -326,8 +326,8 @@
       "not_connected": "Nincs csatlakoztatva",
       "wifi": "Wi-Fi",
       "wifi_desc": "Wi-Fi be- vagy kikapcsolása.",
-      "auto_app_download": "Alkalmazások automatikus letöltése",
-      "auto_app_download_desc": "A telepített szoftver frissítéseinek automatikus letöltése.",
+      "auto_app_download": "Nintendo automatikus letöltés",
+      "auto_app_download_desc": "A konzol saját beállítása. A játékfrissítések a Nintendo Networkön keresztül töltődnek le, nem a SwitchU által.",
       "mac_address": "MAC-cím",
       "dns": "DNS",
       "dns_auto": "Automatikus (DHCP)"
