@@ -571,7 +571,7 @@
       "poster": "Poszter",
       "poster_desc": "Álló borítók egysoros és 2×3-as nézetben.",
       "poster_wide": "Széles poszter",
-      "poster_wide_desc": "Fekvő kép ehhez a 2×1-es csempéhez.",
+      "poster_wide_desc": "Fekvő kép a széles csempékhez.",
       "icon": "Egyéni ikon",
       "icon_desc": "Válassz ikont.",
       "clear_desc": "A SteamGridDB-felülírás törlése és az alapértelmezett visszaállítása.",

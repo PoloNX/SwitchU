@@ -132,14 +132,16 @@ void appendArtworkItems(std::vector<Item>& items, const State& state,
 
         if (family == ArtFamily::Wide) {
             row.description = state.hasCurrentSlotOverride
+                || state.hasCurrentSlotPresentation
                 ? i18n.tr("game.artwork.current_wide_custom_desc",
                           "Override for this wide size.")
                 : i18n.tr("game.artwork.current_wide_desc",
-                          "Inherits Wide art until customized.");
+                          "Inherits Wide Poster until customized.");
             hasArt = state.hasCurrentSlotOverride || state.hasGridWide || state.hasHero;
-            thumb = state.wideThumb ? state.wideThumb : state.heroThumb;
+            thumb = state.wideFaceThumb ? state.wideFaceThumb
+                : (state.wideThumb ? state.wideThumb : state.heroThumb);
             canEdit = hasArt;
-            // Clear drops this size's own art or crop. Inherited parent art stays.
+            // Clear only this size's override/crop. Wide Poster stays on its own row.
             canClear = state.hasCurrentSlotOverride || state.hasCurrentSlotPresentation;
             // Select saves this span only, so Poster / Wide parents stay independent.
             target = adjustTargetForCurrent(state.currentSizeIndex);
@@ -229,6 +231,19 @@ void appendArtworkItems(std::vector<Item>& items, const State& state,
         applyChips(poster, state.hasPoster, state.hasPoster);
         bindTarget(poster, {ArtworkKind::Poster, 0, 0}, callbacks);
         items.push_back(std::move(poster));
+    }
+
+    {
+        Item wide;
+        wide.label = i18n.tr("game.steamgriddb.poster_wide", "Wide Poster");
+        wide.description = i18n.tr(
+            "game.artwork.wide_poster_row_desc",
+            "Wide-tile default.");
+        wide.previewThumb = state.wideThumb;
+        wide.extraHeight = 4.f;
+        applyChips(wide, state.hasGridWide, state.hasGridWide);
+        bindTarget(wide, {ArtworkKind::GridWide, 0, 0}, callbacks);
+        items.push_back(std::move(wide));
     }
 
     {
