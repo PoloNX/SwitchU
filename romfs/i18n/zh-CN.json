@@ -320,8 +320,8 @@
       "not_connected": "未连接",
       "wifi": "WiFi",
       "wifi_desc": "开启或关闭 WiFi。",
-      "auto_app_download": "自动下载软件",
-      "auto_app_download_desc": "自动下载已安装游戏的更新。",
+      "auto_app_download": "任天堂自动下载",
+      "auto_app_download_desc": "这是主机原有设置。游戏更新通过任天堂网络下载，SwitchU 不会下载游戏。",
       "mac_address": "MAC 地址",
       "dns": "DNS",
       "dns_auto": "自动 (DHCP)"
