@@ -13283,8 +13283,12 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
 
     // Warm the poster-presence cache off-thread once the first frames are out,
     // so the first grid<->row switch doesn't stat every title on the UI thread.
+    // Close-return keeps SD free while browse soft-lands / paced preload runs.
+    const bool closeReturnSettling = m_heavyAppExitReturn
+        && (m_returnPreloadPaceSec > 0.f || m_iconStreamer.softLandingActive());
     if (!m_posterPresenceWarmStarted && m_deferredInitialAssetFrames == 0
-        && !leaveSplashActive() && m_model.count() > 0) {
+        && !leaveSplashActive() && m_model.count() > 0
+        && !closeReturnSettling) {
         m_posterPresenceWarmStarted = true;
         std::vector<std::uint64_t> ids;
         ids.reserve(static_cast<std::size_t>(m_model.count()));

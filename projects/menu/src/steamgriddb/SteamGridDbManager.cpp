@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -21,6 +22,7 @@
 #include <nlohmann/json.hpp>
 #include <set>
 #include <system_error>
+#include <thread>
 #include <unordered_set>
 
 namespace {
@@ -1009,12 +1011,21 @@ bool SteamGridDbManager::hasPoster(std::uint64_t titleId) {
 }
 
 void SteamGridDbManager::warmPosterPresence(const std::vector<std::uint64_t>& titleIds) {
+    DebugLog::log("[steamgriddb] presence warm start titles=%zu", titleIds.size());
+    std::size_t n = 0;
     for (const std::uint64_t id : titleIds) {
         (void)hasPoster(id);
         (void)hasIcon(id);
         (void)hasGridWide(id);
         (void)hasGridSquare(id);
+        (void)hasHeroFile(id);
+        (void)hasLogoFile(id);
+        (void)hasArtwork(id);
+        // Yield so a focus-move SD stat is not stuck behind the whole library.
+        if ((++n & 15u) == 0)
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
+    DebugLog::log("[steamgriddb] presence warm done titles=%zu", titleIds.size());
 }
 
 bool SteamGridDbManager::hasGridWide(std::uint64_t titleId) {
