@@ -614,6 +614,8 @@
     "style_ring": "リング",
     "style_manila": "マニラ",
     "style_label": "ラベル",
+    "style_stack": "スタック",
+    "style_spine": "スパイン",
     "show_cover": "カバーを表示",
     "show_cover_desc": "フォルダーに最初のアプリのアイコンを表示します。",
     "custom_icon": "カスタムカバーアイコン",

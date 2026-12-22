@@ -304,7 +304,7 @@ bool AppConfig::load() {
                 folderShowCover = true;
                 break;
             case 3: folderStyle = switchu::folders::kFolderStyleMinimal; break;
-            case 4: folderStyle = switchu::folders::kFolderStyleTab; break;
+            case 4: folderStyle = switchu::folders::kFolderStyleManila; break; // was Tab
             case 5: folderStyle = switchu::folders::kFolderStyleRing; break;
             case 6: folderStyle = switchu::folders::kFolderStyleManila; break;
             case 7: folderStyle = switchu::folders::kFolderStyleClassic; break; // Plate
@@ -314,7 +314,7 @@ bool AppConfig::load() {
                 break;
         }
     }
-    folderStyle = std::clamp(folderStyle, 0, switchu::folders::kFolderStyleCount - 1);
+    folderStyle = switchu::folders::normalizeFolderStyle(folderStyle);
 
     if (autoThemeMode != "off" && autoThemeMode != "manual" && autoThemeMode != "geo")
         autoThemeMode = "off";
@@ -468,7 +468,7 @@ bool AppConfig::save() const {
     j["autoThemeGeoLat"] = autoThemeGeoLat;
     j["autoThemeGeoLon"] = autoThemeGeoLon;
     j["autoThemeGeoCity"] = autoThemeGeoCity;
-    j["folderStyle"] = std::clamp(folderStyle, 0, switchu::folders::kFolderStyleCount - 1);
+    j["folderStyle"] = switchu::folders::normalizeFolderStyle(folderStyle);
     j["folderShowCover"] = folderShowCover;
     j["folderDefaultView"] = std::clamp(folderDefaultView, 0, 2);
 

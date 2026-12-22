@@ -11,26 +11,50 @@ namespace switchu::folders {
 inline constexpr int kFolderStyleClassic = 0;
 inline constexpr int kFolderStyleSimple = 1;
 inline constexpr int kFolderStyleMinimal = 2;
-inline constexpr int kFolderStyleTab = 3;
+inline constexpr int kFolderStyleTab = 3; // Legacy; load maps this to Manila
 inline constexpr int kFolderStyleRing = 4;
 inline constexpr int kFolderStyleManila = 5;
 inline constexpr int kFolderStyleLabel = 6;
 inline constexpr int kFolderStyleNone = 7; // Tile-like: no folder chrome
-inline constexpr int kFolderStyleCount = 8;
+inline constexpr int kFolderStyleStack = 8;
+inline constexpr int kFolderStyleSpine = 9;
+inline constexpr int kFolderStyleCount = 10;
 inline constexpr int kDefaultFolderStyle = kFolderStyleClassic;
 
-// Folder Options lists None first; storage keeps Classic=0 … None=7.
+inline constexpr int normalizeFolderStyle(int styleIndex) {
+    if (styleIndex == kFolderStyleTab)
+        return kFolderStyleManila;
+    if (styleIndex < 0 || styleIndex >= kFolderStyleCount)
+        return kDefaultFolderStyle;
+    return styleIndex;
+}
+
+// Folder Options lists None first, then the kept chrome styles, then Stack/Spine.
+inline constexpr int kFolderStyleUiOrder[] = {
+    kFolderStyleNone,
+    kFolderStyleClassic,
+    kFolderStyleSimple,
+    kFolderStyleMinimal,
+    kFolderStyleRing,
+    kFolderStyleManila,
+    kFolderStyleLabel,
+    kFolderStyleStack,
+    kFolderStyleSpine,
+};
+inline constexpr int kFolderStyleUiCount = 9;
+
 inline constexpr int folderStyleToUiIndex(int styleIndex) {
-    if (styleIndex == kFolderStyleNone)
-        return 0;
-    if (styleIndex >= 0 && styleIndex < kFolderStyleNone)
-        return styleIndex + 1;
+    const int style = normalizeFolderStyle(styleIndex);
+    for (int i = 0; i < kFolderStyleUiCount; ++i) {
+        if (kFolderStyleUiOrder[i] == style)
+            return i;
+    }
     return 1; // Classic
 }
 inline constexpr int folderStyleFromUiIndex(int uiIndex) {
-    if (uiIndex <= 0)
+    if (uiIndex < 0 || uiIndex >= kFolderStyleUiCount)
         return kFolderStyleNone;
-    return uiIndex - 1;
+    return kFolderStyleUiOrder[uiIndex];
 }
 inline constexpr int kMaxFolderPages = 8;
 

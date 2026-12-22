@@ -4957,7 +4957,7 @@ void WiiUMenuApp::showFolderContextMenu(std::uint32_t folderId) {
         updateCursor();
     });
     m_folderOptions->onStyleChange([this](int styleIndex) {
-        const int clamped = std::clamp(styleIndex, 0, switchu::folders::kFolderStyleCount - 1);
+        const int clamped = switchu::folders::normalizeFolderStyle(styleIndex);
         if (m_config.folderStyle == clamped)
             return;
         m_config.folderStyle = clamped;

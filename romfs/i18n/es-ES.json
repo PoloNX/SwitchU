@@ -829,6 +829,8 @@
     "style_ring": "Anillo",
     "style_manila": "Manila",
     "style_label": "Etiqueta",
+    "style_stack": "Pila",
+    "style_spine": "Lomo",
     "show_cover": "Mostrar portada",
     "show_cover_desc": "Muestra el primer juego en cada carpeta. El estilo Clásico conserva el mosaico.",
     "custom_icon": "Icono de portada personalizado",

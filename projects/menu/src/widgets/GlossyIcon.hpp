@@ -4,6 +4,7 @@
 #include <nxui/core/Animation.hpp>
 #include <nxui/Theme.hpp>
 #include "core/GridModel.hpp"
+#include "core/FolderStore.hpp"
 #include "widgets/FolderStyleDraw.hpp"
 #include "sidebar/SidebarAnimation.hpp"
 #include <array>
@@ -70,7 +71,9 @@ public:
     void setFolderPreviewCount(int count) { m_folderPreviewCount = count; }
     void setFolderVisualSeed(std::uint32_t seed) { m_folderVisualSeed = seed; }
     void setFolderColorIndex(int index) { m_folderColorIndex = index; }
-    void setFolderStyleIndex(int index) { m_folderStyleIndex = index; }
+    void setFolderStyleIndex(int index) {
+        m_folderStyleIndex = switchu::folders::normalizeFolderStyle(index);
+    }
     void setFolderShowCover(bool show) { m_folderShowCover = show; }
     void setFolderCoverTexture(nxui::Texture* tex) { m_folderCover = tex; }
     nxui::Texture* folderCoverTexture() const { return m_folderCover; }
