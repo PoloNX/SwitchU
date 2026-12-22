@@ -600,6 +600,8 @@
     "color_pink": "ピンク",
     "color_purple": "紫",
     "color_gray": "グレー",
+    "color_teal": "ティール",
+    "color_brown": "ブラウン",
     "size": "フォルダーのサイズ",
     "size_desc": "アイコンのサイズと数を変更します。",
     "size_small": "小",

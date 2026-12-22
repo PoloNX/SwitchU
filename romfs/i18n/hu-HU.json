@@ -619,6 +619,8 @@
     "color_pink": "Rózsaszín",
     "color_purple": "Lila",
     "color_gray": "Szürke",
+    "color_teal": "Pávakék",
+    "color_brown": "Barna",
     "size": "Mappa mérete",
     "size_desc": "Az ikonok méretét és számát módosítja.",
     "size_small": "Kicsi",

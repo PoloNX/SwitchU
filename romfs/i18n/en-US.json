@@ -760,6 +760,8 @@
     "color_pink": "Pink",
     "color_purple": "Purple",
     "color_gray": "Gray",
+    "color_teal": "Teal",
+    "color_brown": "Brown",
     "size": "Folder size",
     "size_desc": "Changes the size and number of icons.",
     "size_small": "Small",

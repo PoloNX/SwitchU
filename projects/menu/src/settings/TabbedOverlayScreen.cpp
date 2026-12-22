@@ -280,7 +280,7 @@ public:
         const bool isDeck = (m_item.type == TabbedOverlayScreen::ItemType::InfoDeck);
         const bool isWell = isDeck || m_item.recessedWell;
         const bool isLoading = (m_item.type == TabbedOverlayScreen::ItemType::Loading);
-        const bool isHalf = m_item.halfWidth;
+        const bool isHalf = m_item.gridCell();
         const bool compact = m_item.compactRow;
 
         // List rows: no per-item outline. Focus wash only when selected.
@@ -826,9 +826,10 @@ float TabbedOverlayScreen::itemHeight(const SettingItem& item, float contentWidt
     }
 
     // Tree children & 2-column cards: shorter rows so more fit in view.
-    const bool compactChild = item.indentLevel > 0 || item.halfWidth || item.compactRow;
+    const bool compactChild = item.indentLevel > 0 || item.gridCell() || item.compactRow;
     // Choice rows need room for radio + wireframe beside the title stack.
-    float height = item.type == ItemType::Choice ? 78.f
+    const bool colorSwatch = item.type == ItemType::Choice && item.showPreviewColor;
+    float height = item.type == ItemType::Choice ? (colorSwatch ? 62.f : 78.f)
         : (compactChild ? (item.compactRow ? 58.f : 54.f) : kRowHeight);
     const float trailingReserve = item.type == ItemType::Choice ? 148.f : 104.f;
     const float labelWidth = std::max(1.f, contentWidth - trailingReserve
@@ -1198,6 +1199,57 @@ void TabbedOverlayScreen::computeContentLayout(const nxui::Rect& cr,
             y += kWellPadY;
             y += kWellGap;
             i = end + 1;
+            continue;
+        }
+
+        if (items[i].gridColumns >= 2) {
+            const int cols = std::clamp(items[i].gridColumns, 2, 6);
+            constexpr float kGridGap = 8.f;
+            const float cellW = std::max(0.f,
+                (fullW - kGridGap * static_cast<float>(cols - 1)) / static_cast<float>(cols));
+            int cursor = i;
+            float rowCardH = 0.f;
+            std::vector<int> rowItems;
+            rowItems.reserve(static_cast<std::size_t>(cols));
+            auto flushRow = [&]() {
+                if (rowItems.empty())
+                    return;
+                const float cardH = std::max(0.f, rowCardH - contentRowShrink(items[rowItems.front()]));
+                const float rowH = cardH + kHalfRowGap;
+                for (int c = 0; c < static_cast<int>(rowItems.size()); ++c) {
+                    const int idx = rowItems[static_cast<std::size_t>(c)];
+                    out[idx].rect = {
+                        cr.x + kContentCardInsetX + static_cast<float>(c) * (cellW + kGridGap),
+                        y + kHalfRowGap * 0.5f, cellW, cardH};
+                    out[idx].rowTop = y;
+                    out[idx].rowHeight = rowH;
+                    out[idx].col = c;
+                    out[idx].cols = cols;
+                    out[idx].rowIdx = rowIdx;
+                }
+                y += rowH;
+                ++rowIdx;
+                rowItems.clear();
+                rowCardH = 0.f;
+            };
+            while (cursor < n) {
+                if (items[cursor].hidden) {
+                    out[cursor] = {};
+                    out[cursor].rowTop = y;
+                    out[cursor].rowIdx = rowIdx;
+                    ++cursor;
+                    continue;
+                }
+                if (items[cursor].gridColumns != items[i].gridColumns)
+                    break;
+                rowItems.push_back(cursor);
+                rowCardH = std::max(rowCardH, itemHeight(items[cursor], cellW));
+                ++cursor;
+                if (static_cast<int>(rowItems.size()) >= cols)
+                    flushRow();
+            }
+            flushRow();
+            i = cursor;
             continue;
         }
 
@@ -1773,11 +1825,11 @@ void TabbedOverlayScreen::drawContent(nxui::Renderer& ren, const nxui::Rect& pan
                     rowOpacity
                 });
             }
-        } else if (!isListChromeFree(items[i].type) && !items[i].halfWidth && !items[i].recessedWell) {
+        } else if (!isListChromeFree(items[i].type) && !items[i].gridCell() && !items[i].recessedWell) {
             int next = i + 1;
             while (next < n && items[next].hidden)
                 ++next;
-            if (next < n && !isListChromeFree(items[next].type) && !items[next].halfWidth
+            if (next < n && !isListChromeFree(items[next].type) && !items[next].gridCell()
                 && !items[next].recessedWell && items[next].wellGroup <= 0) {
                 dividers.push_back({
                     itemRect.bottom() + 0.5f,
@@ -1799,7 +1851,7 @@ void TabbedOverlayScreen::drawContent(nxui::Renderer& ren, const nxui::Rect& pan
                 else
                     m_focusCursor.moveTo(itemChildren[i]->rect().expanded(1.f), 14.f, 0.08f);
             } else {
-                const float r = items[i].halfWidth ? 14.f
+                const float r = items[i].gridCell() ? 14.f
                     : (items[i].type == ItemType::Section ? 14.f : 12.f);
                 m_focusCursor.moveTo(itemChildren[i]->rect().expanded(1.f), r, 0.08f);
             }

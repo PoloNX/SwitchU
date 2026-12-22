@@ -600,6 +600,8 @@
     "color_pink": "분홍",
     "color_purple": "보라",
     "color_gray": "회색",
+    "color_teal": "청록",
+    "color_brown": "갈색",
     "size": "폴더 크기",
     "size_desc": "아이콘의 크기와 개수를 변경합니다.",
     "size_small": "작게",

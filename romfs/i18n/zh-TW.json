@@ -600,6 +600,8 @@
     "color_pink": "粉紅色",
     "color_purple": "紫色",
     "color_gray": "灰色",
+    "color_teal": "青色",
+    "color_brown": "棕色",
     "size": "資料夾大小",
     "size_desc": "變更圖示的大小與數量。",
     "size_small": "小",

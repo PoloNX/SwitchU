@@ -240,6 +240,8 @@ public:
         int                      indentLevel = 0;
         // Pair consecutive halfWidth items into a 2-column compact grid.
         bool                     halfWidth = false;
+        // Pack consecutive items with the same value >= 2 into an N-column grid.
+        int                      gridColumns = 0;
         float                    floatVal  = 0.f;
         int                      intVal    = 0;
         int                      sliderSteps = 20;
@@ -331,6 +333,8 @@ public:
         bool showsTertiaryChip() const {
             return !tertiaryButtonLabel.empty();
         }
+
+        bool gridCell() const { return halfWidth || gridColumns >= 2; }
 
         bool hasExtraActions() const {
             return hasSecondaryAction() || hasTertiaryAction();

@@ -687,20 +687,22 @@ void TabbedOverlayScreen::onNavLeft() {
         item.actionButtonFocus = item.stepActionFocus(-1);
         if (m_navSfxCb) m_navSfxCb();
         announceCurrentFocus();
-    } else if (item.halfWidth) {
+    } else if (item.gridCell()) {
         std::vector<ContentItemLayout> layout;
         computeContentLayout(contentRect(), layout);
         bool movedToLeftCol = false;
         if (rawIdx < (int)layout.size() && layout[rawIdx].col > 0) {
             const int curRow = layout[rawIdx].rowIdx;
+            int bestCol = -1;
             int fIdx = 0;
             for (int i = 0; i < (int)items.size() && i < (int)layout.size(); ++i) {
                 if (!itemFocusable(items[i]))
                     continue;
-                if (layout[i].rowIdx == curRow && layout[i].col < layout[rawIdx].col) {
+                if (layout[i].rowIdx == curRow && layout[i].col < layout[rawIdx].col
+                    && layout[i].col > bestCol) {
+                    bestCol = layout[i].col;
                     m_contentIdx = fIdx;
                     movedToLeftCol = true;
-                    break;
                 }
                 ++fIdx;
             }
@@ -788,23 +790,29 @@ void TabbedOverlayScreen::onNavRight() {
                 announceCurrentFocus();
             }
         }
-    } else if (item.halfWidth) {
+    } else if (item.gridCell()) {
         std::vector<ContentItemLayout> layout;
         computeContentLayout(contentRect(), layout);
-        if (rawIdx < (int)layout.size() && layout[rawIdx].col == 0) {
+        if (rawIdx < (int)layout.size()) {
             const int curRow = layout[rawIdx].rowIdx;
+            int bestCol = 99;
+            int bestFocus = -1;
             int fIdx = 0;
             for (int i = 0; i < (int)items.size() && i < (int)layout.size(); ++i) {
                 if (!itemFocusable(items[i]))
                     continue;
-                if (layout[i].rowIdx == curRow && layout[i].col > 0) {
-                    m_contentIdx = fIdx;
-                    if (m_navSfxCb) m_navSfxCb();
-                    scrollToFocused();
-                    announceCurrentFocus();
-                    break;
+                if (layout[i].rowIdx == curRow && layout[i].col > layout[rawIdx].col
+                    && layout[i].col < bestCol) {
+                    bestCol = layout[i].col;
+                    bestFocus = fIdx;
                 }
                 ++fIdx;
+            }
+            if (bestFocus >= 0) {
+                m_contentIdx = bestFocus;
+                if (m_navSfxCb) m_navSfxCb();
+                scrollToFocused();
+                announceCurrentFocus();
             }
         }
     }
