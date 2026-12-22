@@ -71,6 +71,7 @@ public:
     void setFolderVisualSeed(std::uint32_t seed) { m_folderVisualSeed = seed; }
     void setFolderColorIndex(int index) { m_folderColorIndex = index; }
     void setFolderStyleIndex(int index) { m_folderStyleIndex = index; }
+    int folderStyleIndex() const { return m_folderStyleIndex; }
     void setFolderShowCover(bool show) { m_folderShowCover = show; }
     void setFolderCoverTexture(nxui::Texture* tex) { m_folderCover = tex; }
     nxui::Texture* folderCoverTexture() const { return m_folderCover; }
