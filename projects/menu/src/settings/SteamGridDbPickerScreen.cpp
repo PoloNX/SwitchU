@@ -902,7 +902,7 @@ std::string SteamGridDbPickerScreen::kindLabel() const {
     std::string label = m_result.kind == SteamGridDbManager::ArtworkKind::Hero ? "Hero"
          : m_result.kind == SteamGridDbManager::ArtworkKind::Logo ? "Logo"
          : m_result.kind == SteamGridDbManager::ArtworkKind::Poster ? "Poster"
-         : m_result.kind == SteamGridDbManager::ArtworkKind::GridWide ? "Wide"
+         : m_result.kind == SteamGridDbManager::ArtworkKind::GridWide ? "Wide Poster"
          : m_result.kind == SteamGridDbManager::ArtworkKind::GridSquare ? "Square cover"
          : m_destKind == SteamGridDbManager::ArtworkKind::Rail ? "Side rail"
          : "Icon";

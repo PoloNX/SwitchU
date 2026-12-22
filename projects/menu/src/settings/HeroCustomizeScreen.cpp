@@ -180,6 +180,9 @@ bool HeroCustomizeScreen::showForSlot(std::uint64_t titleId, const std::string& 
                      && SteamGridDbManager::hasPosterPresentation(titleId))
                 m_landscape = SteamGridDbManager::posterPresentation(titleId);
         }
+        // Uncropped 1x1 is contain-fit on HOME. Don't open the square as Fill.
+        if (cols == 1 && rows == 1)
+            m_landscape.fill = false;
     }
     m_portrait = m_landscape;
     m_adjusting = false;
@@ -236,6 +239,8 @@ bool HeroCustomizeScreen::showForParent(std::uint64_t titleId, const std::string
         cols = slots::kSquareSmallCols;
         rows = slots::kSquareSmallRows;
         presentation = SteamGridDbManager::slotPresentation(titleId, cols, rows);
+        if (!SteamGridDbManager::hasSlotPresentation(titleId, cols, rows))
+            presentation.fill = false;
         break;
     default:
         return false;
@@ -526,8 +531,9 @@ void HeroCustomizeScreen::toggleFit() {
 
 void HeroCustomizeScreen::resetActiveSlot() {
     activeSlot() = Presentation{};
-    // Poster reset returns to HOME's uncapped contain, not Cover.
-    if (m_savePosterPresentation)
+    // Poster and uncropped 1x1 return to HOME's contain, not Cover.
+    if (m_savePosterPresentation
+        || (m_slotCols == 1 && m_slotRows == 1 && m_mode != Mode::Wallpaper))
         activeSlot().fill = false;
     markMultiDirty();
 }
@@ -690,6 +696,8 @@ void HeroCustomizeScreen::saveAndClose() {
                 SteamGridDbManager::savePosterPresentation(m_titleId, m_landscape);
                 steamgriddb::artwork::removeFit(
                     SteamGridDbManager::posterPath(m_titleId), 320, 480);
+                steamgriddb::artwork::removeFit(
+                    SteamGridDbManager::posterPath(m_titleId), 320, 490);
             } else {
                 SteamGridDbManager::saveSlotPresentation(m_titleId, m_slotCols, m_slotRows,
                                                          m_landscape);
@@ -804,11 +812,12 @@ nxui::Rect HeroCustomizeScreen::previewFrame(const nxui::Rect& content) const {
         }
     } else if (m_savePosterPresentation) {
         // Single-row Poster carousel is exact 2:3 (IconGrid kPosterBaseW × 1.5).
-        // Do not use a 2×3 grid span — cell pads make that slightly wider than 2:3.
+        // Preview the inset face HOME paints so art reaches the preview edge.
         constexpr float kPosterBaseW = 284.f;
         constexpr float kPosterAspect = 2.f / 3.f;
-        w = kPosterBaseW;
-        h = kPosterBaseW / kPosterAspect;
+        constexpr float kPosterInset = 8.f;
+        w = kPosterBaseW - 2.f * kPosterInset;
+        h = kPosterBaseW / kPosterAspect - 2.f * kPosterInset;
         if (w > availW || h > availH) {
             const float scale = std::min(availW / std::max(1.f, w),
                                          availH / std::max(1.f, h));
@@ -817,12 +826,16 @@ nxui::Rect HeroCustomizeScreen::previewFrame(const nxui::Rect& content) const {
         }
     } else if ((m_mode == Mode::Slot || m_mode == Mode::Art)
                && m_slotCols > 0 && m_slotRows > 0) {
-        // 1:1 with the live HOME span (cell + pad) so 3x2 / 4x2 match the shelf.
-        // Only scale down when the modal cannot fit the real tile.
+        // Match the HOME face (span minus the card inset) so 3x2 / 4x2 keep
+        // the shelf aspect and the art fills the preview instead of sitting
+        // inside a black ring.
+        const float inset = steamgriddb::slots::homeTileFaceInset(m_slotCols, m_slotRows);
         w = m_homeCellW * static_cast<float>(m_slotCols)
-            + m_homePadX * static_cast<float>(m_slotCols - 1);
+            + m_homePadX * static_cast<float>(m_slotCols - 1)
+            - 2.f * inset;
         h = m_homeCellH * static_cast<float>(m_slotRows)
-            + m_homePadY * static_cast<float>(m_slotRows - 1);
+            + m_homePadY * static_cast<float>(m_slotRows - 1)
+            - 2.f * inset;
         if (w > availW || h > availH) {
             const float scale = std::min(availW / std::max(1.f, w),
                                          availH / std::max(1.f, h));
@@ -843,6 +856,11 @@ nxui::Rect HeroCustomizeScreen::previewFrame(const nxui::Rect& content) const {
     // Center in the preview band so a true-size tile isn't stuck to the top.
     const float y = content.y + (availH - h) * 0.5f;
     return {x, y, w, h};
+}
+
+nxui::Rect HeroCustomizeScreen::previewArtRect(const nxui::Rect& frame) const {
+    // previewFrame is already the HOME face, so crop and pan use the full preview.
+    return frame;
 }
 
 nxui::Rect HeroCustomizeScreen::saveButtonRect(const nxui::Rect& content) const {
@@ -1059,8 +1077,9 @@ void HeroCustomizeScreen::handleFrame(nxui::Input& input) {
                         m_touchPanActive = false;
                     }
                 } else if (m_touchPanActive) {
-                    const float dx = (tx - m_touchLastX) / std::max(1.f, frame.width);
-                    const float dy = (ty - m_touchLastY) / std::max(1.f, frame.height);
+                    const nxui::Rect art = previewArtRect(frame);
+                    const float dx = (tx - m_touchLastX) / std::max(1.f, art.width);
+                    const float dy = (ty - m_touchLastY) / std::max(1.f, art.height);
                     // Drag the image with the finger (focus moves opposite).
                     slot.focusX = std::clamp(slot.focusX - dx, 0.f, 1.f);
                     slot.focusY = std::clamp(slot.focusY - dy, 0.f, 1.f);
@@ -1240,13 +1259,34 @@ void HeroCustomizeScreen::onRender(nxui::Renderer& renderer) {
     const nxui::Rect content = contentRect(panel);
     const nxui::Rect frame = previewFrame(content);
     renderer.drawRoundedRect(frame, nxui::Color(0.f, 0.f, 0.f, 0.55f), 12.f);
-    renderer.pushClipRect(frame);
+    const nxui::Rect art = previewArtRect(frame);
     const auto& slot = activeSlot();
     if (m_sourceReady && m_source.valid()) {
-        renderer.drawTexture(&m_source,
-                             mappedRect(m_source, frame, slot.fill, slot.focusX, slot.focusY,
-                                        slot.activeZoom()),
-                             nxui::Color::white());
+        const nxui::Rect mapped = mappedRect(m_source, art, slot.fill, slot.focusX,
+                                             slot.focusY, slot.activeZoom());
+        const float x0 = std::max(art.x, mapped.x);
+        const float y0 = std::max(art.y, mapped.y);
+        const float x1 = std::min(art.right(), mapped.right());
+        const float y1 = std::min(art.bottom(), mapped.bottom());
+        if (x1 > x0 + 0.5f && y1 > y0 + 0.5f
+            && mapped.width > 0.5f && mapped.height > 0.5f) {
+            const float sx = static_cast<float>(m_source.width()) / mapped.width;
+            const float sy = static_cast<float>(m_source.height()) / mapped.height;
+            const nxui::Rect src{
+                (x0 - mapped.x) * sx,
+                (y0 - mapped.y) * sy,
+                (x1 - x0) * sx,
+                (y1 - y0) * sy};
+            const nxui::Rect dest{x0, y0, x1 - x0, y1 - y0};
+            const bool fills = dest.width >= art.width - 0.75f
+                && dest.height >= art.height - 0.75f;
+            if (fills) {
+                renderer.drawTextureSubRounded(&m_source, src, art, 12.f,
+                                               nxui::Color::white());
+            } else {
+                renderer.drawTextureSub(&m_source, src, dest, nxui::Color::white());
+            }
+        }
     } else if (m_smallFont) {
         const std::string missing = m_mode == Mode::Wallpaper
             ? i18n.tr("themeshop.customize.wallpaper_missing", "No wallpaper yet")
@@ -1256,7 +1296,6 @@ void HeroCustomizeScreen::onRender(nxui::Renderer& renderer) {
                           {frame.x + (frame.width - tw) * 0.5f, frame.y + frame.height * 0.5f - 8.f},
                           m_smallFont, m_theme->textSecondary, 0.85f);
     }
-    renderer.popClipRect();
 
     const bool previewFocused = (m_focus == FocusItem::Preview && !m_adjusting)
         || m_adjusting;
