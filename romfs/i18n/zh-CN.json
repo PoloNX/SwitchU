@@ -552,7 +552,7 @@
       "poster": "海报",
       "poster_desc": "单行与 2x3 的竖版图。",
       "poster_wide": "宽幅海报",
-      "poster_wide_desc": "用于此 2x1 图块的横版网格图片。",
+      "poster_wide_desc": "用于宽幅图块的横版网格图片。",
       "icon": "替换图标",
       "icon_desc": "选择图标。",
       "clear_desc": "移除 SteamGridDB 覆盖并恢复默认。",

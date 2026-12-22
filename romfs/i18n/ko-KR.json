@@ -552,7 +552,7 @@
       "poster": "포스터",
       "poster_desc": "한 줄 보기와 2x3용 세로 아트.",
       "poster_wide": "와이드 포스터",
-      "poster_wide_desc": "이 2x1 타일용 가로형 격자 아트입니다.",
+      "poster_wide_desc": "와이드 타일용 가로형 격자 아트입니다.",
       "icon": "대체 아이콘",
       "icon_desc": "아이콘을 선택합니다.",
       "clear_desc": "SteamGridDB 재정의를 제거하고 기본값으로 복원합니다.",

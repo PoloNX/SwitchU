@@ -52,7 +52,8 @@ SlotFace resolveSlotFaceUncached(std::uint64_t titleId, int cols, int rows) {
         SteamGridDbManager::slotInfo(titleId, shared.cols, shared.rows);
     face.presentation = exact.hasPresentation ? exact.presentation
                                               : sharedInfo.presentation;
-    const float aspect = gameTileAspect(cols, rows);
+    // Bake to the inset card HOME cover-fits, not the outer span.
+    const float aspect = gameTileFaceAspect(cols, rows);
     if (family == ArtFamily::Wide) {
         face.tall = false;
         // This span's own art wins. Otherwise inherit the shared wide parent.
@@ -66,24 +67,13 @@ SlotFace resolveSlotFaceUncached(std::uint64_t titleId, int cols, int rows) {
             face.path = SteamGridDbManager::heroPath(titleId);
             face.complete = false;
         }
-        // Match HOME span aspect (incl. pad). Legacy 2x1 / 4x2 keep 460x215.
-        if ((cols == 2 && rows == 1) || (cols == 4 && rows == 2)) {
-            face.width = 460;
-            face.height = 215;
-        } else {
-            face.width = 460;
-            face.height = std::max(64, static_cast<int>(std::lround(
-                460.0 / static_cast<double>(aspect))));
-        }
+        face.width = 460;
+        face.height = std::max(64, static_cast<int>(std::lround(
+            460.0 / static_cast<double>(aspect))));
         if (face.path == SteamGridDbManager::heroPath(titleId)) {
-            if ((cols == 2 && rows == 1) || (cols == 4 && rows == 2)) {
-                face.width = 640;
-                face.height = 360;
-            } else {
-                face.width = 640;
-                face.height = std::max(64, static_cast<int>(std::lround(
-                    640.0 / static_cast<double>(aspect))));
-            }
+            face.width = 640;
+            face.height = std::max(64, static_cast<int>(std::lround(
+                640.0 / static_cast<double>(aspect))));
         }
     } else {
         face.tall = true;
