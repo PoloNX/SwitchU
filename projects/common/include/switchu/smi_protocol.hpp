@@ -80,6 +80,9 @@ enum class SystemMessage : uint32_t {
 
     // Launch hbmenu.nro with Full RAM via Atmosphere ECS + nx-hbloader on a donor app.
     LaunchHomebrewFullRam = 45,
+
+    // Open the stock Nintendo Album, bypassing Atmosphere's hbmenu redirect.
+    LaunchNativeAlbum     = 46,
 };
 
 enum class MenuStartMode : uint32_t {

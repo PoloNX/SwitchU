@@ -14,6 +14,7 @@ public:
     void init(Callbacks cbs);
 
     void launchAlbum();
+    void launchNativeAlbum();
     void launchMiiEditor();
     void launchControllerPairing();
     void launchControllerRemapping();
