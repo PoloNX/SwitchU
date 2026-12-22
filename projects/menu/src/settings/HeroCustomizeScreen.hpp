@@ -39,6 +39,7 @@ public:
         int cols = 0;
         int rows = 0;
         bool posterPresentation = false;
+        bool wideParent = false;
         bool railPresentation = false;
         bool hero = false;
         Presentation presentation{};
@@ -135,6 +136,8 @@ private:
     nxui::Rect tabsRect(const nxui::Rect& panel) const;
     nxui::Rect contentRect(const nxui::Rect& panel) const;
     nxui::Rect previewFrame(const nxui::Rect& content) const;
+    /// Crop window. previewFrame is the HOME face, so this is the full preview.
+    nxui::Rect previewArtRect(const nxui::Rect& frame) const;
     nxui::Rect saveButtonRect(const nxui::Rect& content) const;
     nxui::Rect cancelButtonRect(const nxui::Rect& content) const;
     nxui::Rect focusRectFor(FocusItem item) const;

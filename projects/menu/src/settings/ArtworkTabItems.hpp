@@ -7,7 +7,7 @@
 #include <functional>
 #include <vector>
 
-// Simplified Artwork tab: Current (if not 1x1) → Icon → Poster → Hero → Logo.
+// Simplified Artwork tab: Current (if not 1x1) → Icon → Poster → Wide Poster → Hero → Logo.
 namespace settings::artwork {
 
 using ArtworkKind = SteamGridDbManager::ArtworkKind;
@@ -37,7 +37,8 @@ struct State {
     nxui::Texture* logoThumb = nullptr;
     nxui::Texture* squareThumb = nullptr;   // custom 1x1 (gridsquare/icon)
     nxui::Texture* systemIconThumb = nullptr; // installed title icon fallback
-    nxui::Texture* wideThumb = nullptr;
+    nxui::Texture* wideThumb = nullptr;          // shared Wide Poster parent
+    nxui::Texture* wideFaceThumb = nullptr;      // current wide span face
     nxui::Texture* posterThumb = nullptr;
     nxui::Texture* tallOverrideThumb = nullptr;
     nxui::Texture* square2x2Thumb = nullptr;
