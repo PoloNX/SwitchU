@@ -831,9 +831,6 @@ float TabbedOverlayScreen::itemHeight(const SettingItem& item, float contentWidt
     float height = item.type == ItemType::Choice ? 78.f
         : (compactChild ? (item.compactRow ? 58.f : 54.f) : kRowHeight);
     const float trailingReserve = item.type == ItemType::Choice ? 148.f : 104.f;
-    const bool colorSwatch = item.type == ItemType::Choice && item.showPreviewColor;
-    if (colorSwatch)
-        height = 44.f;
     const float labelWidth = std::max(1.f, contentWidth - trailingReserve
         - static_cast<float>(std::max(0, item.indentLevel)) * 28.f);
     if (item.wrapLabel || item.label.find('\n') != std::string::npos) {
@@ -886,6 +883,8 @@ float TabbedOverlayScreen::itemHeight(const SettingItem& item, float contentWidt
         }
         height = std::max(height, labelH + kDescGap + descH + textPadY * 2.f + chromePad);
     }
+    if (item.type == ItemType::Choice && item.showPreviewColor)
+        height = 44.f;
     return height + std::max(0.f, item.extraHeight);
 }
 
