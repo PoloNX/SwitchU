@@ -834,8 +834,7 @@ float TabbedOverlayScreen::itemHeight(const SettingItem& item, float contentWidt
     const bool colorSwatch = item.type == ItemType::Choice && item.showPreviewColor;
     if (colorSwatch)
         height = 44.f;
-    const float rowTrailingReserve = colorSwatch ? 72.f : trailingReserve;
-    const float labelWidth = std::max(1.f, contentWidth - rowTrailingReserve
+    const float labelWidth = std::max(1.f, contentWidth - trailingReserve
         - static_cast<float>(std::max(0, item.indentLevel)) * 28.f);
     if (item.wrapLabel || item.label.find('\n') != std::string::npos) {
         // Content card inset (36), card content inset (28), row inset (40).
