@@ -275,9 +275,9 @@ SettingsScreen::Tab settings::tabs::SteamGridDbTab::build(SettingsScreen& screen
                   "settings.steamgriddb.scan_posters_desc",
                   "Tall covers for tiles.",
                   screen.m_steamGridDbScanPosters);
-    addScanToggle("settings.steamgriddb.scan_gridwide", "Wide grids",
+    addScanToggle("settings.steamgriddb.scan_gridwide", "Wide posters",
                   "settings.steamgriddb.scan_gridwide_desc",
-                  "Landscape grids for 2×1 / 4×2 tiles.",
+                  "Landscape grids for wide tiles.",
                   screen.m_steamGridDbScanGridWide);
 
     SettingItem storageSection;

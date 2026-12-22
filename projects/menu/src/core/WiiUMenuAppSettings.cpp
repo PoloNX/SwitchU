@@ -1095,16 +1095,9 @@ void WiiUMenuApp::startSteamGridDbScrape() {
                 "settings.steamgriddb.already_running", "A SteamGridDB operation is already running."));
         return;
     }
-    // Stamp grid tile sizes so the scrape can pull landscape grids for 2x1/4x2
-    // titles even when HOME is currently in single-row (where sizes force 1x1).
+    // Wide Poster is a parent like Poster: the scan fills it for every title,
+    // including 1x1 and the other wide spans, not only 2x1 / 4x2.
     std::vector<AppEntry> scrapeApps = m_allApps;
-    for (auto& app : scrapeApps) {
-        if (!app.isApplication() || app.titleId == 0)
-            continue;
-        const auto size = gameGridSize(app.titleId, AppLayoutMode::Grid);
-        app.widgetColumns = size.columns;
-        app.widgetRows = size.rows;
-    }
     SteamGridDbManager::ScrapeKinds kinds;
     kinds.heroes = m_config.steamGridDbScanHeroes
         && m_config.steamGridDbHeroQuality != 0;
@@ -1365,6 +1358,13 @@ void WiiUMenuApp::openArtworkCustomize(std::uint64_t titleId,
         else if (!SteamGridDbManager::hasRail(titleId))
             slot.presentation = SteamGridDbManager::slotPresentation(
                 titleId, slot.cols, slot.rows);
+        // Uncropped rail faces keep the source aspect. Open Fit so the preview
+        // matches the rail instead of cover-cropping to a square.
+        if (!SteamGridDbManager::hasRailPresentation(titleId)
+            && !(!SteamGridDbManager::hasRail(titleId)
+                 && SteamGridDbManager::hasSlotPresentation(
+                        titleId, slot.cols, slot.rows)))
+            slot.presentation.fill = false;
         pushIf(std::move(slot));
         if (slots.empty()) {
             showArtworkToast(i18n.tr("game.artwork.no_source", "No artwork to adjust."), 2.6f);
@@ -1452,6 +1452,10 @@ void WiiUMenuApp::openArtworkCustomize(std::uint64_t titleId,
         slot.rows = kSquareSmallRows;
         slot.presentation =
             SteamGridDbManager::slotPresentation(titleId, slot.cols, slot.rows);
+        // HOME contain-fits an uncropped 1x1. Open Adjust in Fit so the preview
+        // shows that same aspect until the user chooses Fill.
+        if (!SteamGridDbManager::hasSlotPresentation(titleId, slot.cols, slot.rows))
+            slot.presentation.fill = false;
         pushIf(std::move(slot));
     }
 
@@ -1471,15 +1475,16 @@ void WiiUMenuApp::openArtworkCustomize(std::uint64_t titleId,
         pushIf(std::move(slot));
     }
 
-    // Wide parent (shared wide crop key)
+    // Wide Poster parent (shared wide crop key)
     if (SteamGridDbManager::hasGridWide(titleId)) {
         ArtSlot slot;
         slot.path = SteamGridDbManager::gridWidePath(titleId);
-        slot.label = i18n.tr("game.artwork.wide", "Wide");
-        slot.detail = i18n.tr("game.artwork.current_wide_desc",
-                              "Shared across all wide tiles.");
+        slot.label = i18n.tr("game.steamgriddb.poster_wide", "Wide Poster");
+        slot.detail = i18n.tr("game.artwork.wide_poster_row_desc",
+                              "Wide-tile default.");
         slot.cols = kWideCropCols;
         slot.rows = kWideCropRows;
+        slot.wideParent = true;
         slot.presentation =
             SteamGridDbManager::slotPresentation(titleId, slot.cols, slot.rows);
         pushIf(std::move(slot));
@@ -1511,15 +1516,14 @@ void WiiUMenuApp::openArtworkCustomize(std::uint64_t titleId,
         if (initial.kind == Kind::Hero)
             match = s.hero;
         else if (initial.slot())
-            match = !s.hero && !s.posterPresentation
+            match = !s.hero && !s.posterPresentation && !s.wideParent
                 && s.cols == initial.cols && s.rows == initial.rows;
         else if (initial.kind == Kind::Poster)
             match = s.posterPresentation;
         else if (initial.kind == Kind::GridWide)
-            match = !s.hero && !s.posterPresentation
-                && s.cols == kWideCropCols && s.rows == kWideCropRows;
+            match = s.wideParent;
         else if (initial.kind == Kind::Icon || initial.kind == Kind::GridSquare)
-            match = !s.hero && !s.posterPresentation
+            match = !s.hero && !s.posterPresentation && !s.wideParent
                 && s.cols == kSquareSmallCols && s.rows == kSquareSmallRows;
         if (match) {
             startIndex = i;
@@ -1554,6 +1558,8 @@ void WiiUMenuApp::openArtworkCustomize(std::uint64_t titleId,
                         SteamGridDbManager::savePosterPresentation(titleId, drafts[i]);
                     steamgriddb::artwork::removeFit(
                         SteamGridDbManager::posterPath(titleId), 320, 480);
+                    steamgriddb::artwork::removeFit(
+                        SteamGridDbManager::posterPath(titleId), 320, 490);
                     any = true;
                 } else if (slot.cols > 0 && slot.rows > 0 && i < drafts.size()) {
                     SteamGridDbManager::saveSlotPresentation(
@@ -1729,8 +1735,7 @@ settings::artwork::State WiiUMenuApp::buildArtworkState(std::uint64_t titleId,
                 tallFace.path, tw, th, tallFace.presentation, true);
         }
         // Custom-row wide thumb is this span's face: own override, else the
-        // shared Wide parent. 2x1 and 4x2 used to skip this and keep showing
-        // gridwide after the slot art was cleared or replaced.
+        // shared Wide Poster parent. Keep wideThumb as the parent row preview.
         if (sl::familyForSpan(current.cols, current.rows) == sl::ArtFamily::Wide) {
             const auto wideFace = sl::resolveSlotFace(titleId, current.cols, current.rows);
             if (!wideFace.path.empty()) {
@@ -1738,9 +1743,8 @@ settings::artwork::State WiiUMenuApp::buildArtworkState(std::uint64_t titleId,
                 const int th = std::max(40, static_cast<int>(std::lround(
                     160.0 * static_cast<double>(std::max(1, wideFace.height))
                     / static_cast<double>(std::max(1, wideFace.width)))));
-                if (auto* baked = loadPresentedThumb(
-                        wideFace.path, tw, th, wideFace.presentation, true))
-                    state.wideThumb = baked;
+                state.wideFaceThumb = loadPresentedThumb(
+                    wideFace.path, tw, th, wideFace.presentation, true);
             }
         }
         const auto large = SteamGridDbManager::slotInfo(
@@ -2092,9 +2096,15 @@ void WiiUMenuApp::clearSteamGridDbArtwork(std::uint64_t titleId, const ArtTarget
             removed = true;
         }
     } else if (target.slot()) {
-        removed = SteamGridDbManager::clearSlotOverride(titleId, target.cols, target.rows);
-        if (SteamGridDbManager::hasSlotPresentation(titleId, target.cols, target.rows)) {
-            SteamGridDbManager::clearSlotPresentation(titleId, target.cols, target.rows);
+        const bool hadOverride =
+            SteamGridDbManager::hasSlotOverride(titleId, target.cols, target.rows);
+        const bool hadPresentation =
+            SteamGridDbManager::hasSlotPresentation(titleId, target.cols, target.rows);
+        if (hadOverride || hadPresentation) {
+            // clearSlotOverride drops the span entry, including its crop.
+            SteamGridDbManager::clearSlotOverride(titleId, target.cols, target.rows);
+            if (SteamGridDbManager::hasSlotPresentation(titleId, target.cols, target.rows))
+                SteamGridDbManager::clearSlotPresentation(titleId, target.cols, target.rows);
             removed = true;
         }
     } else {
@@ -2120,13 +2130,14 @@ void WiiUMenuApp::clearSteamGridDbArtwork(std::uint64_t titleId, const ArtTarget
         m_folderCoverCache.erase(titleId);
         m_folderPeekCache.erase(titleId);
         m_folderPeekBorrowed.erase(titleId);
-        if (titleId >= kFolderTitleIdPrefix)
-            invalidateFolderPeekComposite(static_cast<std::uint32_t>(
-                titleId & 0xFFFFFFFFu));
-        else
+        // System ids are 0xF3… and sit above the folder prefix 0xF1….
+        const bool isFolderArt = isFolderTitleId(titleId);
+        const bool isSystemArt = switchu::siderail::isSystemTitleId(titleId);
+        if (isFolderArt)
+            invalidateFolderPeekComposite(folderIdFromTitleId(titleId));
+        else if (!isSystemArt)
             invalidateFolderPeekCompositesForTitle(titleId);
         const bool preferPoster = preferSingleRowPosters();
-        const bool isFolderArt = titleId >= kFolderTitleIdPrefix;
         if (managerKind == Kind::Poster) {
             for (const auto& icon : m_grid->allIcons()) {
                 if (!icon || icon->titleId() != titleId) continue;
@@ -2138,29 +2149,25 @@ void WiiUMenuApp::clearSteamGridDbArtwork(std::uint64_t titleId, const ArtTarget
             }
             m_grid->invalidateLineLayout();
         }
-        if (!isFolderArt) {
+        if (!isFolderArt && !isSystemArt) {
             m_iconStreamer.reloadTitle(titleId, m_grid->currentPage(),
                                        m_grid->iconsPerPage(),
                                        app().gpu(), app().renderer(), m_grid->allIcons());
         }
         applyFolderCoversToIcons();
         if (!isFolderArt
-            && (switchu::siderail::holdsTitle(m_sideRail, titleId)
-                || (switchu::siderail::isSystemTitleId(titleId)
-                    && switchu::siderail::holdsSystem(
-                        m_sideRail,
-                        switchu::siderail::systemIdFromTitleId(titleId))))) {
+            && (isSystemArt
+                || switchu::siderail::holdsTitle(m_sideRail, titleId))) {
+            app().gpu().waitIdle();
             m_sideRailTitleIcons.erase(titleId);
             m_sideRailTitleContrastMasks.erase(titleId);
             m_sideRailTitleIconKeys.erase(titleId);
-            // System clear: full pack reload restores pack glyphs + WebP anims.
-            if (switchu::siderail::isSystemTitleId(titleId)) {
+            // Pack reload rebinds glyphs + WebP anims, then sync puts back any
+            // remaining custom faces on the other system buttons.
+            if (isSystemArt)
                 reloadSidebarIcons();
-                const auto sys = switchu::siderail::systemIdFromTitleId(titleId);
-                m_sidebar.setSystemIcon(sys, nullptr);
-            } else {
+            else
                 syncSideRailTitleIcons();
-            }
         }
         // Header / Artwork thumbs (includes system pack-glyph fallback).
         if (!isFolderArt)
@@ -2182,7 +2189,7 @@ void WiiUMenuApp::clearSteamGridDbArtwork(std::uint64_t titleId, const ArtTarget
             || switchu::widgets::isTallPosterGameTile(size))
             ensureGameArtwork(titleId, /*forceReload=*/true);
     }
-    if (titleId >= kFolderTitleIdPrefix) {
+    if (isFolderTitleId(titleId)) {
         if (managerKind == Kind::Hero && !target.slot()) {
             SteamGridDbManager::clearHeroPresentation(titleId);
             if (m_folderStore.setOverrideTitleHeroes(folderIdFromTitleId(titleId), false))

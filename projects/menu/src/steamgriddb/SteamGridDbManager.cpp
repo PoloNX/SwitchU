@@ -64,8 +64,8 @@ ArtworkKindInfo kindInfo(SteamGridDbManager::ArtworkKind kind) {
                 "&mimes=image/png,image/jpeg&dimensions=600x900,342x482",
                 true, false, true, true, 320, 480};
     case Kind::GridWide:
-        // Landscape SGDB grids for 2x1 / 4x2 HOME tiles (separate from Hero+Logo).
-        return {"/grids", "Poster wide", "gridWide", "selectedGridWideId",
+        // Landscape SGDB grids for wide HOME tiles (separate from Hero+Logo).
+        return {"/grids", "Wide Poster", "gridWide", "selectedGridWideId",
                 "selectedGridWideIndex",
                 "&mimes=image/png,image/jpeg&dimensions=460x215,920x430",
                 true, true, false, true, 460, 215};
@@ -1539,7 +1539,8 @@ bool SteamGridDbManager::clearArtwork(std::uint64_t titleId, ArtworkKind kind) {
     }
 
     nlohmann::json metadata = readMetadata(titleId);
-    // Clearing a parent also clears its per-size overrides and crops.
+    // Clearing a parent also clears its per-size overrides and crops, except
+    // when a size still has its own art (those children stay independent).
     auto clearFamilySlots = [&](steamgriddb::slots::ArtFamily family) {
         auto rootIt = metadata.find("sizeSlots");
         if (rootIt == metadata.end() || !rootIt->is_object()) return;
@@ -1567,7 +1568,30 @@ bool SteamGridDbManager::clearArtwork(std::uint64_t titleId, ArtworkKind kind) {
     // The 2x2 override is independent of the 1x1 face (only a full wipe drops it);
     // the shared tall override survives a poster-only clear.
     if (kind == ArtworkKind::None) clearFamilySlots(steamgriddb::slots::ArtFamily::Square);
-    if (clearGridWide) clearFamilySlots(steamgriddb::slots::ArtFamily::Wide);
+    if (clearGridWide) {
+        using namespace steamgriddb::slots;
+        if (kind == ArtworkKind::None) {
+            clearFamilySlots(ArtFamily::Wide);
+        } else {
+            bool wideOverride = false;
+            auto rootIt = metadata.find("sizeSlots");
+            if (rootIt != metadata.end() && rootIt->is_object()) {
+                for (auto slotIt = rootIt->begin(); slotIt != rootIt->end(); ++slotIt) {
+                    int cols = 0;
+                    int rows = 0;
+                    if (!parseSpanKey(slotIt.key(), cols, rows)
+                        || familyForSpan(cols, rows) != ArtFamily::Wide
+                        || !slotIt->is_object())
+                        continue;
+                    if (!slotIt->value("override", std::string()).empty()) {
+                        wideOverride = true;
+                        break;
+                    }
+                }
+            }
+            if (!wideOverride) clearFamilySlots(ArtFamily::Wide);
+        }
+    }
     if (clearPoster) {
         using namespace steamgriddb::slots;
         if (kind == ArtworkKind::None) {
@@ -1920,9 +1944,6 @@ void SteamGridDbManager::scrape(std::string apiKey, std::vector<AppEntry> apps,
             ec.clear();
             bool posterFilled = hasPoster(app.titleId);
             bool gridWideFilled = hasGridWide(app.titleId);
-            const bool wantsGridWide = kinds.gridWide
-                && ((app.widgetColumns == 2 && app.widgetRows == 1)
-                    || (app.widgetColumns == 4 && app.widgetRows == 2));
             bool wrote = false;
             try {
                 nlohmann::json metadata = readMetadata(app.titleId);
@@ -1955,13 +1976,13 @@ void SteamGridDbManager::scrape(std::string apiKey, std::vector<AppEntry> apps,
                     if (kinds.posters && !posterFilled)
                         posterFilled = fillKind(ArtworkKind::Poster, true,
                                                 posterPath(app.titleId), "poster");
-                    if (wantsGridWide && !gridWideFilled)
+                    if (kinds.gridWide && !gridWideFilled)
                         gridWideFilled = fillKind(ArtworkKind::GridWide, false,
                                                   gridWidePath(app.titleId), "gridWide");
                     wrote = (kinds.heroes && heroFilled)
                          || (kinds.logos && logoFilled)
                          || (kinds.posters && posterFilled)
-                         || (wantsGridWide && gridWideFilled);
+                         || (kinds.gridWide && gridWideFilled);
                     if (wrote) {
                         std::ofstream meta(titleDirectory(app.titleId) + "/metadata.json",
                                            std::ios::trunc);
@@ -2088,9 +2109,7 @@ void SteamGridDbManager::scrape(std::string apiKey, std::vector<AppEntry> apps,
                                 posterPath(app.titleId), 0.52f, 0.20f);
             if (m_cancelRequested.load()) break;
             bool gridWideOk = false;
-            if (kinds.gridWide
-                && ((app.widgetColumns == 2 && app.widgetRows == 1)
-                    || (app.widgetColumns == 4 && app.widgetRows == 2))) {
+            if (kinds.gridWide) {
                 gridWideOk = fetchArtwork(ArtworkKind::GridWide, false,
                                           gridWidePath(app.titleId), 0.74f, 0.20f);
                 if (m_cancelRequested.load()) break;
