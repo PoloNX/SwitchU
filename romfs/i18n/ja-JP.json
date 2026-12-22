@@ -552,7 +552,7 @@
       "poster": "ポスター",
       "poster_desc": "1列表示と2×3の縦長アート。",
       "poster_wide": "ワイドポスター",
-      "poster_wide_desc": "この2x1タイル用の横長グリッドアートです。",
+      "poster_wide_desc": "ワイドタイル用の横長グリッドアートです。",
       "icon": "アイコンの置き換え",
       "icon_desc": "アイコンを選択します。",
       "clear_desc": "SteamGridDBの上書きを解除し、デフォルトに戻します。",
