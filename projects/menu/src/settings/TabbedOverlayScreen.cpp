@@ -829,10 +829,13 @@ float TabbedOverlayScreen::itemHeight(const SettingItem& item, float contentWidt
     const bool compactChild = item.indentLevel > 0 || item.gridCell() || item.compactRow;
     // Choice rows need room for radio + wireframe beside the title stack.
     const bool colorSwatch = item.type == ItemType::Choice && item.showPreviewColor;
-    float height = item.type == ItemType::Choice ? (colorSwatch ? 44.f : 78.f)
+    float height = item.type == ItemType::Choice ? 78.f
         : (compactChild ? (item.compactRow ? 58.f : 54.f) : kRowHeight);
-    const float trailingReserve = item.type == ItemType::Choice
-        ? (colorSwatch ? 72.f : 148.f) : 104.f;
+    if (colorSwatch)
+        height = 44.f;
+    float trailingReserve = item.type == ItemType::Choice ? 148.f : 104.f;
+    if (colorSwatch)
+        trailingReserve = 72.f;
     const float labelWidth = std::max(1.f, contentWidth - trailingReserve
         - static_cast<float>(std::max(0, item.indentLevel)) * 28.f);
     if (item.wrapLabel || item.label.find('\n') != std::string::npos) {
