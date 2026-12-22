@@ -169,10 +169,20 @@ void FolderOptionsScreen::buildTabs() {
         i18n.tr("folder.style_label", "Label"),
     };
     style.intVal = switchu::folders::folderStyleToUiIndex(m_folder.styleIndex);
-    style.onChange = [this](SettingItem& self) {
+    style.cycleOnLeftRight = true;
+    style.previewDropdownHover = true;
+    auto applyStyleIndex = [this](SettingItem& self) {
         m_folder.styleIndex = switchu::folders::folderStyleFromUiIndex(self.intVal);
         m_folder.styleIndex = std::clamp(m_folder.styleIndex, 0,
                                          switchu::folders::kFolderStyleCount - 1);
+    };
+    style.onPreview = [this, applyStyleIndex](SettingItem& self) {
+        applyStyleIndex(self);
+        if (m_stylePreviewCb) m_stylePreviewCb(m_folder.styleIndex);
+        else if (m_styleCb) m_styleCb(m_folder.styleIndex);
+    };
+    style.onChange = [this, applyStyleIndex](SettingItem& self) {
+        applyStyleIndex(self);
         if (m_styleCb) m_styleCb(m_folder.styleIndex);
     };
     appearance.items.push_back(std::move(style));

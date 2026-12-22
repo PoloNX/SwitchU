@@ -268,6 +268,8 @@ public:
         int                      previewGridRows = 3;
 
         std::function<void(SettingItem&)> onChange;
+        // Live look while a selector list is open. Commit still uses onChange.
+        std::function<void(SettingItem&)> onPreview;
         std::function<void(SettingItem&)> onSecondary;
         std::function<void(SettingItem&)> onTertiary;
 
@@ -285,6 +287,10 @@ public:
         int wellGroup = 0;
         // Tighter row height / card insets (Artwork list density).
         bool compactRow = false;
+        // Left/Right on the closed selector cycles and applies immediately.
+        bool cycleOnLeftRight = false;
+        // Hovering a dropdown option previews it; B restores the open-time value.
+        bool previewDropdownHover = false;
 
         // 0 = primary (Select), 1 = secondary (×), 2 = tertiary (Edit).
         // Visual order is primary, tertiary, secondary.
@@ -605,6 +611,10 @@ protected:
     void syncDebugWireframeRects(const nxui::Rect& panel);
     void openDropdown(int rawIdx);
     void closeDropdown(bool animated);
+    void setDropdownHover(int hover);
+    void applyDropdownHoverPreview();
+    void restoreDropdownPreview();
+    bool cycleFocusedSelector(int dir);
 
     struct DropdownGeom {
         float ctrlX = 0.f;
@@ -651,6 +661,8 @@ protected:
     bool m_dropdownClosing = false;
     int  m_dropdownRawIdx = -1;
     int  m_dropdownHover = 0;
+    int  m_dropdownPreviewBase = 0;
+    bool m_dropdownPreviewing = false;
     float m_dropdownVisualStart = 0.f;
     float m_touchStartDropdownVisualStart = 0.f;
     int  m_dropdownVisible = 6;

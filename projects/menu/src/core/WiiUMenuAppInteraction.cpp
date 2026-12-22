@@ -4956,16 +4956,11 @@ void WiiUMenuApp::showFolderContextMenu(std::uint32_t folderId) {
             focusManager().setFocus(m_folderOptions.get());
         updateCursor();
     });
-    m_folderOptions->onStyleChange([this](int styleIndex) {
+    auto applyFolderStyleVisual = [this](int styleIndex) {
         const int clamped = std::clamp(styleIndex, 0, switchu::folders::kFolderStyleCount - 1);
         if (m_config.folderStyle == clamped)
             return;
         m_config.folderStyle = clamped;
-        if (m_configSaveFuture.valid())
-            m_configSaveFuture.wait();
-        m_configSaveFuture = m_threadPool.submit([config = m_config]() {
-            config.save();
-        });
         if (!m_grid)
             return;
         const auto& icons = m_grid->allIcons();
@@ -4975,6 +4970,15 @@ void WiiUMenuApp::showFolderContextMenu(std::uint32_t folderId) {
             icons[static_cast<std::size_t>(i)]->setFolderStyleIndex(clamped);
         }
         applyFolderCoversToIcons();
+    };
+    m_folderOptions->onStylePreview(applyFolderStyleVisual);
+    m_folderOptions->onStyleChange([this, applyFolderStyleVisual](int styleIndex) {
+        applyFolderStyleVisual(styleIndex);
+        if (m_configSaveFuture.valid())
+            m_configSaveFuture.wait();
+        m_configSaveFuture = m_threadPool.submit([config = m_config]() {
+            config.save();
+        });
     });
     m_folderOptions->onDefaultViewChange([this](int viewIndex) {
         const int clamped = std::clamp(viewIndex, 0, 2);

@@ -935,6 +935,8 @@ void TabbedOverlayScreen::show() {
     m_dropdownClosing = false;
     m_dropdownRawIdx = -1;
     m_dropdownHover = 0;
+    m_dropdownPreviewBase = 0;
+    m_dropdownPreviewing = false;
     m_dropdownAnim.setImmediate(0.f);
     m_touchDirectControl = false;
     m_ignoreInitialTouchRelease = true;
@@ -1059,6 +1061,8 @@ void TabbedOverlayScreen::openDropdown(int rawIdx) {
     m_dropdownClosing = false;
     m_dropdownRawIdx = rawIdx;
     m_dropdownHover = std::clamp(item.intVal, 0, std::max(0, (int)item.options.size() - 1));
+    m_dropdownPreviewBase = m_dropdownHover;
+    m_dropdownPreviewing = item.previewDropdownHover;
 
     DropdownGeom geom = layoutDropdown(contentRect());
     int visible = geom.valid ? geom.visible : std::min((int)item.options.size(), 6);
@@ -1070,6 +1074,9 @@ void TabbedOverlayScreen::openDropdown(int rawIdx) {
 }
 
 void TabbedOverlayScreen::closeDropdown(bool animated) {
+    if (m_dropdownPreviewing)
+        restoreDropdownPreview();
+    m_dropdownPreviewing = false;
     m_dropdownOpen = false;
     m_dropdownClosing = animated && m_dropdownRawIdx >= 0;
     if (animated && m_dropdownRawIdx >= 0) {
@@ -1079,6 +1086,72 @@ void TabbedOverlayScreen::closeDropdown(bool animated) {
         m_dropdownRawIdx = -1;
         m_dropdownAnim.setImmediate(0.f);
     }
+}
+
+void TabbedOverlayScreen::setDropdownHover(int hover) {
+    if (m_tabIndex < 0 || m_tabIndex >= (int)m_tabs.size() || m_dropdownRawIdx < 0)
+        return;
+    auto& items = m_tabs[m_tabIndex].items;
+    if (m_dropdownRawIdx >= (int)items.size())
+        return;
+    auto& item = items[m_dropdownRawIdx];
+    if (item.type != ItemType::Selector || item.options.empty())
+        return;
+    const int count = (int)item.options.size();
+    m_dropdownHover = std::clamp(hover, 0, count - 1);
+    applyDropdownHoverPreview();
+}
+
+void TabbedOverlayScreen::applyDropdownHoverPreview() {
+    if (!m_dropdownPreviewing || m_tabIndex < 0 || m_tabIndex >= (int)m_tabs.size()
+        || m_dropdownRawIdx < 0)
+        return;
+    auto& items = m_tabs[m_tabIndex].items;
+    if (m_dropdownRawIdx >= (int)items.size())
+        return;
+    auto& item = items[m_dropdownRawIdx];
+    if (item.type != ItemType::Selector || item.options.empty())
+        return;
+    const int count = (int)item.options.size();
+    item.intVal = std::clamp(m_dropdownHover, 0, count - 1);
+    if (item.onPreview) item.onPreview(item);
+    else if (item.onChange) item.onChange(item);
+}
+
+void TabbedOverlayScreen::restoreDropdownPreview() {
+    if (m_tabIndex < 0 || m_tabIndex >= (int)m_tabs.size() || m_dropdownRawIdx < 0)
+        return;
+    auto& items = m_tabs[m_tabIndex].items;
+    if (m_dropdownRawIdx >= (int)items.size())
+        return;
+    auto& item = items[m_dropdownRawIdx];
+    if (item.type != ItemType::Selector || item.options.empty())
+        return;
+    const int count = (int)item.options.size();
+    item.intVal = std::clamp(m_dropdownPreviewBase, 0, count - 1);
+    m_dropdownHover = item.intVal;
+    if (item.onPreview) item.onPreview(item);
+    else if (item.onChange) item.onChange(item);
+}
+
+bool TabbedOverlayScreen::cycleFocusedSelector(int dir) {
+    if (m_focusArea != FocusArea::Content || m_tabIndex < 0
+        || m_tabIndex >= (int)m_tabs.size() || dir == 0)
+        return false;
+    const int rawIdx = rawIndexFromFocusable(m_contentIdx);
+    auto& items = m_tabs[m_tabIndex].items;
+    if (rawIdx < 0 || rawIdx >= (int)items.size())
+        return false;
+    auto& item = items[rawIdx];
+    if (item.type != ItemType::Selector || !item.cycleOnLeftRight
+        || item.options.empty() || !item.enabled)
+        return false;
+    const int count = (int)item.options.size();
+    item.intVal = (std::clamp(item.intVal, 0, count - 1) + count + (dir > 0 ? 1 : -1)) % count;
+    if (item.onChange) item.onChange(item);
+    if (m_navSfxCb) m_navSfxCb();
+    announceCurrentValue();
+    return true;
 }
 
 

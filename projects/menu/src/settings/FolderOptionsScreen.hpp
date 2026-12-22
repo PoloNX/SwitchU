@@ -44,6 +44,7 @@ public:
         m_tileSizePreviewCb = std::move(cb);
     }
     void onStyleChange(IntCb cb) { m_styleCb = std::move(cb); }
+    void onStylePreview(IntCb cb) { m_stylePreviewCb = std::move(cb); }
     void onDefaultViewChange(IntCb cb) { m_defaultViewCb = std::move(cb); }
     void onCoverChange(BoolCb cb) { m_coverCb = std::move(cb); }
     using ArtTarget = settings::artwork::ArtTarget;
@@ -82,6 +83,7 @@ private:
     IntCb m_sizeCb;
     IntCb m_tileSizeCb;
     IntCb m_styleCb;
+    IntCb m_stylePreviewCb;
     IntCb m_defaultViewCb;
     BoolCb m_coverCb;
     std::function<void(const ArtTarget&)> m_selectArtworkCb;
