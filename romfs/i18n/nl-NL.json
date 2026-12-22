@@ -104,8 +104,8 @@
       "not_connected": "Niet verbonden",
       "wifi": "WiFi",
       "wifi_desc": "Zet wifi aan of uit.",
-      "auto_app_download": "Automatisch apps downloaden",
-      "auto_app_download_desc": "Downloadt automatisch updates voor geïnstalleerde games.",
+      "auto_app_download": "Nintendo automatisch downloaden",
+      "auto_app_download_desc": "Originele console-instelling. Game-updates komen via Nintendo Network, niet via SwitchU.",
       "mac_address": "MAC-adres",
       "dns": "DNS",
       "dns_auto": "Auto (DHCP)"
