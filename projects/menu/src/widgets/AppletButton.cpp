@@ -445,9 +445,23 @@ void AppletButton::onContentRender(nxui::Renderer& ren) {
     float iconSz = std::min(cr.width, cr.height);
     float ix = cr.x + (cr.width  - iconSz) * 0.5f;
     float iy = cr.y + (cr.height - iconSz) * 0.5f;
+    nxui::Rect iconRect{ix, iy, iconSz, iconSz};
+    // Custom rail art keeps its source aspect. Stretching a portrait face into
+    // the square button hid the crop the editor is supposed to preview.
+    if (m_iconUsesColorArtwork && tex->width() > 0 && tex->height() > 0) {
+        const float texAspect = static_cast<float>(tex->width())
+            / static_cast<float>(tex->height());
+        if (texAspect > 1.f) {
+            iconRect.height = iconSz / texAspect;
+            iconRect.y += (iconSz - iconRect.height) * 0.5f;
+        } else if (texAspect < 1.f) {
+            iconRect.width = iconSz * texAspect;
+            iconRect.x += (iconSz - iconRect.width) * 0.5f;
+        }
+    }
 
     float iconCorner = m_iconCircular ? (iconSz * 0.5f) : (cornerRadius() - 4.f);
-    ren.drawTextureRounded(tex, {ix, iy, iconSz, iconSz},
+    ren.drawTextureRounded(tex, iconRect,
                            iconCorner,
                            m_iconTint.withAlpha(m_iconTint.a * m_opacity));
 }

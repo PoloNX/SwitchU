@@ -16,8 +16,9 @@
 
 namespace {
 
+// Single-row poster card is 284x426 with an 8px face inset (268x410).
 constexpr int kPosterFitMaxW = 320;
-constexpr int kPosterFitMaxH = 480;
+constexpr int kPosterFitMaxH = 490;
 
 // Square HOME faces (1×1 / 2×2) store crop as presentation, not a baked file.
 // Decode that crop to the live tile aspect so the shelf matches the cropper.
@@ -53,7 +54,10 @@ IconStreamer::DecodedIcon decodeSquareFace(std::uint64_t titleId, int cols, int 
         presentation.focusY = 0.5f;
     }
 
-    const float aspect = steamgriddb::slots::gameTileAspect(spanCols, spanRows);
+    // 1x1 stays square (HOME contain-fits that face). 2x2 bakes to the inset card.
+    const float aspect = large
+        ? steamgriddb::slots::gameTileFaceAspect(spanCols, spanRows)
+        : 1.f;
     const int width = large ? 320 : 256;
     const int height = std::max(64, static_cast<int>(std::lround(
         static_cast<double>(width) / static_cast<double>(std::max(0.2f, aspect)))));

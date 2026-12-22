@@ -792,8 +792,22 @@ void LockScreen::render(nxui::Renderer& ren) {
     if (m_canResume) {
         if (m_hasIcon) {
             const nxui::Rect ir = at(iconRect(0.f));
+            nxui::Rect iconDest = ir;
+            // Keep the 1x1 face aspect. A portrait icon must not stretch to the
+            // square lock tile, or it disagrees with HOME and the crop preview.
+            if (m_iconTex.width() > 0 && m_iconTex.height() > 0) {
+                const float texAspect = static_cast<float>(m_iconTex.width())
+                    / static_cast<float>(m_iconTex.height());
+                if (texAspect > 1.f) {
+                    iconDest.height = ir.width / texAspect;
+                    iconDest.y += (ir.height - iconDest.height) * 0.5f;
+                } else if (texAspect < 1.f) {
+                    iconDest.width = ir.height * texAspect;
+                    iconDest.x += (ir.width - iconDest.width) * 0.5f;
+                }
+            }
             // Tint with fade so the resume tile dissolves with the Lock plane.
-            ren.drawTextureRounded(&m_iconTex, ir, kIconRadius * zoom,
+            ren.drawTextureRounded(&m_iconTex, iconDest, kIconRadius * zoom,
                                    nxui::Color::white().withAlpha(fade));
 
             // Match GlossyIcon suspended chrome: breathing green ring + play badge.
