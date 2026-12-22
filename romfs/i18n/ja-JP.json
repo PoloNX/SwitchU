@@ -320,8 +320,8 @@
       "not_connected": "未接続",
       "wifi": "Wi-Fi",
       "wifi_desc": "Wi-FiのONとOFFを切り替えます。",
-      "auto_app_download": "ソフトの自動ダウンロード",
-      "auto_app_download_desc": "インストール済みのゲームの更新を自動でダウンロードします。",
+      "auto_app_download": "ニンテンドーの自動ダウンロード",
+      "auto_app_download_desc": "本体の設定です。ゲームの更新はニンテンドーネットワーク経由でダウンロードされ、SwitchUはダウンロードしません。",
       "mac_address": "MACアドレス",
       "dns": "DNS",
       "dns_auto": "自動（DHCP）"

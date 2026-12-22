@@ -320,8 +320,8 @@
       "not_connected": "未連線",
       "wifi": "Wi-Fi",
       "wifi_desc": "開啟或關閉 Wi-Fi。",
-      "auto_app_download": "自動下載軟體",
-      "auto_app_download_desc": "自動下載已安裝遊戲的更新。",
+      "auto_app_download": "任天堂自動下載",
+      "auto_app_download_desc": "這是主機原有設定。遊戲更新會透過任天堂網路下載，SwitchU 不會下載遊戲。",
       "mac_address": "MAC 位址",
       "dns": "DNS",
       "dns_auto": "自動（DHCP）"
