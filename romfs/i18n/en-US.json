@@ -364,8 +364,8 @@
       "not_connected": "Not connected",
       "wifi": "WiFi",
       "wifi_desc": "Enable or disable WiFi.",
-      "auto_app_download": "Auto App Download",
-      "auto_app_download_desc": "Automatically download updates for installed games.",
+      "auto_app_download": "Nintendo Auto Download",
+      "auto_app_download_desc": "Stock Nintendo setting. Game updates download over Nintendo Network, not SwitchU.",
       "mac_address": "MAC Address",
       "dns": "DNS",
       "dns_auto": "Auto (DHCP)"
