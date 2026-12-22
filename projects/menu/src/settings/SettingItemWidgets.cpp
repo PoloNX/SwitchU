@@ -923,17 +923,17 @@ private:
 
         if (colorSwatch()) {
             const float radioT = std::clamp(m_item.anim01, 0.f, 1.f);
-            const float radius = std::min(18.f, std::min(row.width, row.height) * 0.32f);
+            const float radius = std::min(12.5f, std::min(row.width, row.height) * 0.30f);
             const nxui::Vec2 center{row.x + row.width * 0.5f, row.y + row.height * 0.5f};
             const nxui::Color gap = t
                 ? t->panelBase.withAlpha(0.96f * a)
                 : nxui::Color(0.08f, 0.10f, 0.14f, 0.96f * a);
-            ren.drawCircle(center, radius + 1.6f, nxui::Color(0.f, 0.f, 0.f, 0.34f * a), 32);
+            ren.drawCircle(center, radius + 1.4f, nxui::Color(0.f, 0.f, 0.f, 0.34f * a), 32);
             ren.drawCircle(center, radius, m_item.previewColor.withAlpha(a), 32);
             if (radioT > 0.01f) {
-                const float ringR = radius + 5.5f;
+                const float ringR = radius + 4.2f;
                 ren.drawCircle(center, ringR, accent.withAlpha(a * radioT), 32);
-                ren.drawCircle(center, ringR - 2.4f, gap, 32);
+                ren.drawCircle(center, ringR - 2.0f, gap, 32);
                 ren.drawCircle(center, radius, m_item.previewColor.withAlpha(a), 32);
             }
             return;
