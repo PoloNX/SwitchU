@@ -51,7 +51,7 @@ public:
         /// Pack HSL on this rail face (system: global flag; title: per-pin).
         bool railPackTint = true;
         bool showAlbumSettings = false;
-        /// Album button default action: 0 applet, 1 full RAM, 2 action menu.
+        /// Album button default action: 0 applet, 1 full RAM, 2 action menu, 3 Nintendo Album.
         int albumAction = 2;
         struct SystemVisibility {
             int systemIndex = 0;

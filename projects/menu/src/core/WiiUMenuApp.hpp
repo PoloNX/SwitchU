@@ -255,8 +255,10 @@ private:
     void handleAlbumAction();
     void launchAlbumAppletMode();
     void launchAlbumFullRamMode();
+    void launchAlbumNativeMode();
     void showAlbumActionMenu();
     void showAlbumSettingsDialog();
+    nxui::Widget* albumUiAnchor();
     std::uint64_t resolveAlbumFullRamDonorTitleId() const;
     void showWidgetTypeMenu(int targetSlot, const nxui::Rect& anchor);
     void showWidgetSizeMenu(int targetSlot, const nxui::Rect& anchor,

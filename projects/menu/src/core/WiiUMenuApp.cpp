@@ -1355,6 +1355,7 @@ bool WiiUMenuApp::onCreate() {
             using Message = switchu::smi::SystemMessage;
             switch (static_cast<Message>(command)) {
                 case Message::LaunchAlbum: return "Album";
+                case Message::LaunchNativeAlbum: return "Nintendo Album";
                 case Message::LaunchMiiEditor: return "MiiEditor";
                 case Message::LaunchControllers: return "Controllers";
                 case Message::LaunchNetConnect: return "NetConnect";
