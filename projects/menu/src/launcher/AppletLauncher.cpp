@@ -53,6 +53,16 @@ void AppletLauncher::launchAlbum() {
     }
 }
 
+void AppletLauncher::launchNativeAlbum() {
+    DebugLog::log("[launcher] requesting Nintendo Album launch via daemon");
+    Result rc = switchu::menu::smi_cmd::sendSimple(switchu::smi::SystemMessage::LaunchNativeAlbum);
+    DebugLog::log("[launcher] Nintendo Album rc=0x%X", rc);
+    if (R_SUCCEEDED(rc)) {
+        if (m_cb.playSfxModalHide) m_cb.playSfxModalHide();
+        if (m_cb.requestExit)      m_cb.requestExit();
+    }
+}
+
 void AppletLauncher::launchMiiEditor() {
     DebugLog::log("[launcher] requesting Mii Editor launch via daemon");
     Result rc = switchu::menu::smi_cmd::sendSimple(switchu::smi::SystemMessage::LaunchMiiEditor);

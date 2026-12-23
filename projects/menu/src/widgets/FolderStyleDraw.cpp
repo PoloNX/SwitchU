@@ -439,30 +439,15 @@ void drawFolderStyle(const FolderStyleDrawArgs& args) {
     };
 
     if (style == kFolderStyleNone) {
-        // Look like a normal game tile: full-bleed art or accent plate, no
-        // folder chrome (caps / tabs / manila / classic mosaic).
-        ren.drawRoundedRect(shell, theme.fill, shellRadius);
-        ren.drawRoundedRect(shell,
-                            accent.withAlpha((theme.light ? 0.10f : 0.14f) * opacity),
-                            shellRadius);
-        if (useCover) {
-            const float topPad = 4.f * s;
-            const float bottomPad = named ? namedGutter : 4.f * s;
-            const float visualBottom = drawArtInHost(inner, topPad, bottomPad);
-            if (named) {
-                const float nameBottom =
-                    inner.y + topPad
-                    + std::max(18.f, inner.height - topPad - bottomPad) + namedGutter;
-                drawCoverName(visualBottom, nameBottom, shell.x, shell.width, true);
-            }
+        // Title-like preview: full-bleed face, no folder plate / peeks / name.
+        if (cover) {
+            ren.drawTextureRounded(cover, shell, shellRadius,
+                                   nxui::Color::white().withAlpha(opacity));
+        } else if (args.schematicPlaceholder) {
+            drawCoverPlaceholder(ren, shell, accent, shellRadius, opacity);
         } else if (named) {
-            drawCenteredName(true, namePref, nameMin, 0.52f);
-        } else if (!args.schematicPlaceholder) {
-            drawEmptyGlyph(ren, inner, accent, opacity);
+            drawCenteredName(false, namePref, nameMin, 0.52f);
         }
-        ren.drawRoundedRectOutline(inner, theme.outline, innerRadius, 1.5f * s);
-        if (args.focused)
-            drawFocus(ren, shell, shellRadius, accent, s, opacity);
         return;
     }
 

@@ -2506,12 +2506,15 @@ void WiiUMenuApp::handleAlbumAction() {
         scheduleLeaveCapture([this]() { m_launcher.launchAlbum(); });
         return;
     }
-    switch (std::clamp(m_config.albumAction, 0, 2)) {
+    switch (std::clamp(m_config.albumAction, 0, 3)) {
         case 1:
             launchAlbumFullRamMode();
             break;
         case 2:
             showAlbumActionMenu();
+            break;
+        case 3:
+            launchAlbumNativeMode();
             break;
         default:
             launchAlbumAppletMode();
@@ -2536,7 +2539,7 @@ void WiiUMenuApp::launchAlbumAppletMode() {
             }
         }
         auto& i18n = nxui::I18n::instance();
-        m_dialogReturnFocus = m_sidebar.albumButton();
+        m_dialogReturnFocus = albumUiAnchor();
         m_audio.playSfx(Sfx::ModalShow);
         m_dialog->show(
             i18n.tr("album.conflict.title", "Homebrew already running"),
@@ -2562,13 +2565,19 @@ void WiiUMenuApp::launchAlbumAppletMode() {
 #endif
 }
 
+void WiiUMenuApp::launchAlbumNativeMode() {
+#ifdef SWITCHU_MENU
+    scheduleLeaveCapture([this]() { m_launcher.launchNativeAlbum(); });
+#endif
+}
+
 void WiiUMenuApp::launchAlbumFullRamMode() {
 #ifdef SWITCHU_MENU
     const std::uint64_t donor = resolveAlbumFullRamDonorTitleId();
     if (donor == 0) {
         if (m_dialog) {
             auto& i18n = nxui::I18n::instance();
-            m_dialogReturnFocus = m_sidebar.albumButton();
+            m_dialogReturnFocus = albumUiAnchor();
             m_audio.playSfx(Sfx::ModalShow);
             m_dialog->show(
                 i18n.tr("album.fullram.no_donor_title", "No installed title"),
@@ -2592,7 +2601,7 @@ void WiiUMenuApp::launchAlbumFullRamMode() {
             }
         }
         auto& i18n = nxui::I18n::instance();
-        m_dialogReturnFocus = m_sidebar.albumButton();
+        m_dialogReturnFocus = albumUiAnchor();
         m_audio.playSfx(Sfx::ModalShow);
         m_dialog->show(
             i18n.tr("album.fullram.close_title", "Launch Homebrew (Full RAM)"),
@@ -2619,14 +2628,32 @@ void WiiUMenuApp::launchAlbumFullRamMode() {
 #endif
 }
 
+nxui::Widget* WiiUMenuApp::albumUiAnchor() {
+    if (AppletButton* btn = m_sidebar.albumButton())
+        return btn;
+    if (m_clock)
+        return m_clock.get();
+    return focusManager().current();
+}
+
 void WiiUMenuApp::showAlbumActionMenu() {
 #ifdef SWITCHU_MENU
-    if (!m_contextMenu || !m_sidebar.albumButton())
+    nxui::Widget* anchorWidget = albumUiAnchor();
+    if (!m_contextMenu || !anchorWidget)
         return;
     auto& i18n = nxui::I18n::instance();
-    m_contextMenuReturnFocus = m_sidebar.albumButton();
-    const nxui::Rect anchor = m_sidebar.albumButton()->focusRect();
+    m_contextMenuReturnFocus = anchorWidget;
+    const nxui::Rect focus = anchorWidget->focusRect();
+    const nxui::Rect anchor = focus.width > 1.f && focus.height > 1.f
+        ? focus : anchorWidget->rect();
     std::vector<ContextMenu::Item> items;
+    items.push_back({
+        i18n.tr("album.menu.native", "Open Nintendo Album"),
+        [this]() {
+            if (m_contextMenu) m_contextMenu->hide();
+            launchAlbumNativeMode();
+        },
+    });
     items.push_back({
         i18n.tr("album.menu.applet", "Launch in Applet Mode"),
         [this]() {
@@ -3742,7 +3769,7 @@ void WiiUMenuApp::showSystemRailOptions(switchu::siderail::SystemId sysId) {
     game.canResize = false;
     game.railPackTint = m_sideRail.usePackTint;
     game.showAlbumSettings = (sysId == switchu::siderail::SystemId::Album);
-    game.albumAction = std::clamp(m_config.albumAction, 0, 2);
+    game.albumAction = std::clamp(m_config.albumAction, 0, 3);
     if (AppletButton* btn = m_sidebar.findButtonForSystem(sysId))
         game.icon = btn->icon();
     else
@@ -3774,7 +3801,7 @@ void WiiUMenuApp::showSystemRailOptions(switchu::siderail::SystemId sysId) {
         saveMenuLayout();
     });
     m_gameOptions->onAlbumActionChange([this](int mode) {
-        m_config.albumAction = std::clamp(mode, 0, 2);
+        m_config.albumAction = std::clamp(mode, 0, 3);
         m_config.save();
     });
     m_gameOptions->onSelectArtwork([this](const ArtTarget& target) {
@@ -3916,13 +3943,13 @@ void WiiUMenuApp::showAlbumSettingsDialog() {
     if (!m_dialog)
         return;
     auto& i18n = nxui::I18n::instance();
-    m_dialogReturnFocus = m_sidebar.albumButton();
-    const int cur = std::clamp(m_config.albumAction, 0, 2);
+    m_dialogReturnFocus = albumUiAnchor();
+    const int cur = std::clamp(m_config.albumAction, 0, 3);
     auto mark = [&](int idx, const std::string& text) {
         return std::string(cur == idx ? "● " : "○ ") + text;
     };
     auto setMode = [this](int mode) {
-        m_config.albumAction = std::clamp(mode, 0, 2);
+        m_config.albumAction = std::clamp(mode, 0, 3);
         m_config.save();
         m_audio.playSfx(Sfx::ConfirmPositive);
     };
@@ -3932,9 +3959,11 @@ void WiiUMenuApp::showAlbumSettingsDialog() {
         i18n.tr("album.settings.choose", "Choose default Album action.")
             + "\n"
             + i18n.tr("album.settings.notes",
-                      "Hold R + Album to open the original Nintendo Album.\n"
+                      "Hold R + Album opens Nintendo Album from any default.\n"
                       "Hold touch on Album at any time for the quick menu."),
         {
+            {mark(3, i18n.tr("album.settings.native", "Open Nintendo Album")),
+             [setMode]() { setMode(3); }, true},
             {mark(0, i18n.tr("album.settings.applet", "Launch hbmenu in Applet Mode")),
              [setMode]() { setMode(0); }, true},
             {mark(1, i18n.tr("album.settings.fullram", "Launch hbmenu with Full RAM")),
@@ -3942,7 +3971,7 @@ void WiiUMenuApp::showAlbumSettingsDialog() {
             {mark(2, i18n.tr("album.settings.menu", "Show menu with options")),
              [setMode]() { setMode(2); }, true},
         },
-        cur,
+        cur == 3 ? 0 : cur + 1,
         {}
     );
     focusManager().setFocus(m_dialog.get());

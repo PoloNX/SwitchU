@@ -72,7 +72,8 @@ inline constexpr std::size_t maxFolderSlots(int sizeIndex) {
 
 inline bool folderStyleSupportsCover(int styleIndex) {
     // Classic keeps the nine-cell schematic unless peeks/custom faces win.
-    // None is a regular tile — covers/peeks are the face when available.
+    // None is a regular title tile — the face is custom folder art or the
+    // first member, never a peek mosaic.
     return styleIndex != kFolderStyleClassic;
 }
 

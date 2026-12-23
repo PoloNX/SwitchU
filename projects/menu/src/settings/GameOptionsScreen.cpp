@@ -187,15 +187,16 @@ void GameOptionsScreen::buildTabs() {
                                      "Choose default Album action.");
                 hint.description = i18n.tr(
                     "album.settings.notes",
-                    "Hold R + Album to open the original Nintendo Album.\n"
+                    "Hold R + Album opens Nintendo Album from any default.\n"
                     "Hold touch on Album at any time for the quick menu.");
                 album.items.push_back(std::move(hint));
             }
-            const int cur = std::clamp(m_game.albumAction, 0, 2);
+            const int cur = std::clamp(m_game.albumAction, 0, 3);
             auto pushChoice = [&](int mode, const char* key, const char* fallback) {
                 SettingItem choice;
                 choice.type = ItemType::Choice;
                 choice.choiceGroup = "album_action";
+                choice.compactRow = true;
                 choice.label = i18n.tr(key, fallback);
                 choice.intVal = mode;
                 choice.boolVal = (mode == cur);
@@ -206,6 +207,8 @@ void GameOptionsScreen::buildTabs() {
                 };
                 album.items.push_back(std::move(choice));
             };
+            pushChoice(3, "album.settings.native",
+                       "Open Nintendo Album");
             pushChoice(0, "album.settings.applet",
                        "Launch hbmenu in Applet Mode");
             pushChoice(1, "album.settings.fullram",

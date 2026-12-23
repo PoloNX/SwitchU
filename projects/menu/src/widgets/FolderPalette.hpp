@@ -16,11 +16,14 @@ inline nxui::Color colorForIndex(int index) {
         {0.94f, 0.30f, 0.64f, 1.f}, // pink
         {0.57f, 0.29f, 0.88f, 1.f}, // purple
         {0.38f, 0.40f, 0.43f, 1.f}, // grey
+        {0.10f, 0.70f, 0.64f, 1.f}, // teal
+        {0.68f, 0.46f, 0.28f, 1.f}, // brown
     };
     constexpr int kCount = static_cast<int>(sizeof(kColors) / sizeof(kColors[0]));
     return kColors[std::clamp(index, 0, kCount - 1)];
 }
 
-constexpr int kFolderColorCount = 8;
+constexpr int kFolderColorCount = 10;
+constexpr int kFolderColorMaxIndex = kFolderColorCount - 1;
 
 } // namespace switchu::folders

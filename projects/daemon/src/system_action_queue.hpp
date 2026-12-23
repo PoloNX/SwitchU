@@ -21,6 +21,7 @@ enum class SystemActionType : std::uint32_t {
     ParentalAuthenticate,
     LaunchHomebrewNro,
     LaunchHomebrewFullRam,
+    OpenNativeAlbum,
 };
 
 struct SystemAction {
