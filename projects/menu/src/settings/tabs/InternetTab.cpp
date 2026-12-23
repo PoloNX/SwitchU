@@ -136,8 +136,9 @@ SettingsScreen::Tab settings::tabs::InternetTab::build(SettingsScreen& screen) {
     }
 
     {
-        SettingItem it; it.label = i18n.tr("settings.internet.auto_app_download", "Auto App Download"); it.type = ItemType::Toggle;
-        it.description = i18n.tr("settings.internet.auto_app_download_desc", "Automatically download updates for installed games.");
+        SettingItem it; it.label = i18n.tr("settings.internet.auto_app_download", "Nintendo Auto Download"); it.type = ItemType::Toggle;
+        it.description = i18n.tr("settings.internet.auto_app_download_desc",
+                                 "Stock Nintendo setting. Game updates download over Nintendo Network, not SwitchU.");
         bool val = true;
         setsysGetAutomaticApplicationDownloadFlag(&val);
         it.boolVal = val;
