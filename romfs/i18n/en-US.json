@@ -273,6 +273,8 @@
       "minute": "Minute",
       "clock_12h": "12-Hour Clock",
       "clock_12h_desc": "Show the home clock with AM and PM.",
+      "fast_close": "Fast Close Software",
+      "fast_close_desc": "Close the suspended title without leaving HOME. Faster, but can freeze on some setups. Leave off for the safer close.",
       "usb30": "USB 3.0",
       "usb30_desc": "Faster USB",
       "usb30_restart": "USB 3.0 changes take effect after a restart.",

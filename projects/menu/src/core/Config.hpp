@@ -81,6 +81,9 @@ struct AppConfig {
     // Album sidebar button default: 0 = Applet Mode, 1 = Full RAM, 2 = Show menu,
     // 3 = Nintendo Album.
     int   albumAction = 2;
+    // Close Software without leaving HOME. Off by default: the safe path exits
+    // the menu first. Fast close can freeze on some setups.
+    bool  fastCloseSoftware = false;
     // Game Options -> Folders tab sort: 0=A-Z, 1=Z-A, 2=Selected first,
     // 3=Most titles, 4=Fewest titles, 5=Created.
     int   folderListSort = 0;

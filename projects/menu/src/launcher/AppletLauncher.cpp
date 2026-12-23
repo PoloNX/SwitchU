@@ -192,7 +192,7 @@ void AppletLauncher::resumeApplication() {
     switchu::FileLog::logCommit("[launcher] resume: exit requested");
 }
 
-void AppletLauncher::terminateApplication() {
+void AppletLauncher::terminateApplication(bool fastClose) {
     if (m_suspendedTitleId == 0) {
         DebugLog::log("[launcher] no app suspended, nothing to terminate");
         return;
@@ -203,8 +203,9 @@ void AppletLauncher::terminateApplication() {
                       (uint64_t)m_suspendedTitleId);
         return;
     }
-    DebugLog::log("[launcher] requesting terminate 0x%016lX", (uint64_t)m_suspendedTitleId);
-    const Result rc = switchu::menu::smi_cmd::terminateApplication();
+    DebugLog::log("[launcher] requesting terminate 0x%016lX fast=%d",
+                  (uint64_t)m_suspendedTitleId, fastClose ? 1 : 0);
+    const Result rc = switchu::menu::smi_cmd::terminateApplication(fastClose);
     if (R_FAILED(rc)) {
         m_terminatePending.store(false);
         DebugLog::log("[launcher] terminate command FAIL: 0x%X", rc);
@@ -251,7 +252,7 @@ void AppletLauncher::shutdown()                {}
 void AppletLauncher::reboot()                  {}
 void AppletLauncher::launchApplication(uint64_t, AccountUid) {}
 void AppletLauncher::resumeApplication()       {}
-void AppletLauncher::terminateApplication()    {}
+void AppletLauncher::terminateApplication(bool) {}
 void AppletLauncher::checkRunningApplication() {}
 
 #endif

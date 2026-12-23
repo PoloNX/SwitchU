@@ -238,8 +238,16 @@ inline Result resumeApplication() {
     return sendSimple(smi::SystemMessage::ResumeApplication);
 }
 
-inline Result terminateApplication() {
-    return sendSimple(smi::SystemMessage::TerminateApplication);
+inline Result terminateApplication(bool fastClose = false) {
+    uint8_t buf[sizeof(smi::CommandHeader) + sizeof(smi::TerminateApplicationArgs)]{};
+    auto* hdr = reinterpret_cast<smi::CommandHeader*>(buf);
+    auto* args = reinterpret_cast<smi::TerminateApplicationArgs*>(
+        buf + sizeof(smi::CommandHeader));
+    hdr->magic = smi::kCommandMagic;
+    hdr->message = static_cast<uint32_t>(smi::SystemMessage::TerminateApplication);
+    hdr->request_id = nextRequestId();
+    args->fast_close = fastClose ? 1 : 0;
+    return pushOutStorage(buf, sizeof(buf));
 }
 
 inline Result parentalAuthenticate(smi::ParentalAuthMode mode,

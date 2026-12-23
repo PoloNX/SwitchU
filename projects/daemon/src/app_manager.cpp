@@ -183,41 +183,64 @@ Result ApplicationSession::failTransition(Result rc,
 }
 
 Result ApplicationSession::stopCurrent(std::uint64_t gracefulTimeoutNs,
-                                       const char* reason) {
+                                       const char* reason,
+                                       bool requestExitOnCaller) {
     if (!appletApplicationActive(&m_application)) {
         resetToIdle();
         return 0;
     }
 
     m_state = SessionState::Terminating;
-    switchu::FileLog::log(
-        "[app] session=%lu stop reason=%s title=0x%016lX",
-        static_cast<unsigned long>(m_sessionId), reason, m_titleId);
+    if (requestExitOnCaller) {
+        switchu::FileLog::logCommit(
+            "[app] session=%lu stop reason=%s title=0x%016lX caller-thread",
+            static_cast<unsigned long>(m_sessionId), reason, m_titleId);
+    } else {
+        switchu::FileLog::log(
+            "[app] session=%lu stop reason=%s title=0x%016lX",
+            static_cast<unsigned long>(m_sessionId), reason, m_titleId);
+    }
 
-    // RequestExit on a helper thread so a wedged title cannot pin this call
-    // (and the daemon main loop, when terminate runs there) for a minute+.
-    std::atomic<bool> requestDone{false};
     Result requestRc = 0;
-    std::thread requestThread([&]() {
+    bool requestDoneNow = false;
+    std::atomic<bool> requestDone{false};
+    std::thread requestThread;
+    if (requestExitOnCaller) {
+        // 1.5 Close Software issued RequestExit on the daemon main thread.
+        // Fast Close keeps that order while HOME stays up.
+        switchu::FileLog::logCommit("[app] RequestExit begin caller-thread");
         requestRc = appletApplicationRequestExit(&m_application);
+        requestDoneNow = true;
         requestDone.store(true, std::memory_order_release);
-    });
+    } else {
+        // RequestExit on a helper thread so a wedged title cannot pin this call
+        // (and the daemon main loop, when terminate runs there) for a minute+.
+        requestThread = std::thread([&]() {
+            requestRc = appletApplicationRequestExit(&m_application);
+            requestDone.store(true, std::memory_order_release);
+        });
 
-    const std::uint64_t stallStart = armGetSystemTick();
-    while (!requestDone.load(std::memory_order_acquire)) {
-        if (armTicksToNs(armGetSystemTick() - stallStart) >= kRequestExitStallNs)
-            break;
-        svcSleepThread(10'000'000ULL);
+        const std::uint64_t stallStart = armGetSystemTick();
+        while (!requestDone.load(std::memory_order_acquire)) {
+            if (armTicksToNs(armGetSystemTick() - stallStart) >= kRequestExitStallNs)
+                break;
+            svcSleepThread(10'000'000ULL);
+        }
+        requestDoneNow = requestDone.load(std::memory_order_acquire);
     }
 
     bool forcedTerminate = false;
-    if (!requestDone.load(std::memory_order_acquire)) {
+    if (!requestDoneNow) {
         switchu::FileLog::log(
             "[app] RequestExit stall >%lums; forcing terminate",
             static_cast<unsigned long>(kRequestExitStallNs / 1'000'000ULL));
         forcedTerminate = true;
     } else {
-        switchu::FileLog::log("[app] RequestExit rc=0x%X", requestRc);
+        if (requestExitOnCaller) {
+            switchu::FileLog::logCommit("[app] RequestExit rc=0x%X", requestRc);
+        } else {
+            switchu::FileLog::log("[app] RequestExit rc=0x%X", requestRc);
+        }
         Result waitRc = eventWait(&m_application.StateChangedEvent, gracefulTimeoutNs);
         if (waitRc == KERNELRESULT(TimedOut) || R_FAILED(waitRc)) {
             switchu::FileLog::log(
@@ -230,10 +253,12 @@ Result ApplicationSession::stopCurrent(std::uint64_t gracefulTimeoutNs,
         const Result terminateRc = appletApplicationTerminate(&m_application);
         if (R_FAILED(terminateRc)) {
             switchu::FileLog::log("[app] force terminate FAIL rc=0x%X", terminateRc);
-            if (requestDone.load(std::memory_order_acquire))
-                requestThread.join();
-            else
-                requestThread.detach();
+            if (!requestExitOnCaller) {
+                if (requestDone.load(std::memory_order_acquire))
+                    requestThread.join();
+                else
+                    requestThread.detach();
+            }
             closeAccessor();
             m_state = SessionState::Error;
             m_lastResult = terminateRc;
@@ -244,19 +269,27 @@ Result ApplicationSession::stopCurrent(std::uint64_t gracefulTimeoutNs,
         eventWait(&m_application.StateChangedEvent, 1'000'000'000ULL);
     }
 
-    if (requestDone.load(std::memory_order_acquire))
-        requestThread.join();
-    else {
-        // Terminate should unblock the stuck IPC; don't join forever here.
-        switchu::FileLog::log("[app] detaching stalled RequestExit thread");
-        requestThread.detach();
+    if (!requestExitOnCaller) {
+        if (requestDone.load(std::memory_order_acquire))
+            requestThread.join();
+        else {
+            // Terminate should unblock the stuck IPC; don't join forever here.
+            switchu::FileLog::log("[app] detaching stalled RequestExit thread");
+            requestThread.detach();
+        }
     }
 
     appletApplicationJoin(&m_application);
     m_lastExitReason = appletApplicationGetExitReason(&m_application);
-    switchu::FileLog::log("[app] joined exitReason=%d forced=%d",
-                          static_cast<int>(m_lastExitReason),
-                          forcedTerminate ? 1 : 0);
+    if (requestExitOnCaller) {
+        switchu::FileLog::logCommit("[app] joined exitReason=%d forced=%d",
+                                    static_cast<int>(m_lastExitReason),
+                                    forcedTerminate ? 1 : 0);
+    } else {
+        switchu::FileLog::log("[app] joined exitReason=%d forced=%d",
+                              static_cast<int>(m_lastExitReason),
+                              forcedTerminate ? 1 : 0);
+    }
     resetToIdle();
 
     // RequestExit can fail when the application has already started exiting;
@@ -376,6 +409,14 @@ Result ApplicationSession::terminate() {
     return stopCurrent(kGracefulExitTimeoutNs, "explicit-terminate");
 }
 
+Result ApplicationSession::terminateInPlace() {
+    if (!isRunning() && !appletApplicationActive(&m_application)) {
+        resetToIdle();
+        return 0;
+    }
+    return stopCurrent(kGracefulExitTimeoutNs, "fast-close", true);
+}
+
 Result ApplicationSession::areLibraryAppletsLeft(bool* out) {
     if (!out)
         return MAKERESULT(Module_Libnx, 0xFC);
@@ -431,6 +472,7 @@ Event* stateChangedEvent() { return session().stateChangedEvent(); }
 Result launch(std::uint64_t titleId, AccountUid uid) { return session().launch(titleId, uid); }
 Result resume() { return session().resume(); }
 Result terminate() { return session().terminate(); }
+Result terminateInPlace() { return session().terminateInPlace(); }
 Result areLibraryAppletsLeft(bool* out) { return session().areLibraryAppletsLeft(out); }
 Result requestExitLibraryAppletOrTerminate(std::uint64_t timeoutNs) {
     return session().requestExitLibraryAppletOrTerminate(timeoutNs);

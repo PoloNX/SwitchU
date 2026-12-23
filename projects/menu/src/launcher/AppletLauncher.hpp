@@ -30,7 +30,7 @@ public:
 
     void launchApplication(uint64_t titleId, AccountUid uid);
     void resumeApplication();
-    void terminateApplication();
+    void terminateApplication(bool fastClose = false);
 
     void checkRunningApplication();
 

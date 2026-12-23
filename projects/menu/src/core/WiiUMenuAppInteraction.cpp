@@ -2112,7 +2112,7 @@ void WiiUMenuApp::tickPendingCloseSoftwareTerminate() {
     --m_pendingCloseSoftwareTerminateFrames;
     if (m_pendingCloseSoftwareTerminateFrames > 0)
         return;
-    m_launcher.terminateApplication();
+    m_launcher.terminateApplication(m_config.fastCloseSoftware);
 }
 
 void WiiUMenuApp::closeActiveOverlays(bool closeFolders) {
