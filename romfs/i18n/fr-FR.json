@@ -564,6 +564,8 @@
     "color_pink": "Rose",
     "color_purple": "Violet",
     "color_gray": "Gris",
+    "color_teal": "Sarcelle",
+    "color_brown": "Marron",
     "size": "Taille du dossier",
     "size_desc": "Modifie la taille et le nombre d’icônes affichées dans ce dossier.",
     "size_small": "Petit",

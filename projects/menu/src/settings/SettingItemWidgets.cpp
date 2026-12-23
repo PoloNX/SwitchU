@@ -310,8 +310,8 @@ protected:
         syncCommon();
 
         nxui::Rect row = rect();
-        const float hInset = m_item.halfWidth ? 10.f : kHorizontalInset;
-        const float colGap = m_item.halfWidth ? 10.f : kColumnGap;
+        const float hInset = m_item.gridCell() ? 10.f : kHorizontalInset;
+        const float colGap = m_item.gridCell() ? 10.f : kColumnGap;
         const float indent = std::max(0, m_item.indentLevel) * kIndentStep;
         float innerX = row.x + hInset + indent;
         float innerW = std::max(0.f, row.width - hInset * 2.f - indent);
@@ -370,7 +370,7 @@ protected:
         m_left->setRect(leftRect);
         m_right->setRect(rightRect);
 
-        const bool singleLineDesc = (m_item.indentLevel > 0 || m_item.halfWidth
+        const bool singleLineDesc = (m_item.indentLevel > 0 || m_item.gridCell()
                                      || m_item.compactRow);
         if (m_cachedShowDesc && smallFont()) {
             // Indented tree children & half-width cards stay one line so more options fit on screen.
@@ -389,7 +389,7 @@ protected:
                 : m_desc->measureWrappedText(std::max(1.f, leftRect.width));
         }
 
-        if (m_item.halfWidth && !m_item.wrapLabel && font()) {
+        if (m_item.gridCell() && !m_item.wrapLabel && font()) {
             const std::string fittedLabel = fitTextToWidth(
                 font(), m_item.label, 0.94f, std::max(1.f, leftRect.width));
             if (fittedLabel != m_label->text()) {
@@ -402,12 +402,21 @@ protected:
         float totalTextH = m_labelMeasure.y;
         if (m_cachedShowDesc)
             totalTextH += kLabelGap + m_descMeasure.y;
+        // Section titles are vertically centered from the measured ink box.
+        // Live labels such as "Folder color · Gray" grow when a descender
+        // appears, which would otherwise nudge the title up and down.
+        if (m_item.type == SettingsScreen::ItemType::Section && font()) {
+            totalTextH = std::max(totalTextH,
+                                  font()->measure("Ag").y * m_label->scale());
+        }
         // Keep a little air above/below the title+subtitle stack inside the row.
         const float vPad = m_cachedShowDesc ? kTextPadY : 0.f;
         float textTop = leftRect.y + vPad
             + std::max(0.f, (leftRect.height - vPad * 2.f - totalTextH) * 0.5f);
 
-        m_label->setRect({leftRect.x, textTop, leftRect.width, m_labelMeasure.y});
+        const float labelH = (m_item.type == SettingsScreen::ItemType::Section)
+            ? totalTextH : m_labelMeasure.y;
+        m_label->setRect({leftRect.x, textTop, leftRect.width, labelH});
         if (m_cachedShowDesc) {
             m_desc->setRect({leftRect.x, textTop + m_labelMeasure.y + kLabelGap,
                              leftRect.width, m_descMeasure.y});
@@ -837,11 +846,24 @@ private:
     }
     float alpha() const { return opacity(); }
 
+    bool colorSwatch() const { return m_item.showPreviewColor; }
+
     void layoutChildren() {
         const nxui::Rect row = rect();
         const float indent = std::max(0, m_item.indentLevel) * 28.f;
-        float x = row.x + kPadX + indent;
+        const float padX = colorSwatch() ? 6.f : kPadX;
+        float x = row.x + padX + indent;
         const float midY = row.y + row.height * 0.5f;
+
+        if (colorSwatch()) {
+            // Disc-only chips: names stay on the item for accessibility.
+            m_label->setVisible(false);
+            m_desc->setVisible(false);
+            m_label->setRect({row.x, row.y, 0.f, 0.f});
+            m_desc->setRect({row.x, row.y, 0.f, 0.f});
+            return;
+        }
+        m_label->setVisible(true);
 
         x += kRadio + kRadioGap;
         const bool showPreview = m_item.previewSpanCols > 0 && m_item.previewSpanRows > 0;
@@ -853,6 +875,8 @@ private:
             m_label->setFont(font());
         if (smallFont())
             m_desc->setFont(smallFont());
+        m_label->setScale(0.94f);
+        m_label->setHAlign(nxui::Label::HAlign::Left);
         m_label->setText(m_item.label);
         m_label->setOpacity(alpha());
         m_desc->setOpacity(alpha() * 0.92f);
@@ -896,6 +920,24 @@ private:
             : nxui::Color(0.55f, 0.55f, 0.6f, 0.55f * a);
         const float midY = row.y + row.height * 0.5f;
         float x = row.x + kPadX + indent;
+
+        if (colorSwatch()) {
+            const float radioT = std::clamp(m_item.anim01, 0.f, 1.f);
+            const float radius = std::min(12.5f, std::min(row.width, row.height) * 0.30f);
+            const nxui::Vec2 center{row.x + row.width * 0.5f, row.y + row.height * 0.5f};
+            const nxui::Color gap = t
+                ? t->panelBase.withAlpha(0.96f * a)
+                : nxui::Color(0.08f, 0.10f, 0.14f, 0.96f * a);
+            ren.drawCircle(center, radius + 1.4f, nxui::Color(0.f, 0.f, 0.f, 0.34f * a), 32);
+            ren.drawCircle(center, radius, m_item.previewColor.withAlpha(a), 32);
+            if (radioT > 0.01f) {
+                const float ringR = radius + 4.2f;
+                ren.drawCircle(center, ringR, accent.withAlpha(a * radioT), 32);
+                ren.drawCircle(center, ringR - 2.0f, gap, 32);
+                ren.drawCircle(center, radius, m_item.previewColor.withAlpha(a), 32);
+            }
+            return;
+        }
 
         // Radio (rounded-rect ring — Renderer has no circle stroke helper).
         const float radioT = std::clamp(m_item.anim01, 0.f, 1.f);
