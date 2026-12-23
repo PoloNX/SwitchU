@@ -255,8 +255,10 @@ private:
     void handleAlbumAction();
     void launchAlbumAppletMode();
     void launchAlbumFullRamMode();
+    void launchAlbumNativeMode();
     void showAlbumActionMenu();
     void showAlbumSettingsDialog();
+    nxui::Widget* albumUiAnchor();
     std::uint64_t resolveAlbumFullRamDonorTitleId() const;
     void showWidgetTypeMenu(int targetSlot, const nxui::Rect& anchor);
     void showWidgetSizeMenu(int targetSlot, const nxui::Rect& anchor,
@@ -663,6 +665,7 @@ private:
     std::vector<ThemeShopScreen::ThemeShopEntry> buildThemeShopEntries();
     std::vector<ThemeShopScreen::ThemeShopEntry> buildIconPackEntries();
     std::string resolvedIconPackId() const;
+    void persistMissingIconPackHeal();
     std::string iconsDirectoryForPack(const std::string& packId) const;
     void applyIconPack(const std::string& packId);
     void syncColourIconContrast();

@@ -15,7 +15,7 @@ inline constexpr int kFolderStyleTab = 3;
 inline constexpr int kFolderStyleRing = 4;
 inline constexpr int kFolderStyleManila = 5;
 inline constexpr int kFolderStyleLabel = 6;
-inline constexpr int kFolderStyleNone = 7; // Tile-like: no folder chrome
+inline constexpr int kFolderStyleNone = 7; // Draw as a regular title tile
 inline constexpr int kFolderStyleCount = 8;
 inline constexpr int kDefaultFolderStyle = kFolderStyleClassic;
 
@@ -48,7 +48,8 @@ inline constexpr std::size_t maxFolderSlots(int sizeIndex) {
 
 inline bool folderStyleSupportsCover(int styleIndex) {
     // Classic keeps the nine-cell schematic unless peeks/custom faces win.
-    // None is a regular tile — covers/peeks are the face when available.
+    // None is a regular title tile — the face is custom folder art or the
+    // first member, never a peek mosaic.
     return styleIndex != kFolderStyleClassic;
 }
 

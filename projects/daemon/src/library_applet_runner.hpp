@@ -23,6 +23,9 @@ struct LibraryAppletRequest {
     void* output = nullptr;
     std::size_t outputSize = 0;
     std::size_t* outputTransferSize = nullptr;
+    // Called once after the applet process has started. Used to release a
+    // temporary override-key hold for the native Album launch.
+    void (*onStarted)() = nullptr;
 };
 
 using LibraryAppletPump = void (*)();

@@ -364,8 +364,8 @@
       "not_connected": "Not connected",
       "wifi": "WiFi",
       "wifi_desc": "Enable or disable WiFi.",
-      "auto_app_download": "Auto App Download",
-      "auto_app_download_desc": "Automatically download updates for installed games.",
+      "auto_app_download": "Nintendo Auto Download",
+      "auto_app_download_desc": "Stock Nintendo setting. Game updates download over Nintendo Network, not SwitchU.",
       "mac_address": "MAC Address",
       "dns": "DNS",
       "dns_auto": "Auto (DHCP)"
@@ -1327,7 +1327,8 @@
   "album": {
     "settings": {
       "choose": "Choose default Album action.",
-      "notes": "Hold R + Album to open the original Nintendo Album.\nHold touch on Album at any time for the quick menu."
+      "notes": "Hold R + Album opens Nintendo Album from any default.\nHold touch on Album at any time for the quick menu.",
+      "native": "Open Nintendo Album"
     }
   }
 }

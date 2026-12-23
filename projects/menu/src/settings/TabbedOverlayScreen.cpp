@@ -828,9 +828,15 @@ float TabbedOverlayScreen::itemHeight(const SettingItem& item, float contentWidt
     // Tree children & 2-column cards: shorter rows so more fit in view.
     const bool compactChild = item.indentLevel > 0 || item.gridCell() || item.compactRow;
     // Choice rows need room for radio + wireframe beside the title stack.
-    float height = item.type == ItemType::Choice ? 78.f
+    // Compact radios without a span preview (Album defaults) use the short row.
+    const bool choicePreview = item.type == ItemType::Choice
+        && item.previewSpanCols > 0 && item.previewSpanRows > 0;
+    const bool compactChoice = item.type == ItemType::Choice
+        && item.compactRow && !choicePreview;
+    float height = item.type == ItemType::Choice ? (compactChoice ? 54.f : 78.f)
         : (compactChild ? (item.compactRow ? 58.f : 54.f) : kRowHeight);
-    const float trailingReserve = item.type == ItemType::Choice ? 148.f : 104.f;
+    const float trailingReserve = item.type == ItemType::Choice
+        ? (choicePreview ? 148.f : 72.f) : 104.f;
     const float labelWidth = std::max(1.f, contentWidth - trailingReserve
         - static_cast<float>(std::max(0, item.indentLevel)) * 28.f);
     if (item.wrapLabel || item.label.find('\n') != std::string::npos) {

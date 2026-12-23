@@ -78,7 +78,8 @@ struct AppConfig {
     bool  webClockSyncEnabled = false;
     // Quiet GitHub release check on boot + About → Check for updates.
     bool  checkForUpdatesEnabled = true;
-    // Album sidebar button default: 0 = Applet Mode, 1 = Full RAM, 2 = Show menu.
+    // Album sidebar button default: 0 = Applet Mode, 1 = Full RAM, 2 = Show menu,
+    // 3 = Nintendo Album.
     int   albumAction = 2;
     // Game Options -> Folders tab sort: 0=A-Z, 1=Z-A, 2=Selected first,
     // 3=Most titles, 4=Fewest titles, 5=Created.
