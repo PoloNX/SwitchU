@@ -29,12 +29,12 @@ FolderOptionsScreen::FolderOptionsScreen()
 
 void FolderOptionsScreen::setFolder(const FolderInfo& info) {
     m_folder = info;
-    m_folder.colorIndex = std::clamp(m_folder.colorIndex, 0, 7);
+    m_folder.colorIndex = std::clamp(m_folder.colorIndex, 0,
+                                    switchu::folders::kFolderColorMaxIndex);
     m_folder.sizeIndex = std::clamp(m_folder.sizeIndex, 0, 2);
     m_folder.tileSizeIndex = std::clamp(m_folder.tileSizeIndex, 0,
                                         steamgriddb::slots::kGameTileSizeCount - 1);
-    m_folder.styleIndex = std::clamp(m_folder.styleIndex, 0,
-                                     switchu::folders::kFolderStyleCount - 1);
+    m_folder.styleIndex = switchu::folders::normalizeFolderStyle(m_folder.styleIndex);
     m_folder.defaultViewIndex = std::clamp(m_folder.defaultViewIndex, 0, 2);
     m_tabs.clear();
     m_cachedTabContentWidgets.clear();
@@ -102,6 +102,7 @@ void FolderOptionsScreen::buildTabs() {
         "folder.default_view_desc",
         "Layout used when any folder is opened.");
     defaultView.type = ItemType::Selector;
+    defaultView.compactRow = true;
     defaultView.options = {
         i18n.tr("folder.default_view_auto", "Auto"),
         i18n.tr("folder.default_view_grid", "Grid"),
@@ -114,32 +115,12 @@ void FolderOptionsScreen::buildTabs() {
     };
     appearance.items.push_back(std::move(defaultView));
 
-    SettingItem color;
-    color.label = i18n.tr("folder.color", "Folder color");
-    color.description = i18n.tr("folder.color_desc", "Choose the color used by this folder.");
-    color.type = ItemType::Selector;
-    color.options = {
-        i18n.tr("folder.color_blue", "Blue"),
-        i18n.tr("folder.color_green", "Green"),
-        i18n.tr("folder.color_yellow", "Yellow"),
-        i18n.tr("folder.color_orange", "Orange"),
-        i18n.tr("folder.color_red", "Red"),
-        i18n.tr("folder.color_pink", "Pink"),
-        i18n.tr("folder.color_purple", "Purple"),
-        i18n.tr("folder.color_gray", "Gray"),
-    };
-    color.intVal = m_folder.colorIndex;
-    color.onChange = [this](SettingItem& self) {
-        m_folder.colorIndex = std::clamp(self.intVal, 0, 7);
-        if (m_colorCb) m_colorCb(m_folder.colorIndex);
-    };
-    appearance.items.push_back(std::move(color));
-
     SettingItem size;
     size.label = i18n.tr("folder.size", "Folder size");
     size.description = i18n.tr(
         "folder.size_desc", "Changes the size and number of icons.");
     size.type = ItemType::Selector;
+    size.compactRow = true;
     size.options = {
         i18n.tr("folder.size_small", "Small"),
         i18n.tr("folder.size_medium", "Medium"),
@@ -158,23 +139,24 @@ void FolderOptionsScreen::buildTabs() {
         "folder.style_desc",
         "Change look and feel (of all folders)");
     style.type = ItemType::Selector;
+    style.compactRow = true;
     style.options = {
         i18n.tr("folder.style_none", "None"),
         i18n.tr("folder.style_classic", "Classic"),
         i18n.tr("folder.style_simple", "Simple"),
         i18n.tr("folder.style_minimal", "Minimal"),
-        i18n.tr("folder.style_tab", "Tab"),
         i18n.tr("folder.style_ring", "Ring"),
         i18n.tr("folder.style_manila", "Manila"),
         i18n.tr("folder.style_label", "Label"),
+        i18n.tr("folder.style_stack", "Stack"),
+        i18n.tr("folder.style_spine", "Spine"),
     };
     style.intVal = switchu::folders::folderStyleToUiIndex(m_folder.styleIndex);
     style.cycleOnLeftRight = true;
     style.previewDropdownHover = true;
     auto applyStyleIndex = [this](SettingItem& self) {
-        m_folder.styleIndex = switchu::folders::folderStyleFromUiIndex(self.intVal);
-        m_folder.styleIndex = std::clamp(m_folder.styleIndex, 0,
-                                         switchu::folders::kFolderStyleCount - 1);
+        m_folder.styleIndex = switchu::folders::normalizeFolderStyle(
+            switchu::folders::folderStyleFromUiIndex(self.intVal));
     };
     style.onPreview = [this, applyStyleIndex](SettingItem& self) {
         applyStyleIndex(self);
@@ -193,6 +175,7 @@ void FolderOptionsScreen::buildTabs() {
         "folder.show_cover_desc",
         "Show first apps icon on folders.");
     cover.type = ItemType::Toggle;
+    cover.compactRow = true;
     cover.boolVal = m_folder.showCover;
     cover.anim01 = cover.boolVal ? 1.f : 0.f;
     cover.onChange = [this](SettingItem& self) {
@@ -200,6 +183,63 @@ void FolderOptionsScreen::buildTabs() {
         if (m_coverCb) m_coverCb(m_folder.showCover);
     };
     appearance.items.push_back(std::move(cover));
+
+    SettingItem colorSection;
+    colorSection.type = ItemType::Section;
+    colorSection.label = i18n.tr("folder.color", "Folder color");
+    appearance.items.push_back(std::move(colorSection));
+
+    struct ColorChoice {
+        const char* key;
+        const char* fallback;
+    };
+    static constexpr ColorChoice kColors[] = {
+        {"folder.color_blue", "Blue"},
+        {"folder.color_green", "Green"},
+        {"folder.color_yellow", "Yellow"},
+        {"folder.color_orange", "Orange"},
+        {"folder.color_red", "Red"},
+        {"folder.color_pink", "Pink"},
+        {"folder.color_purple", "Purple"},
+        {"folder.color_gray", "Gray"},
+        {"folder.color_teal", "Teal"},
+        {"folder.color_brown", "Brown"},
+    };
+    const int selectedColor = std::clamp(m_folder.colorIndex, 0,
+                                         switchu::folders::kFolderColorMaxIndex);
+    appearance.items.back().label =
+        i18n.tr("folder.color", "Folder color") + "  ·  "
+        + i18n.tr(kColors[selectedColor].key, kColors[selectedColor].fallback);
+    for (int i = 0; i < switchu::folders::kFolderColorCount; ++i) {
+        SettingItem choice;
+        choice.type = ItemType::Choice;
+        choice.choiceGroup = "folder_color";
+        choice.gridColumns = 5;
+        choice.compactRow = true;
+        choice.showPreviewColor = true;
+        choice.previewColor = switchu::folders::colorForIndex(i);
+        choice.label = i18n.tr(kColors[i].key, kColors[i].fallback);
+        choice.intVal = i;
+        choice.boolVal = (i == selectedColor);
+        choice.anim01 = choice.boolVal ? 1.f : 0.f;
+        choice.onChange = [this](SettingItem& self) {
+            m_folder.colorIndex = std::clamp(
+                self.intVal, 0, switchu::folders::kFolderColorMaxIndex);
+            if (m_colorCb) m_colorCb(m_folder.colorIndex);
+            if (m_tabIndex >= 0 && m_tabIndex < (int)m_tabs.size()) {
+                auto& i18nNow = nxui::I18n::instance();
+                for (auto& row : m_tabs[m_tabIndex].items) {
+                    if (row.type == ItemType::Section
+                        && row.label.find(i18nNow.tr("folder.color", "Folder color")) == 0) {
+                        row.label = i18nNow.tr("folder.color", "Folder color") + "  ·  "
+                            + self.label;
+                        break;
+                    }
+                }
+            }
+        };
+        appearance.items.push_back(std::move(choice));
+    }
     m_tabs.push_back(std::move(appearance));
 
     Tab tile;

@@ -77,6 +77,8 @@ Result runLibraryApplet(const LibraryAppletRequest& request,
         return rc;
     }
     guard.started = true;
+    if (request.onStarted)
+        request.onStarted();
 
     bool exitWasRequested = false;
     while (appletHolderActive(&guard.holder) &&

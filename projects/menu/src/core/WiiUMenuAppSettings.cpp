@@ -1807,7 +1807,7 @@ void WiiUMenuApp::fillFolderOptionsInfo(FolderOptionsScreen::FolderInfo& info,
     info.itemCount = static_cast<int>(folder.titleCount());
     info.colorIndex = folder.colorIndex;
     info.sizeIndex = folder.sizeIndex;
-    info.styleIndex = m_config.folderStyle;
+    info.styleIndex = switchu::folders::normalizeFolderStyle(m_config.folderStyle);
     info.defaultViewIndex = std::clamp(m_config.folderDefaultView, 0, 2);
     info.showCover = m_config.folderShowCover;
     const auto tile = gameGridSize(pseudo, AppLayoutMode::Grid);
@@ -4603,6 +4603,25 @@ std::string WiiUMenuApp::resolvedIconPackId() const {
     return normalized;
 }
 
+void WiiUMenuApp::persistMissingIconPackHeal() {
+    const std::string configured = m_config.iconPack.empty()
+        ? switchu::icons::kDefaultPackId : m_config.iconPack;
+    if (configured == switchu::icons::kDefaultPackId)
+        return;
+    const std::string normalized = switchu::icons::isThemePackId(configured)
+        ? switchu::icons::makeThemePackId(configured)
+        : configured;
+    if (!switchu::icons::resolvePackIconsDirectory(SD_ASSETS, normalized).empty())
+        return;
+    // Skip the rewrite if Default is unreachable too (SD/romfs not ready).
+    if (switchu::icons::resolvePackIconsDirectory(
+            SD_ASSETS, switchu::icons::kDefaultPackId).empty())
+        return;
+    DebugLog::log("[icon-pack] missing pack=%s; saved default", configured.c_str());
+    m_config.iconPack = switchu::icons::kDefaultPackId;
+    m_config.save();
+}
+
 std::string WiiUMenuApp::iconsDirectoryForPack(const std::string& packId) const {
     const std::string id = switchu::icons::isThemePackId(packId)
         ? switchu::icons::makeThemePackId(packId) : packId;
@@ -4785,6 +4804,7 @@ std::string WiiUMenuApp::resolveActiveIconGlyphPath(const char* fileName) const 
 }
 
 void WiiUMenuApp::reloadSidebarIcons() {
+    persistMissingIconPackHeal();
     const std::string packId = resolvedIconPackId();
     // Theme packs resolve to their on-disk icons dir; SD packs leave this empty
     // and SidebarManager loads from icons/<packId>/ via packId.

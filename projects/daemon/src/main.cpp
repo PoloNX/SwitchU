@@ -1,5 +1,6 @@
 
 #include <switch.h>
+#include <switch/services/hiddbg.h>
 #include <switch/applets/friends_la.h>
 #include <cstdlib>
 #include <switchu/smi_protocol.hpp>
@@ -21,6 +22,7 @@
 #include <mutex>
 #include <vector>
 #include <string>
+#include <cctype>
 #include <utility>
 #include <algorithm>
 #include <cstdint>
@@ -2458,7 +2460,8 @@ static bool consumeForegroundAppletHomeRequest() {
 
 static Result launchLibraryApplet(AppletId id, const char* name,
                                   const void* inData = nullptr, size_t inDataSize = 0,
-                                  u32 libAppletVersion = 0) {
+                                  u32 libAppletVersion = 0,
+                                  void (*onStarted)() = nullptr) {
     switchu::FileLog::log("[applet] launching %s id=0x%X version=0x%X in=%zu",
                           name, (u32)id, libAppletVersion, inDataSize);
     Result fgRc = appletRequestToGetForeground();
@@ -2475,12 +2478,164 @@ static Result launchLibraryApplet(AppletId id, const char* name,
         .playStartupSound = true,
         .inputs = inData && inDataSize ? &input : nullptr,
         .inputCount = inData && inDataSize ? 1U : 0U,
+        .onStarted = onStarted,
     };
     const Result rc = daemon::runLibraryApplet(
         request, pumpForegroundAppletMessages,
         consumeForegroundAppletHomeRequest);
     g_foregroundAppletActive = false;
     return rc;
+}
+
+// fsp-ldr allows one session, and ldr already holds it. Mounting the stock
+// Album ExeFS from this process fails with 0x615. Native Album instead holds
+// Atmosphere's override key only until the Album process has started.
+static bool g_nativeAlbumHiddbg = false;
+static bool g_nativeAlbumHdls = false;
+static bool g_nativeAlbumPad = false;
+static HiddbgHdlsSessionId g_nativeAlbumHdlsSession = {};
+static HiddbgHdlsHandle g_nativeAlbumHdlsHandle = {};
+alignas(0x1000) static u8 g_nativeAlbumHdlsBuffer[0x1000];
+
+static std::string trimCopy(std::string value) {
+    while (!value.empty() && (value.front() == ' ' || value.front() == '\t' || value.front() == '\r'))
+        value.erase(value.begin());
+    while (!value.empty() && (value.back() == ' ' || value.back() == '\t' || value.back() == '\r'))
+        value.pop_back();
+    return value;
+}
+
+static u64 albumOverrideButton(const std::string& name) {
+    if (name == "A") return HidNpadButton_A;
+    if (name == "B") return HidNpadButton_B;
+    if (name == "X") return HidNpadButton_X;
+    if (name == "Y") return HidNpadButton_Y;
+    if (name == "L") return HidNpadButton_L;
+    if (name == "R") return HidNpadButton_R;
+    if (name == "ZL") return HidNpadButton_ZL;
+    if (name == "ZR") return HidNpadButton_ZR;
+    if (name == "PLUS") return HidNpadButton_Plus;
+    if (name == "MINUS") return HidNpadButton_Minus;
+    return HidNpadButton_R;
+}
+
+// Returns true when Atmosphere opens hbmenu for Album unless the override key
+// is held. That is the stock `!R` default.
+static bool albumNeedsOverrideKeyHeld(u64* keyOut) {
+    bool overrideByDefault = true;
+    u64 key = HidNpadButton_R;
+    u64 programId = smi::kMenuTakeoverProgramId;
+    std::ifstream in("sdmc:/atmosphere/config/override_config.ini");
+    if (in) {
+        std::string line;
+        bool inHbl = false;
+        while (std::getline(in, line)) {
+            line = trimCopy(line);
+            if (line.empty() || line[0] == ';' || line[0] == '#')
+                continue;
+            if (line.front() == '[' && line.back() == ']') {
+                std::string section = line.substr(1, line.size() - 2);
+                for (char& ch : section)
+                    ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+                inHbl = section == "hbl_config";
+                continue;
+            }
+            if (!inHbl)
+                continue;
+            const auto eq = line.find('=');
+            if (eq == std::string::npos)
+                continue;
+            std::string name = trimCopy(line.substr(0, eq));
+            std::string value = trimCopy(line.substr(eq + 1));
+            for (char& ch : name)
+                ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+            if (name == "program_id" || name == "title_id" || name == "program_id_0") {
+                programId = std::strtoull(value.c_str(), nullptr, 16);
+            } else if (name == "override_key" || name == "override_key_0") {
+                overrideByDefault = !value.empty() && value.front() == '!';
+                std::string button = overrideByDefault ? value.substr(1) : value;
+                for (char& ch : button)
+                    ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+                key = albumOverrideButton(trimCopy(button));
+            }
+        }
+    }
+    if (keyOut)
+        *keyOut = key;
+    // A different HBL title means Album already launches as the stock applet.
+    if (programId != smi::kMenuTakeoverProgramId)
+        return false;
+    return overrideByDefault;
+}
+
+static void releaseNativeAlbumKeyHold() {
+    if (g_nativeAlbumPad) {
+        hiddbgDetachHdlsVirtualDevice(g_nativeAlbumHdlsHandle);
+        g_nativeAlbumPad = false;
+        g_nativeAlbumHdlsHandle = {};
+    }
+    if (g_nativeAlbumHdls) {
+        hiddbgReleaseHdlsWorkBuffer(g_nativeAlbumHdlsSession);
+        g_nativeAlbumHdls = false;
+        g_nativeAlbumHdlsSession = {};
+    }
+    if (g_nativeAlbumHiddbg) {
+        hiddbgExit();
+        g_nativeAlbumHiddbg = false;
+    }
+}
+
+static Result holdNativeAlbumOverrideKey() {
+    releaseNativeAlbumKeyHold();
+    u64 key = HidNpadButton_R;
+    if (!albumNeedsOverrideKeyHeld(&key)) {
+        switchu::FileLog::log("[album] native launch needs no override key");
+        return 0;
+    }
+
+    Result rc = hiddbgInitialize();
+    if (R_FAILED(rc)) {
+        switchu::FileLog::log("[album] hiddbgInitialize FAIL: 0x%X", rc);
+        return rc;
+    }
+    g_nativeAlbumHiddbg = true;
+
+    rc = hiddbgAttachHdlsWorkBuffer(&g_nativeAlbumHdlsSession,
+                                    g_nativeAlbumHdlsBuffer,
+                                    sizeof(g_nativeAlbumHdlsBuffer));
+    if (R_FAILED(rc)) {
+        switchu::FileLog::log("[album] Hdls work buffer FAIL: 0x%X", rc);
+        releaseNativeAlbumKeyHold();
+        return rc;
+    }
+    g_nativeAlbumHdls = true;
+
+    HiddbgHdlsDeviceInfo info{};
+    info.deviceType = HidDeviceType_FullKey3;
+    info.npadInterfaceType = HidNpadInterfaceType_Bluetooth;
+    rc = hiddbgAttachHdlsVirtualDevice(&g_nativeAlbumHdlsHandle, &info);
+    if (R_FAILED(rc)) {
+        switchu::FileLog::log("[album] Hdls virtual pad FAIL: 0x%X", rc);
+        releaseNativeAlbumKeyHold();
+        return rc;
+    }
+    g_nativeAlbumPad = true;
+
+    HiddbgHdlsState state{};
+    state.battery_level = 4;
+    state.flags = BIT(0);
+    state.buttons = key;
+    rc = hiddbgSetHdlsState(g_nativeAlbumHdlsHandle, &state);
+    if (R_FAILED(rc)) {
+        switchu::FileLog::log("[album] Hdls state FAIL: 0x%X", rc);
+        releaseNativeAlbumKeyHold();
+        return rc;
+    }
+    // Give HID a moment to publish the virtual pad before Album starts.
+    svcSleepThread(80'000'000ULL);
+    switchu::FileLog::log("[album] holding override key 0x%llX for native Album",
+                          static_cast<unsigned long long>(key));
+    return 0;
 }
 
 static u32 controllerAppletVersion() {
@@ -2790,6 +2945,17 @@ static void handleMenuCommand() {
             recordOperationResult(requestId, msg, result);
         }
         switchu::FileLog::log("[smi] queued album launch (actions=%zu)", g_actionQueue.size());
+        break;
+
+    case smi::SystemMessage::LaunchNativeAlbum:
+        {
+            daemon::SystemAction action{};
+            action.type = daemon::SystemActionType::OpenNativeAlbum;
+            action.requestId = requestId;
+            result = g_actionQueue.enqueue(action);
+            recordOperationResult(requestId, msg, result);
+        }
+        switchu::FileLog::log("[smi] queued Nintendo Album launch (actions=%zu)", g_actionQueue.size());
         break;
 
     case smi::SystemMessage::LaunchMiiEditor:
@@ -3239,17 +3405,33 @@ static bool handleAction(daemon::SystemAction& action) {
             return true;
         }
 
-        case daemon::SystemActionType::OpenAlbum: {
+        case daemon::SystemActionType::OpenAlbum:
+        case daemon::SystemActionType::OpenNativeAlbum: {
+            const bool native = action.type == daemon::SystemActionType::OpenNativeAlbum;
+            const auto message = native ? smi::SystemMessage::LaunchNativeAlbum
+                                        : smi::SystemMessage::LaunchAlbum;
+            Result rc = 0;
+            if (native) {
+                rc = holdNativeAlbumOverrideKey();
+                if (R_FAILED(rc)) {
+                    recordOperationResult(action.requestId, message, rc);
+                    relaunchMenuAfterApplet("Nintendo Album");
+                    return true;
+                }
+            }
             const u8 albumArg = AlbumLaArg_ShowAllAlbumFilesForHomeMenu;
-            Result rc = launchLibraryApplet(AppletId_LibraryAppletPhotoViewer,
-                                            "Album",
-                                            &albumArg,
-                                            sizeof(albumArg),
-                                            0x10000);
-            recordOperationResult(action.requestId, smi::SystemMessage::LaunchAlbum, rc);
+            rc = launchLibraryApplet(AppletId_LibraryAppletPhotoViewer,
+                                     native ? "NintendoAlbum" : "Album",
+                                     &albumArg,
+                                     sizeof(albumArg),
+                                     0x10000,
+                                     native ? releaseNativeAlbumKeyHold : nullptr);
+            if (native)
+                releaseNativeAlbumKeyHold();
+            recordOperationResult(action.requestId, message, rc);
             if (R_FAILED(rc))
                 switchu::FileLog::log("[action] album FAIL: 0x%X", rc);
-            relaunchMenuAfterApplet("Album");
+            relaunchMenuAfterApplet(native ? "Nintendo Album" : "Album");
             return true;
         }
 

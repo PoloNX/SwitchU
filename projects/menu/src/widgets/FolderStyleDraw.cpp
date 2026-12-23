@@ -276,7 +276,7 @@ void drawFolderStyle(const FolderStyleDrawArgs& args) {
     const bool poster = args.posterAspect;
     const float sliceH = std::max(4.f, shell.height * 0.09f);
     const ThemeShell theme = themeShell(args.themeMode, opacity);
-    const int style = std::clamp(args.styleIndex, 0, kFolderStyleCount - 1);
+    const int style = normalizeFolderStyle(args.styleIndex);
     const nxui::Texture* cover = (args.cover && args.cover->valid()) ? args.cover : nullptr;
     const bool peekComposite = args.coverIsPeekComposite && cover;
     int peekCount = std::clamp(args.peekCoverCount, 0, kFolderPeekMax);
@@ -439,30 +439,15 @@ void drawFolderStyle(const FolderStyleDrawArgs& args) {
     };
 
     if (style == kFolderStyleNone) {
-        // Look like a normal game tile: full-bleed art or accent plate, no
-        // folder chrome (caps / tabs / manila / classic mosaic).
-        ren.drawRoundedRect(shell, theme.fill, shellRadius);
-        ren.drawRoundedRect(shell,
-                            accent.withAlpha((theme.light ? 0.10f : 0.14f) * opacity),
-                            shellRadius);
-        if (useCover) {
-            const float topPad = 4.f * s;
-            const float bottomPad = named ? namedGutter : 4.f * s;
-            const float visualBottom = drawArtInHost(inner, topPad, bottomPad);
-            if (named) {
-                const float nameBottom =
-                    inner.y + topPad
-                    + std::max(18.f, inner.height - topPad - bottomPad) + namedGutter;
-                drawCoverName(visualBottom, nameBottom, shell.x, shell.width, true);
-            }
+        // Title-like preview: full-bleed face, no folder plate / peeks / name.
+        if (cover) {
+            ren.drawTextureRounded(cover, shell, shellRadius,
+                                   nxui::Color::white().withAlpha(opacity));
+        } else if (args.schematicPlaceholder) {
+            drawCoverPlaceholder(ren, shell, accent, shellRadius, opacity);
         } else if (named) {
-            drawCenteredName(true, namePref, nameMin, 0.52f);
-        } else if (!args.schematicPlaceholder) {
-            drawEmptyGlyph(ren, inner, accent, opacity);
+            drawCenteredName(false, namePref, nameMin, 0.52f);
         }
-        ren.drawRoundedRectOutline(inner, theme.outline, innerRadius, 1.5f * s);
-        if (args.focused)
-            drawFocus(ren, shell, shellRadius, accent, s, opacity);
         return;
     }
 
@@ -540,23 +525,93 @@ void drawFolderStyle(const FolderStyleDrawArgs& args) {
         return;
     }
 
+    if (style == kFolderStyleStack) {
+        const float step = std::clamp(std::min(shell.width, shell.height) * 0.055f,
+                                      4.f * s, 9.f * s);
+        const float cardW = std::max(18.f, shell.width - step * 2.f);
+        const float cardH = std::max(18.f, shell.height - step * 2.f);
+        const float cardR = std::max(8.f, shellRadius - 2.f * s);
+        const nxui::Rect back{shell.x + step * 2.f, shell.y, cardW, cardH};
+        const nxui::Rect mid{shell.x + step, shell.y + step, cardW, cardH};
+        const nxui::Rect front{shell.x, shell.y + step * 2.f, cardW, cardH};
+        ren.drawRoundedRect(back, accent.withAlpha(0.40f * opacity), cardR);
+        ren.drawRoundedRect(mid, accent.withAlpha(0.66f * opacity), cardR);
+        ren.drawRoundedRect(front, theme.fill, cardR);
+        ren.drawRoundedRect(front, accent.withAlpha((theme.light ? 0.10f : 0.14f) * opacity),
+                            cardR);
+        ren.drawRoundedRectOutline(front.shrunk(1.f * s), theme.outline,
+                                   std::max(7.f, cardR - 1.f * s), 1.5f * s);
+        if (useCover) {
+            const nxui::Rect host = front.shrunk(6.f * s);
+            const float topPad = 4.f * s;
+            const float bottomPad = named ? namedGutter : 8.f * s;
+            const float visualBottom = drawArtInHost(host, topPad, bottomPad);
+            if (named) {
+                const float nameBottom =
+                    host.y + topPad
+                    + std::max(18.f, host.height - topPad - bottomPad) + namedGutter;
+                drawCoverName(visualBottom, nameBottom, front.x, front.width, true);
+            }
+        } else if (named) {
+            const FittedTitle fit = measureTitle(args.font, *args.title,
+                                                 std::max(8.f, front.width - 18.f * s),
+                                                 namePref * s, nameMin * s);
+            const nxui::Vec2 pos{front.x + (front.width - fit.width) * 0.5f,
+                                 front.y + (front.height - fit.height) * 0.52f};
+            ren.drawText(*args.title, pos, args.font, theme.title, fit.scale);
+        } else if (!args.schematicPlaceholder) {
+            drawEmptyGlyph(ren, front, accent, opacity);
+        }
+        if (args.focused)
+            drawFocus(ren, front, cardR, accent, s, opacity);
+        return;
+    }
+
+    if (style == kFolderStyleSpine) {
+        const float spineW = std::clamp(shell.width * 0.11f, 8.f * s, 16.f * s);
+        const nxui::Rect body{shell.x + spineW, shell.y,
+                              std::max(18.f, shell.width - spineW), shell.height};
+        ren.drawRoundedRect(shell, theme.fill, shellRadius);
+        ren.drawRoundedRect(shell, accent.withAlpha((theme.light ? 0.10f : 0.14f) * opacity),
+                            shellRadius);
+        ren.pushClipRect({shell.x, shell.y, spineW + shellRadius * 0.45f, shell.height});
+        ren.drawRoundedRect(shell, accent.withAlpha(0.92f * opacity), shellRadius);
+        ren.popClipRect();
+        ren.drawRoundedRectOutline(shell.shrunk(1.f * s), theme.outline,
+                                   std::max(8.f, shellRadius - 1.f * s), 1.5f * s);
+        if (useCover) {
+            const nxui::Rect host = body.shrunk(6.f * s);
+            const float topPad = 4.f * s;
+            const float bottomPad = named ? namedGutter : 8.f * s;
+            const float visualBottom = drawArtInHost(host, topPad, bottomPad);
+            if (named) {
+                const float nameBottom =
+                    host.y + topPad
+                    + std::max(18.f, host.height - topPad - bottomPad) + namedGutter;
+                drawCoverName(visualBottom, nameBottom, body.x, body.width, true);
+            }
+        } else if (named) {
+            const FittedTitle fit = measureTitle(args.font, *args.title,
+                                                 std::max(8.f, body.width - 16.f * s),
+                                                 namePref * s, nameMin * s);
+            const nxui::Vec2 pos{body.x + (body.width - fit.width) * 0.5f,
+                                 body.y + (body.height - fit.height) * 0.52f};
+            ren.drawText(*args.title, pos, args.font, theme.title, fit.scale);
+        } else if (!args.schematicPlaceholder) {
+            drawEmptyGlyph(ren, body, accent, opacity);
+        }
+        if (args.focused)
+            drawFocus(ren, shell, shellRadius, accent, s, opacity);
+        return;
+    }
+
     ren.drawRoundedRect(shell, theme.fill, shellRadius);
     ren.drawRoundedRect(shell, accent.withAlpha((theme.light ? 0.10f : 0.14f) * opacity),
                         shellRadius);
 
     if (style == kFolderStyleSimple)
         drawTopCap(ren, inner, innerRadius, accent, sliceH, opacity);
-    else if (style == kFolderStyleTab) {
-        const float tabW = std::max(14.f, inner.width * 0.34f);
-        const float tabH = std::max(6.f, inner.height * 0.12f);
-        ren.pushClipRect({inner.x, inner.y, tabW, tabH});
-        ren.drawRoundedRect(inner, accent.withAlpha(0.82f * opacity), innerRadius);
-        ren.popClipRect();
-        const float highlightH = std::max(2.f, tabH * 0.40f);
-        ren.pushClipRect({inner.x, inner.y, tabW, highlightH});
-        ren.drawRoundedRect(inner, nxui::Color::white().withAlpha(0.22f * opacity), innerRadius);
-        ren.popClipRect();
-    } else if (style == kFolderStyleLabel)
+    else if (style == kFolderStyleLabel)
         drawBottomBand(ren, inner, innerRadius, accent, sliceH, opacity);
     else if (style == kFolderStyleRing)
         ren.drawRoundedRectOutline(inner, accent.withAlpha(0.90f * opacity),
@@ -566,7 +621,7 @@ void drawFolderStyle(const FolderStyleDrawArgs& args) {
         ren.drawRoundedRectOutline(inner, theme.outline, innerRadius, 1.5f * s);
 
     if (useCover) {
-        const float topPad = (style == kFolderStyleSimple || style == kFolderStyleTab)
+        const float topPad = style == kFolderStyleSimple
             ? sliceH + 6.f * s : 6.f * s;
         const float bottomPad = style == kFolderStyleLabel
             ? sliceH + (named ? namedGutter : 8.f * s)
@@ -595,7 +650,7 @@ void drawFolderStyle(const FolderStyleDrawArgs& args) {
         drawCenteredName(false, namePref, nameMin, 0.52f);
     } else if (!args.schematicPlaceholder &&
                (style == kFolderStyleSimple || style == kFolderStyleMinimal ||
-                style == kFolderStyleTab || style == kFolderStyleRing)) {
+                style == kFolderStyleRing)) {
         drawEmptyGlyph(ren, shell, accent, opacity);
     }
 
