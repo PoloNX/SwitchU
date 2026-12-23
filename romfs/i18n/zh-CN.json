@@ -616,6 +616,8 @@
     "style_ring": "圆环",
     "style_manila": "马尼拉",
     "style_label": "标注",
+    "style_stack": "叠放",
+    "style_spine": "书脊",
     "show_cover": "显示封面",
     "show_cover_desc": "在文件夹上显示第一个软件的图标。",
     "custom_icon": "自定义封面图标",

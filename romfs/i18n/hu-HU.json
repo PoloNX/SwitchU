@@ -635,6 +635,8 @@
     "style_ring": "Gyűrű",
     "style_manila": "Iratmappa",
     "style_label": "Címke",
+    "style_stack": "Köteg",
+    "style_spine": "Gerinc",
     "show_cover": "Borító megjelenítése",
     "show_cover_desc": "Az első alkalmazás ikonjának megjelenítése a mappán.",
     "custom_icon": "Egyéni borítóikon",

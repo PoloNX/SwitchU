@@ -34,8 +34,7 @@ void FolderOptionsScreen::setFolder(const FolderInfo& info) {
     m_folder.sizeIndex = std::clamp(m_folder.sizeIndex, 0, 2);
     m_folder.tileSizeIndex = std::clamp(m_folder.tileSizeIndex, 0,
                                         steamgriddb::slots::kGameTileSizeCount - 1);
-    m_folder.styleIndex = std::clamp(m_folder.styleIndex, 0,
-                                     switchu::folders::kFolderStyleCount - 1);
+    m_folder.styleIndex = switchu::folders::normalizeFolderStyle(m_folder.styleIndex);
     m_folder.defaultViewIndex = std::clamp(m_folder.defaultViewIndex, 0, 2);
     m_tabs.clear();
     m_cachedTabContentWidgets.clear();
@@ -146,16 +145,16 @@ void FolderOptionsScreen::buildTabs() {
         i18n.tr("folder.style_classic", "Classic"),
         i18n.tr("folder.style_simple", "Simple"),
         i18n.tr("folder.style_minimal", "Minimal"),
-        i18n.tr("folder.style_tab", "Tab"),
         i18n.tr("folder.style_ring", "Ring"),
         i18n.tr("folder.style_manila", "Manila"),
         i18n.tr("folder.style_label", "Label"),
+        i18n.tr("folder.style_stack", "Stack"),
+        i18n.tr("folder.style_spine", "Spine"),
     };
     style.intVal = switchu::folders::folderStyleToUiIndex(m_folder.styleIndex);
     style.onChange = [this](SettingItem& self) {
-        m_folder.styleIndex = switchu::folders::folderStyleFromUiIndex(self.intVal);
-        m_folder.styleIndex = std::clamp(m_folder.styleIndex, 0,
-                                         switchu::folders::kFolderStyleCount - 1);
+        m_folder.styleIndex = switchu::folders::normalizeFolderStyle(
+            switchu::folders::folderStyleFromUiIndex(self.intVal));
         if (m_styleCb) m_styleCb(m_folder.styleIndex);
     };
     appearance.items.push_back(std::move(style));

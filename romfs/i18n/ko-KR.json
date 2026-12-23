@@ -616,6 +616,8 @@
     "style_ring": "링",
     "style_manila": "마닐라",
     "style_label": "라벨",
+    "style_stack": "스택",
+    "style_spine": "스파인",
     "show_cover": "커버 표시",
     "show_cover_desc": "폴더에 첫 번째 앱의 아이콘을 표시합니다.",
     "custom_icon": "커스텀 커버 아이콘",

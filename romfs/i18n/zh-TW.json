@@ -616,6 +616,8 @@
     "style_ring": "圓環",
     "style_manila": "牛皮紙",
     "style_label": "標示",
+    "style_stack": "疊放",
+    "style_spine": "書脊",
     "show_cover": "顯示封面",
     "show_cover_desc": "在資料夾上顯示第一個軟體的圖示。",
     "custom_icon": "自訂封面圖示",
