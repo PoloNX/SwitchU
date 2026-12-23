@@ -96,6 +96,7 @@ bool AppConfig::load() {
     readJsonOpt(j, "separatePortraitLayout", separatePortraitLayout);
     readJsonOpt(j, "albumAction", albumAction);
     albumAction = std::clamp(albumAction, 0, 3);
+    readJsonOpt(j, "fastCloseSoftware", fastCloseSoftware);
     readJsonOpt(j, "folderListSort", folderListSort);
     folderListSort = std::clamp(folderListSort, 0, 5);
     readJsonOpt(j, "actionHintStyle", actionHintStyle);
@@ -361,6 +362,7 @@ bool AppConfig::save() const {
         homeOrientationCycle, homeOrientation, homeOrientationButton));
     j["separatePortraitLayout"] = separatePortraitLayout;
     j["albumAction"] = std::clamp(albumAction, 0, 3);
+    j["fastCloseSoftware"] = fastCloseSoftware;
     j["folderListSort"] = std::clamp(folderListSort, 0, 5);
     j["actionHintStyle"] = actionHintStyle == "panel" ? "panel" : "capsules";
     j["cursorMotionMode"] = std::clamp(cursorMotionMode, 0, 1);

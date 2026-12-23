@@ -516,6 +516,23 @@ SettingsScreen::Tab settings::tabs::SystemTab::build(SettingsScreen& screen) {
     }
 
     {
+        SettingItem it;
+        it.label = i18n.tr("settings.system.fast_close", "Fast Close Software");
+        it.description = i18n.tr(
+            "settings.system.fast_close_desc",
+            "Close the suspended title without leaving HOME. Faster, but can freeze on some setups. Leave off for the safer close.");
+        it.type = ItemType::Toggle;
+        it.boolVal = screen.m_fastCloseSoftware;
+        it.anim01 = it.boolVal ? 1.f : 0.f;
+        it.onChange = [&screen](SettingItem& self) {
+            screen.m_fastCloseSoftware = self.boolVal;
+            if (screen.m_fastCloseSoftwareCb)
+                screen.m_fastCloseSoftwareCb(self.boolVal);
+        };
+        t.items.push_back(std::move(it));
+    }
+
+    {
         SettingItem it; it.label = i18n.tr("settings.system.usb30", "USB 3.0"); it.type = ItemType::Toggle;
         it.description = i18n.tr("settings.system.usb30_desc", "Faster USB");
         bool val = false;

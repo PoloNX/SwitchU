@@ -50,6 +50,7 @@ public:
     void onGridRowsChange(IntCb cb)     { m_gridRowsCb = std::move(cb); }
     void onUiLanguageChange(StringCb cb) { m_uiLanguageCb = std::move(cb); }
     void onClockUse12HourChange(BoolCb cb) { m_clockUse12HourCb = std::move(cb); }
+    void onFastCloseSoftwareChange(BoolCb cb) { m_fastCloseSoftwareCb = std::move(cb); }
     void onWebClockSyncChange(BoolCb cb) { m_webClockSyncCb = std::move(cb); }
     void onCheckForUpdatesChange(BoolCb cb) { m_checkForUpdatesCb = std::move(cb); }
     using DismissUpdateCb = std::function<void(const std::string& version)>;
@@ -130,6 +131,9 @@ public:
     }
     void setClockUse12HourState(bool enabled) {
         m_clockUse12Hour = enabled;
+    }
+    void setFastCloseSoftwareState(bool enabled) {
+        m_fastCloseSoftware = enabled;
     }
     void setWebClockSyncState(bool enabled) {
         m_webClockSyncEnabled = enabled;
@@ -232,6 +236,7 @@ private:
     IntCb m_gridRowsCb;
     StringCb m_uiLanguageCb;
     BoolCb m_clockUse12HourCb;
+    BoolCb m_fastCloseSoftwareCb;
     BoolCb m_webClockSyncCb;
     BoolCb m_checkForUpdatesCb;
     DismissUpdateCb m_dismissUpdateCb;
@@ -274,6 +279,7 @@ private:
     int m_gridRows = 3;
     std::string m_uiLanguageOverride = "auto";
     bool m_clockUse12Hour = false;
+    bool m_fastCloseSoftware = false;
     bool m_webClockSyncEnabled = false;
     bool m_checkForUpdatesEnabled = true;
     std::string m_dismissedUpdateVersion;

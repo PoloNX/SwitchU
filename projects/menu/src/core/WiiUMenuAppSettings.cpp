@@ -315,6 +315,7 @@ void WiiUMenuApp::createSettings() {
     m_settings->setGridLayoutState(m_config.gridColumns, m_config.gridRows);
     m_settings->setUiLanguageOverride(m_config.uiLanguageOverride);
     m_settings->setClockUse12HourState(m_config.clockUse12Hour);
+    m_settings->setFastCloseSoftwareState(m_config.fastCloseSoftware);
     m_settings->setWebClockSyncState(m_config.webClockSyncEnabled);
     m_settings->setCheckForUpdatesState(m_config.checkForUpdatesEnabled,
                                         m_config.dismissedUpdateVersion);
@@ -438,6 +439,12 @@ void WiiUMenuApp::createSettings() {
         m_config.clockUse12Hour = enabled;
         if (m_clock)
             m_clock->setUse12HourClock(enabled);
+    });
+    m_settings->onFastCloseSoftwareChange([this](bool enabled) {
+        if (m_config.fastCloseSoftware == enabled)
+            return;
+        m_config.fastCloseSoftware = enabled;
+        m_config.save();
     });
     m_settings->onWebClockSyncChange([this](bool enabled) {
         if (m_config.webClockSyncEnabled == enabled)

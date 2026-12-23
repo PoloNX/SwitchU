@@ -113,6 +113,15 @@ struct LaunchAppArgs {
 };
 static_assert(sizeof(LaunchAppArgs) == 24);
 
+// Optional TerminateApplication payload. Missing payload keeps the safe
+// menu-exit handoff. fast_close=1 asks the daemon to terminate in place
+// with 1.5-style caller-thread RequestExit while HOME stays resident.
+struct TerminateApplicationArgs {
+    uint8_t fast_close;
+    uint8_t _pad[7];
+};
+static_assert(sizeof(TerminateApplicationArgs) == 8);
+
 // Path to an NRO on the SD card (e.g. SwitchU Manager).
 struct LaunchHomebrewArgs {
     char path[0x300];

@@ -38,6 +38,10 @@ public:
     Result launch(std::uint64_t titleId, AccountUid uid);
     Result resume();
     Result terminate();
+    // 1.5-style close: RequestExit on the calling thread. Used by Fast Close
+    // while HOME stays resident — helper-thread RequestExit under a live menu
+    // hard-froze AM.
+    Result terminateInPlace();
     Result requestExitLibraryAppletOrTerminate(std::uint64_t timeoutNs);
     Result areLibraryAppletsLeft(bool* out);
 
@@ -52,7 +56,8 @@ public:
     Event* stateChangedEvent();
 
 private:
-    Result stopCurrent(std::uint64_t gracefulTimeoutNs, const char* reason);
+    Result stopCurrent(std::uint64_t gracefulTimeoutNs, const char* reason,
+                       bool requestExitOnCaller = false);
     void closeAccessor();
     void resetToIdle();
     Result failTransition(Result rc, const char* stage, bool applicationStarted);
@@ -77,6 +82,7 @@ Event* stateChangedEvent();
 Result launch(std::uint64_t titleId, AccountUid uid);
 Result resume();
 Result terminate();
+Result terminateInPlace();
 Result areLibraryAppletsLeft(bool* out);
 Result requestExitLibraryAppletOrTerminate(std::uint64_t timeoutNs);
 bool checkFinished();

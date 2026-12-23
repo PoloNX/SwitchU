@@ -2904,12 +2904,18 @@ static void handleMenuCommand() {
 
     case smi::SystemMessage::TerminateApplication:
         {
-        // RequestExit under a live menu freezes the console (forwarders and
+        // Default: RequestExit under a live menu can freeze AM (forwarders and
         // retail). Kick the menu out first; menu-exit handler terminates then
-        // soft-returns HOME. In-place terminate worker remains for the rare
-        // case where Close Software arrives with no menu holder.
+        // soft-returns HOME. Optional fast close keeps HOME resident and uses
+        // 1.5-style caller-thread RequestExit — not the 1.6 worker, which
+        // hard-froze AM while the menu library applet was still live.
         const uint64_t terminatingTitleId = daemon::app::suspendedTitleId();
-        if (daemon::menu_la::isActive()) {
+        bool fastClose = false;
+        if (reader.remaining() >= sizeof(smi::TerminateApplicationArgs)) {
+            const auto args = reader.pop<smi::TerminateApplicationArgs>();
+            fastClose = args.fast_close != 0;
+        }
+        if (!fastClose && daemon::menu_la::isActive()) {
             switchu::FileLog::logCommit(
                 "[smi] terminate via menu-exit handoff title=0x%016lX",
                 terminatingTitleId);
@@ -2926,6 +2932,30 @@ static void handleMenuCommand() {
             }
             break;
         }
+        if (fastClose && daemon::menu_la::isActive()) {
+            switchu::FileLog::logCommit(
+                "[smi] terminate in place title=0x%016lX fast=1 menu=1 caller-thread",
+                terminatingTitleId);
+            g_terminateWorkerBusy.store(true, std::memory_order_release);
+            result = daemon::app::terminateInPlace();
+            g_terminateWorkerBusy.store(false, std::memory_order_release);
+            clearFullRamHomebrewEcs("fast-close");
+            restoreNormalPerformance("fast-close");
+            recordOperationResult(requestId, msg, result, terminatingTitleId);
+            if (R_SUCCEEDED(result)) {
+                armCatalogHold(kCatalogHoldAfterAppExitNs);
+                pushNotification(smi::MenuMessage::ApplicationExited);
+            } else {
+                pushNotification(smi::MenuMessage::OperationFailed,
+                                 terminatingTitleId,
+                                 static_cast<uint32_t>(result));
+            }
+            break;
+        }
+        switchu::FileLog::logCommit(
+            "[smi] terminate in place title=0x%016lX fast=%d menu=%d",
+            terminatingTitleId, fastClose ? 1 : 0,
+            daemon::menu_la::isActive() ? 1 : 0);
         result = startTerminateWorker(terminatingTitleId);
         recordOperationResult(requestId, msg, result, terminatingTitleId);
         if (R_FAILED(result)) {
