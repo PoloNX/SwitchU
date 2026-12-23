@@ -80,6 +80,9 @@ std::string itemActionText(const TabbedOverlayScreen::SettingItem& item) {
         case TabbedOverlayScreen::ItemType::Slider:
             return i18n.tr("accessibility.settings.slider_actions", "Left or right to adjust. B to return to tabs.");
         case TabbedOverlayScreen::ItemType::Selector:
+            if (item.cycleOnLeftRight)
+                return i18n.tr("accessibility.settings.selector_cycle_actions",
+                               "Left or right to change. A to open the list. B to return to tabs.");
             return i18n.tr("accessibility.settings.selector_actions", "A or right to open the list. B to return to tabs.");
         case TabbedOverlayScreen::ItemType::Action:
             if (item.hasExtraActions())
@@ -324,6 +327,7 @@ void TabbedOverlayScreen::onPressA() {
             auto& sel = items[m_dropdownRawIdx];
             int count = std::max(1, (int)sel.options.size());
             sel.intVal = std::clamp(m_dropdownHover, 0, count - 1);
+            m_dropdownPreviewing = false;
             if (sel.onChange) sel.onChange(sel);
             if (m_activateSfxCb) m_activateSfxCb();
             announceCurrentFocus();
@@ -454,7 +458,7 @@ void TabbedOverlayScreen::onNavUp() {
         if (m_dropdownRawIdx >= 0 && m_dropdownRawIdx < (int)items.size()
             && items[m_dropdownRawIdx].type == ItemType::Selector) {
             int count = std::max(1, (int)items[m_dropdownRawIdx].options.size());
-            m_dropdownHover = (m_dropdownHover + count - 1) % count;
+            setDropdownHover((m_dropdownHover + count - 1) % count);
             if (m_navSfxCb) m_navSfxCb();
             announceCurrentFocus();
         }
@@ -566,7 +570,7 @@ void TabbedOverlayScreen::onNavDown() {
         if (m_dropdownRawIdx >= 0 && m_dropdownRawIdx < (int)items.size()
             && items[m_dropdownRawIdx].type == ItemType::Selector) {
             int count = std::max(1, (int)items[m_dropdownRawIdx].options.size());
-            m_dropdownHover = (m_dropdownHover + 1) % count;
+            setDropdownHover((m_dropdownHover + 1) % count);
             if (m_navSfxCb) m_navSfxCb();
             announceCurrentFocus();
         }
@@ -653,6 +657,9 @@ void TabbedOverlayScreen::onNavLeft() {
         return;
     }
 
+    if (cycleFocusedSelector(-1))
+        return;
+
     if (m_focusArea == FocusArea::Tabs) {
         if (useTopTabRail() && m_tabIndex > 0) {
             m_tabSwitchDir = -1;
@@ -738,6 +745,9 @@ void TabbedOverlayScreen::onNavRight() {
         announceCurrentFocus();
         return;
     }
+
+    if (cycleFocusedSelector(1))
+        return;
 
     if (m_focusArea == FocusArea::Tabs) {
         if (useTopTabRail()) {
@@ -1252,7 +1262,7 @@ void TabbedOverlayScreen::handleTouch(nxui::Input& input) {
                         maxStart);
                     int idx = dropdownIndexAt(tx, ty);
                     if (idx >= 0 && idx != m_dropdownHover) {
-                        m_dropdownHover = idx;
+                        setDropdownHover(idx);
                         if (m_navSfxCb) m_navSfxCb();
                     }
                     return;
@@ -1263,7 +1273,7 @@ void TabbedOverlayScreen::handleTouch(nxui::Input& input) {
                 int idx = dropdownIndexAt(tx, ty);
                 if (idx >= 0 && idx != m_touchHitIndex) {
                     if (idx != m_dropdownHover) {
-                        m_dropdownHover = idx;
+                        setDropdownHover(idx);
                         if (m_navSfxCb) m_navSfxCb();
                     }
                 }
@@ -1426,11 +1436,12 @@ void TabbedOverlayScreen::handleTouch(nxui::Input& input) {
                             int picked = std::clamp(releasedIdx, 0, count - 1);
                             if (m_touchOnSelected && picked == m_dropdownHover) {
                                 sel.intVal = picked;
+                                m_dropdownPreviewing = false;
                                 if (sel.onChange) sel.onChange(sel);
                                 if (m_activateSfxCb) m_activateSfxCb();
                                 closeDropdown(true);
                             } else {
-                                m_dropdownHover = picked;
+                                setDropdownHover(picked);
                                 if (m_navSfxCb) m_navSfxCb();
                             }
                         }

@@ -81,6 +81,7 @@
       "choice_actions": "A to select. Left to return to tabs.",
       "slider_actions": "Left or right to adjust. B to return to tabs.",
       "selector_actions": "A or right to open the list. B to return to tabs.",
+      "selector_cycle_actions": "Left or right to change. A to open the list. B to return to tabs.",
       "action_actions": "A to run the action. B to return to tabs.",
       "action_secondary_actions": "Left and right choose Select or clear. A to activate. B to return to tabs.",
       "companion_actions": "A to activate. Right for list. B to close."
