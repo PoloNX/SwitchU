@@ -1423,7 +1423,114 @@ void GlossyIcon::onContentRender(nxui::Renderer& ren) {
     const bool tallPosterTile =
         switchu::widgets::isTallPosterGameTile(m_widgetColumns, m_widgetRows);
 
-    // Folders always keep style chrome. Peeks, custom poster, and poster-wide
+    // Folder style None is a regular title tile: same insets, cover-fit, and
+    // contain rules. Other styles keep folder chrome and peeks.
+    if (m_entryKind == GridEntryKind::Folder
+        && m_folderStyleIndex == switchu::folders::kFolderStyleNone) {
+        nxui::Texture* face = nullptr;
+        if (tallPosterTile && m_tallGamePoster && m_tallGamePoster->valid())
+            face = m_tallGamePoster;
+        else if (landscapeWideTile && !m_posterFrame
+                 && m_wideGameHero && m_wideGameHero->valid())
+            face = m_wideGameHero;
+        else if (m_folderCover && m_folderCover->valid())
+            face = m_folderCover;
+        else if (m_tex && m_tex->valid())
+            face = m_tex;
+
+        const bool cardFace = tallPosterTile
+            || (landscapeWideTile && !m_posterFrame)
+            || (m_widgetColumns == 2 && m_widgetRows == 2);
+        if (face) {
+            if (cardFace) {
+                const nxui::Rect card = r.shrunk(std::max(8.f, 10.f * s));
+                const float contentRadius = std::max(8.f, rad - 5.f);
+                ren.drawTextureSubRounded(
+                    face, centeredCoverSource(*face, card), card,
+                    contentRadius, nxui::Color::white().withAlpha(m_opacity));
+                if (landscapeWideTile && !m_posterFrame
+                    && m_wideGameLogo && m_wideGameLogo->valid()) {
+                    const nxui::Rect logoArea{card.x + 12.f * s,
+                                              card.y + card.height * 0.58f,
+                                              card.width * 0.58f,
+                                              card.height * 0.32f};
+                    const float aspect = static_cast<float>(m_wideGameLogo->width()) /
+                        std::max(1.f, static_cast<float>(m_wideGameLogo->height()));
+                    nxui::Rect logoRect = logoArea;
+                    if (aspect > logoArea.width / logoArea.height) {
+                        logoRect.height = logoArea.width / aspect;
+                        logoRect.y += (logoArea.height - logoRect.height) * 0.5f;
+                    } else {
+                        logoRect.width = logoArea.height * aspect;
+                    }
+                    ren.drawTexture(m_wideGameLogo, logoRect,
+                                    nxui::Color::white().withAlpha(0.98f * m_opacity));
+                }
+            } else {
+                float inset = 8.f * s;
+                nxui::Rect texRect = r.shrunk(inset);
+                if (face->width() > 0 && face->height() > 0
+                    && texRect.width > 0.f && texRect.height > 0.f) {
+                    const float texAspect =
+                        (float)face->width() / (float)face->height();
+                    const float boxAspect = texRect.width / texRect.height;
+                    if (texAspect > boxAspect) {
+                        const float h = texRect.width / texAspect;
+                        texRect.y += (texRect.height - h) * 0.5f;
+                        texRect.height = h;
+                    } else if (texAspect < boxAspect) {
+                        const float w = texRect.height * texAspect;
+                        texRect.x += (texRect.width - w) * 0.5f;
+                        texRect.width = w;
+                    }
+                }
+                ren.drawTextureRounded(face, texRect, rad - 3.f,
+                    nxui::Color::white().withAlpha(m_opacity));
+            }
+            return;
+        }
+
+        if (m_folderPreviewCount > 0) {
+            const nxui::Vec2 center{r.x + r.width * 0.5f, r.y + r.height * 0.5f};
+            const float outerRadius = std::clamp(std::min(r.width, r.height) * 0.105f,
+                                                 8.f, 16.f) * s;
+            const float innerRadius = outerRadius * 0.48f;
+            constexpr int kSpokes = 10;
+            constexpr float kStep = 6.28318530718f / (float)kSpokes;
+            const float angleBase = m_suspendPulse * 2.8f;
+            for (int i = 0; i < kSpokes; ++i) {
+                const float angle = angleBase + kStep * (float)i;
+                const float weight = 1.f - (float)i / (float)kSpokes;
+                const nxui::Color color = m_loadingColor.withAlpha(
+                    (0.14f + 0.72f * weight) * m_opacity);
+                ren.drawLine(
+                    {center.x + std::cos(angle) * innerRadius,
+                     center.y + std::sin(angle) * innerRadius},
+                    {center.x + std::cos(angle) * outerRadius,
+                     center.y + std::sin(angle) * outerRadius},
+                    color,
+                    std::max(1.f, (2.4f - 0.9f * ((float)i / (float)kSpokes)) * s));
+            }
+            return;
+        }
+
+        if (m_font && !m_title.empty()) {
+            const nxui::Rect inner = r.shrunk(8.f * s);
+            const auto measured = m_font->measure(m_title);
+            float textScale = 0.72f * s;
+            if (measured.x > 0.f)
+                textScale = std::min(textScale, (inner.width - 12.f) / measured.x);
+            textScale = std::max(0.40f * s, textScale);
+            ren.drawText(m_title,
+                {inner.x + (inner.width - measured.x * textScale) * 0.5f,
+                 inner.y + (inner.height - measured.y * textScale) * 0.5f},
+                m_font, nxui::Color::white().withAlpha(0.96f * m_opacity),
+                textScale);
+        }
+        return;
+    }
+
+    // Other folder styles keep chrome. Peeks, custom poster, and poster-wide
     // are drawn inside drawFolderStyle — never as a bare game-tile face.
     if (m_entryKind == GridEntryKind::Folder) {
         (void)landscapeWideTile;

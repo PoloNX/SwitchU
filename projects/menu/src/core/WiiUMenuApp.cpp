@@ -5248,17 +5248,31 @@ void WiiUMenuApp::syncGameArtworkTextures(std::uint64_t titleId) {
         const bool wide = switchu::widgets::isLandscapeWideGameTile(cols, rows);
         const bool tall = switchu::widgets::isTallPosterGameTile(cols, rows);
         if (icon->entryKind() == GridEntryKind::Folder) {
-            // Folder faces keep style chrome — attach as inset cover, not a
-            // bare game tile. Peeks win until custom art is present.
-            if (icon->folderPeekCount() > 0)
+            const bool tileLikeNone =
+                icon->folderStyleIndex() == switchu::folders::kFolderStyleNone;
+            // Other styles keep chrome — attach as inset cover, not a bare
+            // game tile. Peeks win until custom art is present.
+            if (!tileLikeNone && icon->folderPeekCount() > 0)
                 continue;
-            icon->setWideGameTextures(nullptr, nullptr);
-            icon->setTallGamePoster(nullptr);
             nxui::Texture* face = nullptr;
             if (tall && artwork->second.poster && artwork->second.poster->valid())
                 face = artwork->second.poster.get();
             else if (wide && artwork->second.hero && artwork->second.hero->valid())
                 face = artwork->second.hero.get();
+            if (tileLikeNone) {
+                if (wide)
+                    icon->setWideGameTextures(artwork->second.hero.get(),
+                                              artwork->second.logo.get());
+                else
+                    icon->setWideGameTextures(nullptr, nullptr);
+                if (tall)
+                    icon->setTallGamePoster(artwork->second.poster.get());
+                else
+                    icon->setTallGamePoster(nullptr);
+            } else {
+                icon->setWideGameTextures(nullptr, nullptr);
+                icon->setTallGamePoster(nullptr);
+            }
             if (face) {
                 icon->setFolderCoverTexture(face);
                 icon->setFolderCoverIsPoster(true);
@@ -5940,8 +5954,8 @@ void WiiUMenuApp::syncWidgetPageAssets() {
             const auto artwork = m_gameArtwork.find(icon->titleId());
             if (artwork != m_gameArtwork.end()) {
                 if (icon->entryKind() == GridEntryKind::Folder) {
-                    icon->setWideGameTextures(nullptr, nullptr);
-                    icon->setTallGamePoster(nullptr);
+                    const bool tileLikeNone =
+                        icon->folderStyleIndex() == switchu::folders::kFolderStyleNone;
                     nxui::Texture* face = nullptr;
                     if (tall && artwork->second.poster
                         && artwork->second.poster->valid())
@@ -5949,6 +5963,20 @@ void WiiUMenuApp::syncWidgetPageAssets() {
                     else if (wide && artwork->second.hero
                              && artwork->second.hero->valid())
                         face = artwork->second.hero.get();
+                    if (tileLikeNone) {
+                        if (wide)
+                            icon->setWideGameTextures(artwork->second.hero.get(),
+                                                      artwork->second.logo.get());
+                        else
+                            icon->setWideGameTextures(nullptr, nullptr);
+                        if (tall)
+                            icon->setTallGamePoster(artwork->second.poster.get());
+                        else
+                            icon->setTallGamePoster(nullptr);
+                    } else {
+                        icon->setWideGameTextures(nullptr, nullptr);
+                        icon->setTallGamePoster(nullptr);
+                    }
                     if (face) {
                         icon->setFolderCoverTexture(face);
                         icon->setFolderCoverIsPoster(true);
@@ -5999,6 +6027,8 @@ void WiiUMenuApp::syncWidgetPageAssets() {
                     continue;
                 }
                 if (icon->entryKind() == GridEntryKind::Folder) {
+                    const bool tileLikeNone =
+                        icon->folderStyleIndex() == switchu::folders::kFolderStyleNone;
                     nxui::Texture* face = nullptr;
                     if (tall && artwork->second.poster
                         && artwork->second.poster->valid())
@@ -6006,6 +6036,13 @@ void WiiUMenuApp::syncWidgetPageAssets() {
                     else if (wide && artwork->second.hero
                              && artwork->second.hero->valid())
                         face = artwork->second.hero.get();
+                    if (tileLikeNone) {
+                        if (wide)
+                            icon->setWideGameTextures(artwork->second.hero.get(),
+                                                      artwork->second.logo.get());
+                        if (tall)
+                            icon->setTallGamePoster(artwork->second.poster.get());
+                    }
                     if (face) {
                         icon->setFolderCoverTexture(face);
                         icon->setFolderCoverIsPoster(true);
@@ -8493,6 +8530,8 @@ void WiiUMenuApp::prefetchFolderCoverDecodes(int focus, int maxInFlight) {
     const bool singleRowPosters = preferSingleRowPosters();
     const bool styleAllowsCover = switchu::folders::folderShouldShowCover(
         m_config.folderStyle, m_config.folderShowCover);
+    const bool tileLikeNone =
+        m_config.folderStyle == switchu::folders::kFolderStyleNone;
     const auto& icons = m_grid->allIcons();
     for (int i = scanBegin; i < scanEnd && i < static_cast<int>(icons.size()); ++i) {
         if (!folderTileNeedsArt(i))
@@ -8505,9 +8544,14 @@ void WiiUMenuApp::prefetchFolderCoverDecodes(int focus, int maxInFlight) {
         bool poster = false;
         std::uint64_t key = 0;  // titleId the cover texture is cached under
         if (singleRowPosters) {
-            if (!SteamGridDbManager::hasPoster(pseudo))
+            if (SteamGridDbManager::hasPoster(pseudo)) {
+                poster = true;
+            } else if (tileLikeNone && m_model.at(i).folderCoverTitleId != 0) {
+                key = m_model.at(i).folderCoverTitleId;
+                poster = true;
+            } else {
                 continue;  // composite path: already baked asynchronously
-            poster = true;
+            }
         } else {
             const auto& icon = icons[static_cast<std::size_t>(i)];
             if (!icon)
@@ -8521,13 +8565,16 @@ void WiiUMenuApp::prefetchFolderCoverDecodes(int focus, int maxInFlight) {
             const bool squareTile = (cols == 1 && rows == 1) || (cols == 2 && rows == 2);
             const bool loadSquareFace = squareTile
                 && (styleAllowsCover
-                    || m_config.folderStyle == switchu::folders::kFolderStyleClassic);
+                    || m_config.folderStyle == switchu::folders::kFolderStyleClassic
+                    || tileLikeNone);
             if (customFolderFace)
                 continue;  // rare custom-art faces keep the synchronous path
             if (loadSquareFace
                 && (SteamGridDbManager::hasGridSquare(pseudo)
                     || SteamGridDbManager::hasIcon(pseudo))) {
                 key = pseudo;  // custom square cover / replacement icon
+            } else if (tileLikeNone && m_model.at(i).folderCoverTitleId != 0) {
+                key = m_model.at(i).folderCoverTitleId;  // first member as the title face
             } else if (m_appLayoutMode == AppLayoutMode::Grid && cols * rows > 1) {
                 continue;  // multi-cell peeks, not a single cover texture
             } else if (styleAllowsCover && m_model.at(i).folderCoverTitleId != 0) {
@@ -8677,6 +8724,25 @@ bool WiiUMenuApp::folderTileNeedsArt(int index) const {
     // (and the reverse). A bare folderCoverTexture() early-out stretched the
     // grid face into a giant single peek (#251 converge regression).
     const bool preferPoster = preferSingleRowPosters();
+    if (m_config.folderStyle == switchu::folders::kFolderStyleNone) {
+        if (icon->folderPeekCount() > 0 || icon->folderPeekComposite())
+            return true;
+        if (icon->folderCoverTexture())
+            return false;
+        const bool fillDoneNone = index < static_cast<int>(m_folderCoverFillDone.size())
+            && m_folderCoverFillDone[static_cast<std::size_t>(index)];
+        if (fillDoneNone)
+            return false;
+        if (const auto* folder = m_folderStore.find(folderId)) {
+            for (const std::uint64_t titleId : folder->titleIds) {
+                if (titleId != 0)
+                    return true;
+            }
+        }
+        return SteamGridDbManager::hasPoster(pseudo)
+            || SteamGridDbManager::hasGridSquare(pseudo)
+            || SteamGridDbManager::hasIcon(pseudo);
+    }
     if (preferPoster) {
         if (icon->folderPeekCount() > 0 && !icon->folderPeekComposite())
             return true;
@@ -9335,6 +9401,78 @@ void WiiUMenuApp::applyFolderCoversToIcons(int centerIndex, int radius,
         const bool customFolderFace =
             (tallTile || landscapeTile)
             && steamgriddb::slots::hasFaceArt(pseudo, spanCols, spanRows);
+        const bool tileLikeNone =
+            m_config.folderStyle == switchu::folders::kFolderStyleNone;
+
+        // None: one title-like face per tile. Never peeks or a baked mosaic.
+        if (tileLikeNone) {
+            icon->setFolderPeekComposite(false);
+            icon->clearFolderPeeks();
+            icon->setWideGameTextures(nullptr, nullptr);
+            icon->setTallGamePoster(nullptr);
+
+            auto attachSquareFace = [&](std::uint64_t faceId, bool preferPosterFace) {
+                nxui::Texture* face = faceId != 0
+                    ? folderCoverTexture(faceId, preferPosterFace, allowColdLoad)
+                    : nullptr;
+                icon->setFolderCoverTexture(face);
+                icon->setFolderCoverIsPoster(preferPosterFace && face != nullptr);
+                icon->setPosterFrame(preferPosterFace && face != nullptr);
+                if (face || allowColdLoad || faceId == 0)
+                    markFolderCoverFilled(i);
+            };
+
+            if (preferPoster) {
+                if (SteamGridDbManager::hasPoster(pseudo))
+                    attachSquareFace(pseudo, true);
+                else if (coverId != 0)
+                    attachSquareFace(coverId, true);
+                else
+                    attachSquareFace(0, false);
+                continue;
+            }
+
+            if (customFolderFace) {
+                ensureGameArtwork(pseudo);
+                nxui::Texture* face = nullptr;
+                nxui::Texture* logo = nullptr;
+                const auto artwork = m_gameArtwork.find(pseudo);
+                if (artwork != m_gameArtwork.end()) {
+                    if (tallTile && artwork->second.poster
+                        && artwork->second.poster->valid())
+                        face = artwork->second.poster.get();
+                    else if (landscapeTile && artwork->second.hero
+                             && artwork->second.hero->valid()) {
+                        face = artwork->second.hero.get();
+                        logo = artwork->second.logo.get();
+                    }
+                }
+                if (!face && tallTile)
+                    face = folderCoverTexture(pseudo, true, allowColdLoad);
+                icon->setFolderCoverTexture(face);
+                icon->setFolderCoverIsPoster(face != nullptr);
+                if (tallTile) {
+                    icon->setTallGamePoster(face);
+                    icon->setPosterFrame(face != nullptr);
+                } else if (landscapeTile) {
+                    icon->setWideGameTextures(face, logo);
+                }
+                if (face)
+                    markFolderCoverFilled(i);
+                continue;
+            }
+
+            const bool squareTile = (spanCols == 1 && spanRows == 1)
+                || (spanCols == 2 && spanRows == 2);
+            if (squareTile
+                && (SteamGridDbManager::hasGridSquare(pseudo)
+                    || SteamGridDbManager::hasIcon(pseudo))) {
+                attachSquareFace(pseudo, false);
+                continue;
+            }
+            attachSquareFace(coverId, false);
+            continue;
+        }
 
         // Single-row: custom folder poster, else baked 2×3 composite (async).
         if (preferPoster) {
