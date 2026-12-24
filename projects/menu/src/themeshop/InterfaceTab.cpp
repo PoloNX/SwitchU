@@ -363,5 +363,25 @@ ThemeShopScreen::Tab themeshop::tabs::InterfaceTab::build(ThemeShopScreen& scree
         t.items.push_back(std::move(it));
     }
 
+    {
+        SettingItem it;
+        it.label = i18n.tr("themeshop.options.launch_animation", "Launch Animation");
+        it.type = ItemType::Selector;
+        it.description = i18n.tr(
+            "themeshop.options.launch_animation_desc",
+            "Default zooms the tile. Expand fades the border and opens the crop into the full image.");
+        it.options = {
+            i18n.tr("themeshop.options.launch_animation_default", "Default"),
+            i18n.tr("themeshop.options.launch_animation_expand", "Expand")
+        };
+        it.intVal = std::clamp(screen.m_launchAnimationStyle, 0, 1);
+        it.onChange = [&screen](SettingItem& self) {
+            screen.m_launchAnimationStyle = std::clamp(self.intVal, 0, 1);
+            if (screen.m_launchAnimationStyleCb)
+                screen.m_launchAnimationStyleCb(screen.m_launchAnimationStyle);
+        };
+        t.items.push_back(std::move(it));
+    }
+
     return t;
 }

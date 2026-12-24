@@ -84,6 +84,9 @@ struct AppConfig {
     // Close Software without leaving HOME. Off by default: the safe path exits
     // the menu first. Fast close can freeze on some setups.
     bool  fastCloseSoftware = false;
+    // 0 = current tile zoom, 1 = expand: fade the tile border and open the crop
+    // into the source image. Default keeps the current launch.
+    int   launchAnimationStyle = 0;
     // Game Options -> Folders tab sort: 0=A-Z, 1=Z-A, 2=Selected first,
     // 3=Most titles, 4=Fewest titles, 5=Created.
     int   folderListSort = 0;

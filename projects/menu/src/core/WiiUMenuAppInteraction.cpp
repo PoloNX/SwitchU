@@ -2757,10 +2757,26 @@ void WiiUMenuApp::activateRailTitle(std::uint64_t titleId) {
         texture = m_sideRailTitleIcons[titleId].get();
     }
     const std::string launchTitle = entry->title;
-    auto startLaunch = [this, frame, texture, radius, titleId, launchTitle](AccountUid uid) {
-        scheduleLeaveCapture([this, frame, texture, radius, titleId, launchTitle, uid]() {
+    const bool expandLaunch = m_config.launchAnimationStyle == 1;
+    const nxui::Texture* parentTex = nullptr;
+    if (expandLaunch) {
+        std::string path = SteamGridDbManager::slotSourcePath(titleId, 1, 1);
+        if (!path.empty()) {
+            auto decoded = steamgriddb::artwork::decodeFit(path, 720, 720);
+            if (!decoded.rgba.empty()
+                && m_launchExpandTex.loadFromPixels(
+                    app().gpu(), app().renderer(), decoded.rgba.data(),
+                    decoded.width, decoded.height))
+                parentTex = &m_launchExpandTex;
+        }
+    }
+    auto startLaunch = [this, frame, texture, radius, expandLaunch, parentTex,
+                        titleId, launchTitle](AccountUid uid) {
+        scheduleLeaveCapture([this, frame, texture, radius, expandLaunch, parentTex,
+                              titleId, launchTitle, uid]() {
             reclaimForFrameTapLaunch("launch");
             m_audio.playSfx(Sfx::LaunchGame);
+            m_launchAnim->setStyle(expandLaunch ? 1 : 0);
             m_launchAnim->start(frame, texture, radius, m_theme.panelBase,
                                 m_theme.panelBorder, titleId, uid,
                 [this, launchTitle](std::uint64_t id, AccountUid selectedUid) {
@@ -2770,7 +2786,7 @@ void WiiUMenuApp::activateRailTitle(std::uint64_t titleId) {
                         static_cast<std::int64_t>(std::time(nullptr)));
                     m_widgetStore.save();
                     m_launcher.launchApplication(id, selectedUid);
-                }, {}, false);
+                }, {}, false, 8.f, parentTex);
         }, titleId);
     };
 

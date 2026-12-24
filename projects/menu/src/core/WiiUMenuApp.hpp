@@ -1378,6 +1378,8 @@ private:
     nxui::Texture m_leaveSplashTex;
     /// Poster uploaded for launch zoom when the grid tile shows icon/wide art.
     nxui::Texture m_launchPosterTex;
+    /// Uncropped parent art for the optional Expand launch style.
+    nxui::Texture m_launchExpandTex;
     enum class LeaveSplashPhase { None, Hold, Fade };
     LeaveSplashPhase m_leaveSplashPhase = LeaveSplashPhase::None;
     float m_leaveSplashHoldRemaining = 0.f;
