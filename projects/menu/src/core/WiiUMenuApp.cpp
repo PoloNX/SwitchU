@@ -8313,9 +8313,10 @@ void WiiUMenuApp::activateApplication(GlossyIcon* source, AppEntry* entry,
     }
 #endif
 
-    // Launch zoom must match the on-grid tile: 1x1 → icon, 2x3 → tall poster,
-    // 2x1/4x2 → landscape wide art. Never force a single-row poster onto other
-    // sizes (that made 1x1s zoom as 2:3 posters).
+    // Launch zoom must match the on-grid tile: 1x1 → icon, 2x3/1x2/1x3 → the
+    // live tall crop, 2x1/4x2 → landscape wide art. Only single-row posters
+    // remap to 2:3. Grid 1x2 and 1x3 are skinnier than 2:3; forcing that frame
+    // recrops the art and no longer matches the tile.
     const nxui::Rect frame = source->focusRect();
     const float radius = source->cornerRadius();
     const nxui::Color base = m_theme.panelBase;
@@ -8326,6 +8327,16 @@ void WiiUMenuApp::activateApplication(GlossyIcon* source, AppEntry* entry,
     const bool tallGridTile = m_appLayoutMode == AppLayoutMode::Grid
         && switchu::widgets::isTallPosterGameTile(gridSize);
     const bool posterTile = source->usesPosterFrame() || tallGridTile;
+    // Grid tall tiles set posterFrame when they have face art. That flag must
+    // not remap 1x2 / 1x3 / 2x3 launches to a 2:3 single-row poster.
+    const bool preservePosterAspect =
+        preferSingleRowPosters() && source->usesPosterFrame();
+    const float tileScale = std::max(0.5f, source->scale());
+    const bool largeTile = source->gridSpanColumns() > 1
+        || source->gridSpanRows() > 1;
+    const float artInset = largeTile
+        ? std::max(8.f, 10.f * tileScale)
+        : (8.f * tileScale);
     const nxui::Texture* texture = source->texture();
     if (landscapeTile) {
         if (auto* wide = source->wideGameHero(); wide && wide->valid()) {
@@ -8364,12 +8375,35 @@ void WiiUMenuApp::activateApplication(GlossyIcon* source, AppEntry* entry,
                 texture = &m_launchPosterTex;
         }
     }
-    auto startLaunch = [this, frame, texture, radius, base, border, posterTile,
+    const bool expandLaunch = m_config.launchAnimationStyle == 1;
+    const nxui::Texture* parentTex = nullptr;
+    if (expandLaunch) {
+        std::string path;
+        // Stay on the art HOME is already showing. A 2x2 square face must not
+        // jump to poster/wide just because those files also exist.
+        if (preferSingleRowPosters() && SteamGridDbManager::hasPoster(titleId))
+            path = SteamGridDbManager::posterPath(titleId);
+        else
+            path = SteamGridDbManager::slotSourcePath(
+                titleId, gridSize.columns, gridSize.rows);
+        if (!path.empty()) {
+            auto decoded = steamgriddb::artwork::decodeFit(path, 720, 720);
+            if (!decoded.rgba.empty()
+                && m_launchExpandTex.loadFromPixels(
+                    app().gpu(), app().renderer(), decoded.rgba.data(),
+                    decoded.width, decoded.height))
+                parentTex = &m_launchExpandTex;
+        }
+    }
+    auto startLaunch = [this, frame, texture, radius, base, border,
+                        preservePosterAspect, artInset, expandLaunch, parentTex,
                         titleId, launchTitle](AccountUid uid) {
         scheduleLeaveCapture([this, frame, texture, radius, base, border,
-                              posterTile, titleId, launchTitle, uid]() {
+                              preservePosterAspect, artInset, expandLaunch, parentTex,
+                              titleId, launchTitle, uid]() {
             reclaimForFrameTapLaunch("launch");
             m_audio.playSfx(Sfx::LaunchGame);
+            m_launchAnim->setStyle(expandLaunch ? 1 : 0);
             m_launchAnim->start(frame, texture, radius, base, border, titleId, uid,
                 [this, launchTitle](std::uint64_t id, AccountUid selectedUid) {
                     m_config.noteOpened(id);
@@ -8378,7 +8412,7 @@ void WiiUMenuApp::activateApplication(GlossyIcon* source, AppEntry* entry,
                         static_cast<std::int64_t>(std::time(nullptr)));
                     m_widgetStore.save();
                     m_launcher.launchApplication(id, selectedUid);
-                }, {}, posterTile);
+                }, {}, preservePosterAspect, artInset, parentTex);
         }, titleId);
     };
 

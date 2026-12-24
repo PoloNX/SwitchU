@@ -3412,6 +3412,7 @@ void WiiUMenuApp::createThemeShop() {
     m_themeShop->setRememberMenuPositionState(m_config.rememberMenuPosition);
     m_themeShop->setBackgroundShapesState(m_config.backgroundShapesEnabled);
     m_themeShop->setPageTransitionModeState(m_config.pageTransitionMode);
+    m_themeShop->setLaunchAnimationStyleState(m_config.launchAnimationStyle);
     m_themeShop->setAccessibilityVoiceEnabled(m_config.accessibilityEnabled);
     m_themeShop->setAccessibilitySpeechPreferences(m_config.accessibilitySpeakHints,
                                                    m_config.accessibilitySpeakPosition);
@@ -3594,6 +3595,10 @@ void WiiUMenuApp::createThemeShop() {
         m_config.pageTransitionMode = std::clamp(mode, 0, 1);
         if (m_grid)
             m_grid->setSlideTransition(m_config.pageTransitionMode == 0);
+        m_config.save();
+    });
+    m_themeShop->onLaunchAnimationStyleChange([this](int style) {
+        m_config.launchAnimationStyle = std::clamp(style, 0, 1);
         m_config.save();
     });
     m_themeShop->onNextTrack([this]() {
@@ -4938,6 +4943,7 @@ void WiiUMenuApp::refreshThemeShopState(bool rebuildTab, bool forceEntries) {
     m_themeShop->setRememberMenuPositionState(m_config.rememberMenuPosition);
     m_themeShop->setBackgroundShapesState(m_config.backgroundShapesEnabled);
     m_themeShop->setPageTransitionModeState(m_config.pageTransitionMode);
+    m_themeShop->setLaunchAnimationStyleState(m_config.launchAnimationStyle);
     m_themeShop->setThemeMatchAccent(m_activeColors.accentH,
                                      m_activeColors.accentS,
                                      m_activeColors.accentL);
