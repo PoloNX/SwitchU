@@ -1,4 +1,5 @@
 #include "GlossyIcon.hpp"
+#include "TrophyDraw.hpp"
 #include "FolderPalette.hpp"
 #include "FolderStyleDraw.hpp"
 #include "core/FolderStore.hpp"
@@ -39,6 +40,19 @@ float fitHeaderScale(nxui::Font* font, const std::string& text, float maxWidth, 
             scale = std::max(0.40f * s, maxWidth / w);
     }
     return scale;
+}
+
+std::string ellipsize(nxui::Font* font, const std::string& text, float maxWidth) {
+    if (!font || font->measure(text).x <= maxWidth) return text;
+    std::string fitted = text;
+    while (!fitted.empty() && font->measure(fitted + "...").x > maxWidth) {
+        // Drop one whole UTF-8 character.
+        while (!fitted.empty()
+               && (static_cast<unsigned char>(fitted.back()) & 0xC0u) == 0x80u)
+            fitted.pop_back();
+        if (!fitted.empty()) fitted.pop_back();
+    }
+    return fitted + "...";
 }
 
 constexpr int kWidgetAnimationMaximumSide = 192;
@@ -609,6 +623,7 @@ void GlossyIcon::copyWidgetPresentationFrom(GlossyIcon& source) {
     m_widgetPrimary = source.m_widgetPrimary;
     m_widgetSecondary = source.m_widgetSecondary;
     m_widgetHeader = source.m_widgetHeader;
+    m_widgetProgress = source.m_widgetProgress;
     m_consoleBatteryPercent = source.m_consoleBatteryPercent;
     m_consoleBatteryCharging = source.m_consoleBatteryCharging;
     m_controllerBatteries = source.m_controllerBatteries;
@@ -1248,6 +1263,96 @@ void GlossyIcon::onContentRender(nxui::Renderer& ren) {
             ren.drawText(m_widgetSecondary,
                          {textX, textTop + nameHeight + 4.f * s}, m_font,
                          nxui::Color::white().withAlpha(0.72f * m_opacity), timeScale);
+            return;
+        }
+
+        if (m_widgetType == switchu::widgets::WidgetType::Achievements) {
+            ren.drawRoundedRect(inner, m_loadingColor.withAlpha(0.13f * m_opacity),
+                                std::max(9.f, rad - 5.f));
+            if (!m_font) return;
+
+            const float headerScale = fitHeaderScale(m_font, m_widgetHeader, inner.width - 20.f * s, s);
+            ren.drawText(m_widgetHeader, {inner.x + 10.f * s, inner.y + 8.f * s},
+                         m_font, nxui::Color::white().withAlpha(0.68f * m_opacity),
+                         headerScale);
+            const float headerHeight = m_font->measure(m_widgetHeader).y * headerScale;
+            const float bodyTop = inner.y + 12.f * s + headerHeight;
+            const float bodyHeight = std::max(28.f, inner.bottom() - bodyTop - 8.f * s);
+            const float iconSide = std::min(bodyHeight, inner.width * 0.30f);
+            const nxui::Rect iconRect{inner.x + 10.f * s,
+                                      bodyTop + (bodyHeight - iconSide) * 0.5f,
+                                      iconSide, iconSide};
+            const nxui::Color tint = (m_widgetProgress >= 1.f
+                ? kTrophyGold : nxui::Color::white()).withAlpha(m_opacity);
+            const bool gameIcon = m_widgetGameIcon && m_widgetGameIcon->valid();
+            if (gameIcon) {
+                ren.drawTextureRounded(m_widgetGameIcon, iconRect,
+                    std::max(8.f, 12.f * s),
+                    nxui::Color::white().withAlpha(m_opacity));
+            } else {
+                ren.drawRoundedRect(iconRect,
+                    nxui::Color::white().withAlpha(0.10f * m_opacity),
+                    std::max(8.f, 12.f * s));
+                drawTrophy(ren, iconRect.shrunk(iconSide * 0.18f), tint);
+            }
+
+            const float textX = iconRect.right() + 12.f * s;
+            const float textWidth = std::max(20.f, inner.right() - textX - 10.f * s);
+            const bool bar = m_widgetProgress >= 0.f;
+            const nxui::Vec2 nameMeasure = m_font->measure(m_widgetPrimary);
+            const nxui::Vec2 countMeasure = m_font->measure(m_widgetSecondary);
+            float nameScale = 0.70f * s;
+            if (nameMeasure.x > 0.f)
+                nameScale = std::clamp(textWidth / nameMeasure.x, 0.52f * s, nameScale);
+            // The trophy next to the count is redundant under the large one.
+            float trophySide = gameIcon ? 20.f * s : 0.f;
+            float trophyGap = gameIcon ? 6.f * s : 0.f;
+            float countScale = 0.60f * s;
+            if (countMeasure.x > 0.f)
+                countScale = std::min(countScale,
+                    std::max(20.f, textWidth - trophySide - trophyGap) / countMeasure.x);
+            float gap = 4.f * s;
+            float barHeight = bar ? 6.f * s : 0.f;
+            float barGap = bar ? 6.f * s : 0.f;
+            const auto countHeight = [&]() {
+                return m_widgetSecondary.empty()
+                    ? 0.f : std::max(trophySide, countMeasure.y * countScale);
+            };
+            const auto contentHeight = [&]() {
+                return nameMeasure.y * nameScale + gap + countHeight() + barGap + barHeight;
+            };
+            // Dense grids have short tiles: shrink the block instead of overlapping the header.
+            if (const float fit = bodyHeight / contentHeight(); fit < 1.f) {
+                for (float* size : {&nameScale, &countScale, &trophySide, &trophyGap,
+                                    &gap, &barHeight, &barGap})
+                    *size *= fit;
+            }
+            float y = bodyTop + (bodyHeight - contentHeight()) * 0.5f;
+            ren.drawText(ellipsize(m_font, m_widgetPrimary, textWidth / nameScale),
+                         {textX, y}, m_font,
+                         nxui::Color::white().withAlpha(0.96f * m_opacity), nameScale);
+            y += nameMeasure.y * nameScale + gap;
+            if (!m_widgetSecondary.empty()) {
+                const float height = countHeight();
+                if (gameIcon)
+                    drawTrophy(ren, {textX, y + (height - trophySide) * 0.5f,
+                                     trophySide, trophySide}, tint);
+                ren.drawText(m_widgetSecondary,
+                             {textX + trophySide + trophyGap,
+                              y + (height - countMeasure.y * countScale) * 0.5f},
+                             m_font, nxui::Color::white().withAlpha(0.80f * m_opacity),
+                             countScale);
+                y += height + barGap;
+            }
+            if (bar) {
+                ren.drawRoundedRect({textX, y, textWidth, barHeight},
+                                    nxui::Color::white().withAlpha(0.18f * m_opacity),
+                                    barHeight * 0.5f);
+                const float filled = textWidth * std::clamp(m_widgetProgress, 0.f, 1.f);
+                if (filled > 0.f)
+                    ren.drawRoundedRect({textX, y, std::max(barHeight, filled), barHeight},
+                                        tint, barHeight * 0.5f);
+            }
             return;
         }
 

@@ -836,7 +836,7 @@ void WiiUMenuApp::exitEditMode() {
     auto* cur = focusManager().current();
     if (isEditableIcon(cur)) {
         auto* icon = static_cast<GlossyIcon*>(cur);
-        m_titlePill->setText(icon->title());
+        showTitleInPill(*icon);
         m_titlePill->setVisible(true);
     } else if (isRailButton(cur)) {
         // Keep focus on the rail; title pill hides for chrome.
@@ -1907,10 +1907,10 @@ void WiiUMenuApp::wireFocusCallback() {
             }
 #ifdef SWITCHU_MENU
             if (m_launcher.isAppSuspended(icon->titleId())) {
-                m_titlePill->setText(icon->title());
+                showTitleInPill(*icon);
             } else
 #endif
-            m_titlePill->setText(icon->title());
+            showTitleInPill(*icon);
             m_titlePill->setVisible(true);
         } else if (cur) {
             // Rail faces are valid move targets — do NOT cancel edit when the
@@ -1984,7 +1984,7 @@ void WiiUMenuApp::wireFocusCallback() {
         if (cur->tag() == "glossy_icon") {
             auto* icon = static_cast<GlossyIcon*>(cur);
             if (icon->titleId() != 0)
-                m_titlePill->setText(icon->title());
+                showTitleInPill(*icon);
         }
     }
 }
@@ -2087,7 +2087,7 @@ void WiiUMenuApp::markSuspendedIcon(uint64_t titleId) {
     auto* cur = focusManager().current();
     if (cur && cur->tag() == "glossy_icon") {
         auto* icon = static_cast<GlossyIcon*>(cur);
-        m_titlePill->setText(icon->title());
+        showTitleInPill(*icon);
     }
 }
 
@@ -5652,6 +5652,7 @@ void WiiUMenuApp::handleSystemAction(SysAction a) {
                     returnFocusId = static_cast<GlossyIcon*>(focused)->titleId();
             }
             refreshRecentActivityDuration();
+            requestGreenyScan();
             if (!m_widgetStore.save())
                 DebugLog::log("[widgets] recent activity duration could not be saved");
             // Keep an already-open folder — closing+refocus was reopening it and
@@ -5662,7 +5663,8 @@ void WiiUMenuApp::handleSystemAction(SysAction a) {
                 m_widgetStore.all().begin(), m_widgetStore.all().end(),
                 [](const switchu::widgets::Widget& widget) {
                     return widget.type == switchu::widgets::WidgetType::RecentlyPlayed
-                        || widget.type == switchu::widgets::WidgetType::RecentPlaytime;
+                        || widget.type == switchu::widgets::WidgetType::RecentPlaytime
+                        || widget.type == switchu::widgets::WidgetType::Achievements;
                 });
             if (hasActivityWidget && m_openFolderId == 0) {
                 applyDisplayModel(buildRootFolderModel(), returnFocusId, false);

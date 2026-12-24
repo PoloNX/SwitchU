@@ -122,6 +122,12 @@ public:
     bool unloadWidgetImageAsset();
     void allowWidgetImageAssetRetry();
     void setWidgetHeader(std::string header) { m_widgetHeader = std::move(header); }
+    // Achievements widget; a negative progress hides the bar.
+    void setWidgetAchievements(std::string title, std::string count, float progress) {
+        m_widgetPrimary = std::move(title);
+        m_widgetSecondary = std::move(count);
+        m_widgetProgress = progress;
+    }
     void setWidgetGameAssets(std::uint64_t titleId,
                              const std::string& heroPath,
                              const std::string& logoPath,
@@ -291,6 +297,7 @@ private:
     std::string m_widgetPrimary;
     std::string m_widgetSecondary;
     std::string m_widgetHeader;
+    float m_widgetProgress = -1.f;
     std::string m_widgetAssetPath;
     bool m_widgetAssetLoadAttempted = false;
     std::shared_ptr<WidgetGifDecodeState> m_widgetGifDecode;

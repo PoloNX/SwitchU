@@ -603,7 +603,8 @@
       "game_launchable": "A para iniciar. Plus para opciones. Y para mover. ZL o ZR para cambiar de página.",
       "game_blocked": "A para mostrar el motivo del bloqueo.",
       "widget": "Más para las opciones del widget. Y para mover. Menos para cambiar la vista.",
-      "recently_played_widget": "A para iniciar el juego jugado recientemente. Más para las opciones del widget. Y para mover."
+      "recently_played_widget": "A para iniciar el juego jugado recientemente. Más para las opciones del widget. Y para mover.",
+      "achievements_widget": "A para abrir Greeny. Más para las opciones del widget. Y para mover."
     },
     "actions": {
       "edit_mode": "Cruz direccional para elegir la nueva posición. Y para colocar. B para cancelar.",
@@ -855,6 +856,11 @@
     "random_screenshot": "Captura aleatoria",
     "image_pin": "Imagen fija",
     "batteries": "Baterías",
+    "achievements": "Logros",
+    "achievements_by": "Logros de Greeny",
+    "all_games": "Todos los juegos",
+    "no_achievements": "Aún no hay logros",
+    "points": "pts",
     "choose_type": "Elegir widget",
     "choose_size": "Elegir tamaño",
     "choose_image": "Elegir imagen",

@@ -15,13 +15,14 @@ int main() {
         WidgetType::RandomScreenshot,
         WidgetType::ImagePin,
         WidgetType::Batteries,
+        WidgetType::Achievements,
     };
 
     for (const WidgetType type : types) {
         const auto singleRow = switchu::widgets::supportedSizes(
             type, AppLayoutMode::DynamicLine);
         if (type == WidgetType::RecentlyPlayed || type == WidgetType::RecentPlaytime ||
-            type == WidgetType::Batteries ||
+            type == WidgetType::Batteries || type == WidgetType::Achievements ||
             type == WidgetType::RandomScreenshot) {
             assert(singleRow.empty());
             assert((switchu::widgets::validatedSize(
@@ -48,6 +49,9 @@ int main() {
     assert((switchu::widgets::supportedSizes(
                 WidgetType::Batteries, AppLayoutMode::Grid) ==
             std::vector<WidgetSize>{{2, 1}, {2, 2}}));
+    assert((switchu::widgets::supportedSizes(
+                WidgetType::Achievements, AppLayoutMode::Grid) ==
+            std::vector<WidgetSize>{{2, 1}}));
     assert((switchu::widgets::validatedSize(
                 WidgetType::Clock, {2, 2}, AppLayoutMode::Grid) == WidgetSize{1, 1}));
     assert((switchu::widgets::validatedSize(
@@ -101,5 +105,7 @@ int main() {
     WidgetType parsed = WidgetType::Clock;
     assert(switchu::widgets::parseType("image_pin", parsed));
     assert(parsed == WidgetType::ImagePin);
+    assert(switchu::widgets::parseType("achievements", parsed));
+    assert(parsed == WidgetType::Achievements);
     assert(!switchu::widgets::parseType("unknown", parsed));
 }

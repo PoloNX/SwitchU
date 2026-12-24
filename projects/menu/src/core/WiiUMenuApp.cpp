@@ -1581,6 +1581,7 @@ void WiiUMenuApp::loadResources() {
 
     DebugLog::log("[init] loadResources: application catalog");
     m_appLoader.load(m_model, m_iconStreamer);
+    requestGreenyScan();
     DebugLog::log("[init] loadResources: done");
 }
 
@@ -5006,6 +5007,8 @@ std::string WiiUMenuApp::widgetTypeLabel(switchu::widgets::WidgetType type) cons
             return i18n.tr("widget.image_pin", "Image pin");
         case switchu::widgets::WidgetType::Batteries:
             return i18n.tr("widget.batteries", "Batteries");
+        case switchu::widgets::WidgetType::Achievements:
+            return i18n.tr("widget.achievements", "Achievements");
     }
     return i18n.tr("widget.title", "Widget");
 }
@@ -5019,6 +5022,107 @@ std::string WiiUMenuApp::widgetDurationLabel(std::uint64_t seconds) const {
     if (hours > 0)
         return std::to_string(hours) + " h " + std::to_string(minutes) + " min";
     return std::to_string(std::max<std::uint64_t>(1, minutes)) + " min";
+}
+
+void WiiUMenuApp::requestGreenyScan() {
+    if (m_greenyScan) {
+        m_greenyScanAgain = true;
+        return;
+    }
+    m_greenyScanAgain = false;
+    auto state = std::make_shared<GreenyScanState>();
+    m_greenyScan = state;
+    m_greenyScanFuture = m_threadPool.submit([state]() {
+        state->installed = switchu::greeny::installed();
+        if (state->installed)
+            state->library = switchu::greeny::scan();
+    });
+}
+
+void WiiUMenuApp::pollGreenyScan() {
+    if (!m_greenyScan || !m_greenyScanFuture.valid() ||
+        m_greenyScanFuture.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+        return;
+    auto state = std::move(m_greenyScan);
+    m_greenyScan.reset();
+    try {
+        m_greenyScanFuture.get();
+    } catch (const std::exception& ex) {
+        DebugLog::log("[greeny] scan failed: %s", ex.what());
+        return;
+    }
+    if (m_greenyScanAgain)
+        requestGreenyScan();
+    const bool changed = state->library != m_greenyLibrary;
+    m_greenyInstalled = state->installed;
+    m_greenyLibrary = std::move(state->library);
+    if (!changed)
+        return;
+    DebugLog::log("[greeny] achievements for %zu titles", m_greenyLibrary.size());
+    if (m_grid) {
+        for (const auto& icon : m_grid->allIcons()) {
+            if (icon && icon->entryKind() == GridEntryKind::Widget &&
+                icon->widgetType() == switchu::widgets::WidgetType::Achievements)
+                configureAchievementsWidget(*icon);
+        }
+    }
+    // The focused title was labelled before the counts were known.
+    auto* current = focusManager().current();
+    if (current && current->tag() == "glossy_icon" && !m_editMode
+        && m_titlePill && m_titlePill->isVisible()) {
+        const auto* icon = static_cast<const GlossyIcon*>(current);
+        if (m_greenyLibrary.contains(icon->titleId()))
+            showTitleInPill(*icon);
+    }
+}
+
+void WiiUMenuApp::showTitleInPill(const GlossyIcon& icon) {
+    const auto found = m_greenyLibrary.find(icon.titleId());
+    if (found == m_greenyLibrary.end()) {
+        m_titlePill->setText(icon.title());
+        return;
+    }
+    using Badge = TitlePillWidget::Badge;
+    std::vector<Badge> badges;
+    const auto& [live, stamps] = found->second;
+    if (!live.empty())
+        badges.push_back({Badge::Trophy, live.label(), live.complete()});
+    if (!stamps.empty())
+        badges.push_back({Badge::Stamp, stamps.label(), stamps.complete()});
+    m_titlePill->setTitle(icon.title(), std::move(badges));
+}
+
+void WiiUMenuApp::configureAchievementsWidget(GlossyIcon& icon) {
+    auto& i18n = nxui::I18n::instance();
+    const auto& recent = m_widgetStore.recentActivity();
+    const std::string points = " " + i18n.tr("widget.points", "pts");
+    std::string title;
+    std::string count;
+    float progress = -1.f;
+    const auto found = m_greenyLibrary.find(recent.titleId);
+    const bool recentGame = recent.titleId != 0 && found != m_greenyLibrary.end();
+    if (recentGame) {
+        title = recent.title;
+        const auto& summary = found->second.main();
+        count = summary.label() + "  -  " + std::to_string(summary.points) + points;
+        progress = summary.progress();
+    } else if (const auto all = switchu::greeny::totals(m_greenyLibrary); all.unlocked > 0) {
+        title = i18n.tr("widget.all_games", "All games");
+        count = std::to_string(all.unlocked) + "  -  " + std::to_string(all.points) + points;
+    } else {
+        title = i18n.tr("widget.no_achievements", "No achievements yet");
+    }
+    icon.setAccessibilityLabel(i18n.tr("widget.achievements", "Achievements") + ". "
+                               + title + (count.empty() ? "" : ". " + count));
+    icon.setWidgetHeader(i18n.tr("widget.achievements_by", "Achievements by Greeny"));
+    icon.setWidgetAchievements(std::move(title), std::move(count), progress);
+    if (recentGame) {
+        ensureRecentWidgetAssets(recent.titleId);
+        icon.setWidgetGameTextures(recent.titleId, nullptr, nullptr,
+            m_recentWidgetLoadedTitleId == recent.titleId ? m_recentWidgetIcon.get() : nullptr);
+    } else {
+        icon.setWidgetGameTextures(0, nullptr, nullptr, nullptr);
+    }
 }
 
 void WiiUMenuApp::refreshRecentActivityDuration() {
@@ -5077,7 +5181,8 @@ void WiiUMenuApp::syncRecentWidgetTextures() {
         if (!icon || icon->entryKind() != GridEntryKind::Widget)
             continue;
         if (icon->widgetType() != switchu::widgets::WidgetType::RecentlyPlayed &&
-            icon->widgetType() != switchu::widgets::WidgetType::RecentPlaytime)
+            icon->widgetType() != switchu::widgets::WidgetType::RecentPlaytime &&
+            icon->widgetType() != switchu::widgets::WidgetType::Achievements)
             continue;
         if (icon->widgetGameTitleId() != m_recentWidgetAssetTitleId)
             continue;
@@ -6263,7 +6368,10 @@ void WiiUMenuApp::showWidgetTypeMenu(int targetSlot, const nxui::Rect& anchor) {
                       switchu::widgets::WidgetType::RecentlyPlayed,
                       switchu::widgets::WidgetType::RecentPlaytime,
                       switchu::widgets::WidgetType::ImagePin,
-                      switchu::widgets::WidgetType::Batteries}) {
+                      switchu::widgets::WidgetType::Batteries,
+                      switchu::widgets::WidgetType::Achievements}) {
+        if (type == switchu::widgets::WidgetType::Achievements && !m_greenyInstalled)
+            continue;
         if (switchu::widgets::supportedSizes(type, m_appLayoutMode).empty())
             continue;
         items.push_back({widgetTypeLabel(type),
@@ -9706,6 +9814,7 @@ std::shared_ptr<GlossyIcon> WiiUMenuApp::makeIcon(const AppEntry& entry) {
             case switchu::widgets::WidgetType::RandomScreenshot:
             case switchu::widgets::WidgetType::ImagePin:
             case switchu::widgets::WidgetType::Batteries:
+            case switchu::widgets::WidgetType::Achievements:
                 break;
         }
         std::string assetPath = entry.widgetType == switchu::widgets::WidgetType::RandomScreenshot
@@ -9748,6 +9857,8 @@ std::shared_ptr<GlossyIcon> WiiUMenuApp::makeIcon(const AppEntry& entry) {
                 assetsMatch ? m_recentWidgetIcon.get() : nullptr);
         }
         icon->setAccessibilityLabel(entry.title);
+        if (entry.widgetType == switchu::widgets::WidgetType::Achievements)
+            configureAchievementsWidget(*icon);
         icon->setAccessibilityRole(i18n.tr("accessibility.roles.widget", "widget"));
         if (entry.widgetType == switchu::widgets::WidgetType::RecentlyPlayed &&
             recent.titleId != 0) {
@@ -9767,6 +9878,15 @@ std::shared_ptr<GlossyIcon> WiiUMenuApp::makeIcon(const AppEntry& entry) {
                 activateApplication(raw, appEntry, recentTitleId, recentTitle);
             });
 #endif
+        } else if (entry.widgetType == switchu::widgets::WidgetType::Achievements) {
+            icon->setAccessibilityHint(i18n.tr(
+                "accessibility.hints.achievements_widget",
+                "A to open Greeny. Plus for widget options. Y to move."));
+            icon->setOnActivate([this]() {
+                const std::string path = switchu::greeny::appPath();
+                if (!path.empty())
+                    m_launcher.launchHomebrewNro(path.c_str());
+            });
         } else {
             icon->setAccessibilityHint(i18n.tr(
                 "accessibility.hints.widget", "Plus for widget options. Y to move."));
@@ -11152,6 +11272,7 @@ void WiiUMenuApp::refreshAppList() {
     m_refreshQueued = false;
 
     m_appLoader.startAsync(m_threadPool);
+    requestGreenyScan();
 }
 
 void WiiUMenuApp::finalizeRefresh() {
@@ -12796,6 +12917,7 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
     // Reading and decoding happens on a worker. Transfer at most one recent
     // widget texture to the GPU per frame so returning HOME remains smooth.
     pollRecentWidgetAssets();
+    pollGreenyScan();
     pollGameArtworkAssets();
     syncFolderHeader();
 

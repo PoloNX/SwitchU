@@ -58,7 +58,8 @@
       "game_blocked": "A to show why this item is blocked. Plus for options.",
       "gift": "A to unwrap. Plus for gift options.",
       "widget": "Plus for widget options. Y to move. Minus to change view.",
-      "recently_played_widget": "A to launch the recently played game. Plus for widget options. Y to move."
+      "recently_played_widget": "A to launch the recently played game. Plus for widget options. Y to move.",
+      "achievements_widget": "A to open Greeny. Plus for widget options. Y to move."
     },
     "actions": {
       "edit_mode": "Directional pad to choose the new position. A to place or enter a folder. B to cancel.",
@@ -820,6 +821,11 @@
     "random_screenshot": "Random screenshot",
     "image_pin": "Image pin",
     "batteries": "Batteries",
+    "achievements": "Achievements",
+    "achievements_by": "Achievements by Greeny",
+    "all_games": "All games",
+    "no_achievements": "No achievements yet",
+    "points": "pts",
     "choose_type": "Choose widget",
     "choose_size": "Choose size",
     "choose_image": "Choose image",
