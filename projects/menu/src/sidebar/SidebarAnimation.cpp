@@ -1,4 +1,5 @@
 #include "SidebarAnimation.hpp"
+#include "core/ChunkedIo.hpp"
 #include "core/DebugLog.hpp"
 #include <nxui/core/GifDecode.hpp>
 #include <webp/demux.h>
@@ -59,11 +60,12 @@ bool SidebarAnimation::load(nxui::GpuDevice& gpu, nxui::Renderer& ren,
     }
 
     const std::streamoff sz = input.tellg();
-    if (sz <= 0) return false;
+    if (sz <= 0 || sz > (16ll << 20))
+        return false;
     input.seekg(0, std::ios::beg);
 
     std::vector<uint8_t> bytes(static_cast<size_t>(sz));
-    if (!input.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size())))
+    if (!switchu::io::readChunked(input, bytes.data(), bytes.size()))
         return false;
 
     std::string lowerPath = webpPath;

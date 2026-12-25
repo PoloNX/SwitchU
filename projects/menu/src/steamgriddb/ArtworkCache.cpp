@@ -450,7 +450,8 @@ void remove(const std::string& source, int outputWidth, int outputHeight) {
     std::filesystem::remove(cachePathFor(source, outputWidth, outputHeight), ec);
 }
 
-DecodedImage decodeFit(const std::string& source, int maxWidth, int maxHeight) {
+DecodedImage decodeFit(const std::string& source, int maxWidth, int maxHeight,
+                       bool writeCache) {
     DecodedImage out;
     const int limitW = std::max(1, maxWidth);
     const int limitH = std::max(1, maxHeight);
@@ -482,7 +483,8 @@ DecodedImage decodeFit(const std::string& source, int maxWidth, int maxHeight) {
     if (dstW == width && dstH == height) {
         out.rgba.assign(raw, raw + static_cast<std::size_t>(width) * height * 4);
         stbi_image_free(raw);
-        saveFit(source, limitW, limitH, out.width, out.height, out.rgba);
+        if (writeCache)
+            saveFit(source, limitW, limitH, out.width, out.height, out.rgba);
         fitRamCache().put(ramKey, stamp, out.width, out.height, out.rgba);
         DebugLog::log("[steamgriddb-ui] fit path=%s source=%dx%d load=%ldms scale=0ms",
                       source.c_str(), width, height,
@@ -524,7 +526,8 @@ DecodedImage decodeFit(const std::string& source, int maxWidth, int maxHeight) {
         }
     }
     stbi_image_free(raw);
-    saveFit(source, limitW, limitH, out.width, out.height, out.rgba);
+    if (writeCache)
+        saveFit(source, limitW, limitH, out.width, out.height, out.rgba);
     fitRamCache().put(ramKey, stamp, out.width, out.height, out.rgba);
     DebugLog::log("[steamgriddb-ui] fit path=%s source=%dx%d -> %dx%d load=%ldms scale=%ldms",
                   source.c_str(), width, height, dstW, dstH,

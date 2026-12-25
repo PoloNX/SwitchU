@@ -12,6 +12,7 @@
 #include <nxui/core/SharedFonts.hpp>
 #include "DebugLog.hpp"
 #include "steamgriddb/ArtworkCache.hpp"
+#include "core/ChunkedIo.hpp"
 #include "steamgriddb/ArtworkLocal.hpp"
 #include "PerfProbe.hpp"
 #include <nxui/core/ImageDecode.hpp>
@@ -78,6 +79,57 @@ std::size_t firstFreeSlot(const std::vector<std::uint64_t>& slots, int columns,
     for (std::size_t index = 0; index < slots.size(); ++index)
         if (slots[index] == 0 && !covered[index]) return index;
     return slots.size();
+}
+
+bool regularFileNonEmpty(const std::string& path) {
+    std::error_code ec;
+    return std::filesystem::is_regular_file(path, ec)
+        && std::filesystem::file_size(path, ec) > 0;
+}
+
+std::string folderCoverFilePath(std::uint64_t titleId, bool preferPoster) {
+    if (preferPoster) {
+        const std::string poster = SteamGridDbManager::posterPath(titleId);
+        if (regularFileNonEmpty(poster))
+            return poster;
+    }
+    const std::string square = SteamGridDbManager::gridSquarePath(titleId);
+    if (regularFileNonEmpty(square))
+        return square;
+    const std::string icon = SteamGridDbManager::iconPath(titleId);
+    if (regularFileNonEmpty(icon))
+        return icon;
+    return {};
+}
+
+bool decodeFolderCoverPixels(std::uint64_t titleId, bool preferPoster,
+                             std::vector<std::uint8_t>& rgba, int& w, int& h) {
+    rgba.clear();
+    w = h = 0;
+    const int maxSide = preferPoster ? 512 : 192;
+    const std::string path = folderCoverFilePath(titleId, preferPoster);
+    if (!path.empty()) {
+        auto img = steamgriddb::artwork::decodeFit(path, maxSide, maxSide);
+        if (!img.rgba.empty() && img.width > 0 && img.height > 0) {
+            rgba = std::move(img.rgba);
+            w = img.width;
+            h = img.height;
+            return true;
+        }
+    }
+    const auto data = AppListLoader::loadIconData(titleId, preferPoster);
+    if (data.empty())
+        return false;
+    std::uint8_t* pixels = nxui::image::decodeMemory(
+        data.data(), data.size(), maxSide, w, h);
+    if (!pixels || w <= 0 || h <= 0) {
+        if (pixels)
+            std::free(pixels);
+        return false;
+    }
+    rgba.assign(pixels, pixels + static_cast<std::size_t>(w) * h * 4);
+    std::free(pixels);
+    return true;
 }
 
 #ifdef SWITCHU_MENU
@@ -3521,11 +3573,16 @@ IconStreamer::DecodedIcon WiiUMenuApp::decodeRailTitleFace(std::uint64_t titleId
 
     auto readFile = [](const std::string& path) {
         std::vector<std::uint8_t> bytes;
-        std::ifstream in(path, std::ios::binary);
+        std::ifstream in(path, std::ios::binary | std::ios::ate);
         if (!in.is_open())
             return bytes;
-        bytes.assign(std::istreambuf_iterator<char>(in),
-                     std::istreambuf_iterator<char>());
+        const std::streamoff size = in.tellg();
+        if (size <= 0 || size > (64ll << 20))
+            return bytes;
+        in.seekg(0);
+        bytes.resize(static_cast<std::size_t>(size));
+        if (!switchu::io::readChunked(in, bytes.data(), bytes.size()))
+            bytes.clear();
         return bytes;
     };
 
@@ -8481,12 +8538,10 @@ nxui::Texture* WiiUMenuApp::folderCoverTexture(std::uint64_t titleId,
     }
 
     auto tex = std::make_unique<nxui::Texture>();
-    const auto data = AppListLoader::loadIconData(titleId, preferPoster);
-    // Posters are shown larger in single-row; decode sharper than grid icons.
-    const int maxSide = preferPoster ? 512 : 192;
-    if (data.empty() ||
-        !tex->loadFromMemory(app().gpu(), app().renderer(), data.data(), data.size(),
-                             maxSide) ||
+    std::vector<std::uint8_t> rgba;
+    int w = 0, h = 0;
+    if (!decodeFolderCoverPixels(titleId, preferPoster, rgba, w, h) ||
+        !tex->loadFromPixels(app().gpu(), app().renderer(), rgba.data(), w, h) ||
         !tex->valid()) {
         // Remember the miss so the outward fill does not re-stat/decode the
         // same title every frame on slow SD (#251). App-list refresh clears
@@ -8608,13 +8663,13 @@ void WiiUMenuApp::prefetchFolderCoverDecodes(int focus, int maxInFlight) {
         m_folderCoverPrefetch[titleId] = state;
         ++inFlight;
         m_threadPool.submit([state, titleId, poster]() {
-            const auto data = AppListLoader::loadIconData(titleId, poster);
-            if (!data.empty()) {
-                int w = 0, h = 0;
-                // Same size caps as the synchronous paths.
-                std::uint8_t* pixels = nxui::image::decodeMemory(
-                    data.data(), data.size(), poster ? 512 : 192, w, h);
+            std::vector<std::uint8_t> rgba;
+            int w = 0, h = 0;
+            if (decodeFolderCoverPixels(titleId, poster, rgba, w, h) && !rgba.empty()) {
+                const std::size_t bytes = rgba.size();
+                auto* pixels = static_cast<std::uint8_t*>(std::malloc(bytes));
                 if (pixels) {
+                    std::memcpy(pixels, rgba.data(), bytes);
                     state->pixels = pixels;
                     state->w = w;
                     state->h = h;
@@ -8667,13 +8722,24 @@ nxui::Texture* WiiUMenuApp::folderPeekTexture(std::uint64_t titleId,
 
     auto tex = std::make_unique<nxui::Texture>();
     // Icons only — keep peeks cheap so multi-title stacks stay snappy.
-    const auto data = AppListLoader::loadIconData(titleId, false);
-    if (data.empty() ||
-        !tex->loadFromMemory(app().gpu(), app().renderer(), data.data(), data.size(),
-                             128) ||
-        !tex->valid()) {
-        return nullptr;
+    const std::string peekPath = folderCoverFilePath(titleId, false);
+    bool loaded = false;
+    if (!peekPath.empty()) {
+        auto img = steamgriddb::artwork::decodeFit(peekPath, 128, 128);
+        loaded = !img.rgba.empty()
+            && tex->loadFromPixels(app().gpu(), app().renderer(),
+                                   img.rgba.data(), img.width, img.height)
+            && tex->valid();
     }
+    if (!loaded) {
+        const auto data = AppListLoader::loadIconData(titleId, false);
+        loaded = !data.empty()
+            && tex->loadFromMemory(app().gpu(), app().renderer(), data.data(), data.size(),
+                                   128)
+            && tex->valid();
+    }
+    if (!loaded)
+        return nullptr;
     nxui::Texture* raw = tex.get();
     m_folderPeekCache[titleId] = std::move(tex);
     m_folderPeekBorrowed.erase(titleId);

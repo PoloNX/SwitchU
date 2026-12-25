@@ -1,4 +1,5 @@
 #include "AppListLoader.hpp"
+#include "core/ChunkedIo.hpp"
 #include "core/DebugLog.hpp"
 #include "steamgriddb/SteamGridDbManager.hpp"
 #include "smi_commands.hpp"
@@ -330,12 +331,19 @@ std::vector<uint8_t> AppListLoader::loadIconData(uint64_t titleId, bool preferPo
 
 #ifdef SWITCHU_MENU
     auto readFile = [](const std::string& path, std::vector<uint8_t>& out) -> bool {
-        std::ifstream custom(path, std::ios::binary);
+        std::ifstream custom(path, std::ios::binary | std::ios::ate);
         if (!custom.is_open())
             return false;
-        out.assign(std::istreambuf_iterator<char>(custom),
-                   std::istreambuf_iterator<char>());
-        return !out.empty();
+        const std::streamoff size = custom.tellg();
+        if (size <= 0 || size > (64ll << 20))
+            return false;
+        custom.seekg(0);
+        out.resize(static_cast<std::size_t>(size));
+        if (!switchu::io::readChunked(custom, out.data(), out.size())) {
+            out.clear();
+            return false;
+        }
+        return true;
     };
     if (preferPoster && readFile(SteamGridDbManager::posterPath(titleId), iconData))
         return iconData;

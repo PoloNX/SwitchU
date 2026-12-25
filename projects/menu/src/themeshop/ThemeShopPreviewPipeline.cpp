@@ -47,7 +47,7 @@ bool loadCommunityDiskCache(const std::string& url, std::vector<std::uint8_t>& o
 }
 
 void saveCommunityDiskCache(const std::string& url, const std::vector<std::uint8_t>& bytes) {
-    if (url.empty() || bytes.empty())
+    if (url.empty() || bytes.empty() || bytes.size() > 12 * 1024 * 1024)
         return;
     std::error_code ec;
     std::filesystem::create_directories(kCommunityDiskDir, ec);

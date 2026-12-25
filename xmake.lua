@@ -58,6 +58,7 @@ target("nxui")
         add_files("lib/nxui/src/core/Texture_sdl2.cpp")
     else
         add_defines("NXUI_BACKEND_DEKO3D", {public = true})
+        add_defines("STBI_NEON")
         add_files("lib/nxui/src/core/GpuDevice.cpp")
         add_files("lib/nxui/src/core/Renderer.cpp")
         add_files("lib/nxui/src/core/Texture.cpp")

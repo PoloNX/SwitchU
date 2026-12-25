@@ -82,6 +82,7 @@ std::vector<IconPackInfo> discoverPacks(const std::string& assetsBase);
 
 // Same shape as discoverPacks, but scans installed theme folders for icons.
 std::vector<IconPackInfo> discoverThemePacks();
+void invalidateThemePackDiscovery();
 
 // Absolute icons directory for any pack id (SD pack or theme:*). Empty if missing.
 std::string resolvePackIconsDirectory(const std::string& assetsBase, const std::string& packId);
