@@ -63,6 +63,7 @@ public:
         float durationSeconds = 0.f;
         int currentIndex = 0;
         bool hasAlbumFolders = false;
+        std::uint64_t playlistRevision = 0;
         std::vector<std::string> playlistTitles;
         std::vector<std::string> playlistFilenames;
         std::vector<std::string> playlistOrderKeys;
@@ -310,6 +311,7 @@ private:
     int   m_playlistExpandPlayingIndex = -2; // -2 = never synced
     std::vector<PlaylistThumb> m_playlistThumbs;
     uint32_t m_playlistThumbClock = 0;
+    int m_playlistThumbDecodesThisFrame = 0;
 
     nxui::Texture m_coverTex;
     std::vector<uint8_t> m_coverBytes;
@@ -346,6 +348,7 @@ private:
     bool  m_hasSocTemp = false;
     bool  m_hasPcbTemp = false;
     float m_statusPollTimer = 0.f;
+    bool m_musicSyncedThisFrame = false;
 
     bool      m_draggingSlider = false;
     ItemIndex m_draggedSlider = ItemIndex::Brightness;

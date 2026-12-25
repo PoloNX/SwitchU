@@ -12643,6 +12643,7 @@ void WiiUMenuApp::tickFrameTapLightPath(float dt) {
 }
 
 void WiiUMenuApp::onUpdateAwake(float dt) {
+    m_actionHintsFrameValid = false;
     tickPendingCloseSoftwareTerminate();
 
     // Frame-budget meter for the perf log and debug overlay. Normalize by swap
@@ -14065,6 +14066,14 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
 
 // Legend entries for the current screen, plus the always-visible R3 "Info" chip.
 // With the legend hidden only Info remains.
+const std::vector<WiiUMenuApp::ActionHint>& WiiUMenuApp::cachedActionHints() {
+    if (!m_actionHintsFrameValid) {
+        m_actionHintsFrame = buildActionHints();
+        m_actionHintsFrameValid = true;
+    }
+    return m_actionHintsFrame;
+}
+
 std::vector<WiiUMenuApp::ActionHint> WiiUMenuApp::buildActionHints() {
     std::vector<ActionHint> hints = buildScreenActionHints();
     if (hints.empty())
@@ -14520,7 +14529,7 @@ float WiiUMenuApp::hintCapsuleWidth(const std::string& icon, const std::string& 
 }
 
 void WiiUMenuApp::syncHintCapsules(float dt) {
-    std::vector<ActionHint> hints = buildActionHints();
+    std::vector<ActionHint> hints = cachedActionHints();
     // Keyboard may carry ~9 shortcuts + Info across two footer rows.
     const int cap = (m_textEntry && m_textEntry->isActive()) ? 11 : kHintMaxItems;
     if ((int)hints.size() > cap)
@@ -14970,7 +14979,7 @@ void WiiUMenuApp::renderActionHintBar(nxui::Renderer& ren) {
     drawSide(false, nRight);
 }
 void WiiUMenuApp::renderActionHintPanel(nxui::Renderer& ren) {
-    std::vector<ActionHint> hints = buildActionHints();
+    const std::vector<ActionHint>& hints = cachedActionHints();
     if (hints.empty())
         return;
 

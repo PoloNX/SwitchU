@@ -734,10 +734,11 @@ void QuickSettingsOverlay::syncMusicFromCallbacks() {
         return;
 
     MusicUiState next = m_callbacks.onMusicQueryState();
-    const bool listChanged =
-        next.playlistOrderKeys != m_music.playlistOrderKeys
-        || next.playlistTitles.size() != m_music.playlistTitles.size()
-        || next.hasAlbumFolders != m_music.hasAlbumFolders;
+    const bool listChanged = next.playlistRevision != m_music.playlistRevision
+        || (next.playlistRevision == 0
+            && (next.playlistOrderKeys != m_music.playlistOrderKeys
+                || next.playlistTitles.size() != m_music.playlistTitles.size()
+                || next.hasAlbumFolders != m_music.hasAlbumFolders));
 
     // Always refresh live playback fields; only swap heavy list data when needed.
     m_music.nowPlaying = std::move(next.nowPlaying);
@@ -750,6 +751,7 @@ void QuickSettingsOverlay::syncMusicFromCallbacks() {
     m_music.currentIndex = next.currentIndex;
     if (listChanged) {
         m_music.hasAlbumFolders = next.hasAlbumFolders;
+        m_music.playlistRevision = next.playlistRevision;
         m_music.playlistTitles = std::move(next.playlistTitles);
         m_music.playlistFilenames = std::move(next.playlistFilenames);
         m_music.playlistOrderKeys = std::move(next.playlistOrderKeys);
@@ -970,6 +972,12 @@ const nxui::Texture* QuickSettingsOverlay::playlistThumbTexture(
         }
     }
 
+    // Decode/upload at most one miss per render so opening a long playlist
+    // cannot hitch on every visible APIC in the same frame.
+    if (m_playlistThumbDecodesThisFrame >= 1)
+        return nullptr;
+    ++m_playlistThumbDecodesThisFrame;
+
     PlaylistThumb entry;
     entry.key = key;
     entry.lastUse = m_playlistThumbClock;
@@ -1163,6 +1171,7 @@ static std::string formatTrackTime(float seconds) {
 
 void QuickSettingsOverlay::refreshMusicState() {
     syncMusicFromCallbacks();
+    m_musicSyncedThisFrame = true;
 }
 
 void QuickSettingsOverlay::openPlaylist() {
@@ -2719,13 +2728,17 @@ void QuickSettingsOverlay::update(float dt) {
             m_statusPollTimer = 0.f;
             refreshHardwareStatus();
         }
-        syncMusicFromCallbacks();
+        if (!m_musicSyncedThisFrame)
+            syncMusicFromCallbacks();
+        m_musicSyncedThisFrame = false;
 
         if (m_input) {
             handleTouch(*m_input);
         }
         updatePlaylistMarquee(dt);
         updateNowPlayingMarquee(dt);
+    } else {
+        m_musicSyncedThisFrame = false;
     }
 
     m_cursor.update(dt);
@@ -3026,6 +3039,7 @@ void QuickSettingsOverlay::handleTouch(nxui::Input& input) {
 
 void QuickSettingsOverlay::render(nxui::Renderer& ren) {
     if (!isVisible() || m_animProgress <= 0.001f) return;
+    m_playlistThumbDecodesThisFrame = 0;
 
     auto& i18n = nxui::I18n::instance();
     float alpha = m_animProgress;

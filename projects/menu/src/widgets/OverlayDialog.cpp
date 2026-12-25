@@ -271,7 +271,8 @@ bool OverlayDialog::loadUsers(nxui::GpuDevice& gpu, nxui::Renderer& ren) {
             u32 realSize = 0;
             if (R_SUCCEEDED(accountProfileLoadImage(&profile, imgBuf.data(), imgSize, &realSize))
                 && realSize > 0) {
-                entry.icon.loadFromMemory(gpu, ren, imgBuf.data(), realSize);
+                // Account JPEGs are typically 256²; the dialog draws them small.
+                entry.icon.loadFromMemory(gpu, ren, imgBuf.data(), realSize, 128);
             }
         }
 

@@ -20,6 +20,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <vector>
 #include <chrono>
 #include <mutex>
 #include <optional>
@@ -936,13 +937,17 @@ void WiiUMenuApp::createQuickSettings() {
         state.durationSeconds = m_audio.durationSeconds();
         state.currentIndex = m_audio.currentIndex();
         state.hasAlbumFolders = m_audio.hasAlbumFolders();
-        state.playlistFilenames = m_audio.playlistFilenames();
-        state.playlistOrderKeys = m_audio.playlistOrderKeys();
-        state.playlistTitles.reserve(m_audio.tracks().size());
-        state.playlistAlbumFolders.reserve(m_audio.tracks().size());
-        for (const auto& track : m_audio.tracks()) {
-            state.playlistTitles.push_back(track.displayTitle());
-            state.playlistAlbumFolders.push_back(track.albumFolder);
+        state.playlistRevision = m_audio.playlistRevision();
+        if (state.playlistRevision != m_qsPlaylistRevision) {
+            m_qsPlaylistRevision = state.playlistRevision;
+            state.playlistFilenames = m_audio.playlistFilenames();
+            state.playlistOrderKeys = m_audio.playlistOrderKeys();
+            state.playlistTitles.reserve(m_audio.tracks().size());
+            state.playlistAlbumFolders.reserve(m_audio.tracks().size());
+            for (const auto& track : m_audio.tracks()) {
+                state.playlistTitles.push_back(track.displayTitle());
+                state.playlistAlbumFolders.push_back(track.albumFolder);
+            }
         }
         return state;
     };
@@ -3973,12 +3978,62 @@ void WiiUMenuApp::createThemeShop() {
 
 }
 
+namespace {
+
+void appendThemeRootFingerprint(const char* rootDir, std::string& sig) {
+    std::error_code ec;
+    std::vector<std::string> names;
+    for (const auto& entry : std::filesystem::directory_iterator(rootDir, ec)) {
+        if (ec)
+            break;
+        if (!entry.is_directory(ec)) {
+            ec.clear();
+            continue;
+        }
+        names.push_back(entry.path().filename().string());
+    }
+    std::sort(names.begin(), names.end());
+    for (const auto& name : names) {
+        const std::string manifest = std::string(rootDir) + "/" + name + "/theme.json";
+        std::uint64_t size = 0;
+        ec.clear();
+        if (std::filesystem::is_regular_file(manifest, ec))
+            size = static_cast<std::uint64_t>(std::filesystem::file_size(manifest, ec));
+        sig += name;
+        sig += ':';
+        sig += std::to_string(size);
+        sig += ';';
+    }
+}
+
+std::string themePresetFingerprint() {
+    std::string sig;
+    std::error_code ec;
+    constexpr const char* kUserPresetsPath = "sdmc:/config/SwitchU/theme_presets.ini";
+    if (std::filesystem::is_regular_file(kUserPresetsPath, ec))
+        sig += std::to_string(static_cast<std::uint64_t>(
+            std::filesystem::file_size(kUserPresetsPath, ec)));
+    else
+        sig += '0';
+    sig += '|';
+    appendThemeRootFingerprint(kShopThemesDir, sig);
+    sig += '|';
+    appendThemeRootFingerprint(kManualThemesDir, sig);
+    return sig;
+}
+
+} // namespace
+
 void WiiUMenuApp::reloadThemePresets() {
+    const std::string fingerprint = themePresetFingerprint();
+    if (!m_allPresets.empty() && fingerprint == m_themePresetFingerprint)
+        return;
     m_allPresets = ThemePreset::builtInPresets();
     auto userPresets = ThemePreset::loadUserPresets();
     auto installedPackages = ThemePreset::loadInstalledPackages();
     m_allPresets.insert(m_allPresets.end(), userPresets.begin(), userPresets.end());
     m_allPresets.insert(m_allPresets.end(), installedPackages.begin(), installedPackages.end());
+    m_themePresetFingerprint = fingerprint;
     refreshLockClockFontEntries();
 }
 
@@ -4467,6 +4522,7 @@ void invalidateThemeShopScanCache() {
     g_packScan.clear();
     g_sdPacks.reset();
     g_themePacks.reset();
+    switchu::icons::invalidateThemePackDiscovery();
 }
 
 PresetScan scanPreset(const ThemePreset& preset) {

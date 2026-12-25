@@ -112,6 +112,8 @@ private:
 
     Config m_config;
     std::vector<Shape> m_shapes;
+    std::vector<nxui::Vec2> m_shiftSavedPos;
+    std::vector<float> m_shiftSavedSize;
     nxui::Texture m_backgroundImage;
     float m_time = 0.f;
     bool m_motionPaused = false;

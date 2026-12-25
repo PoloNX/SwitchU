@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -7,6 +8,16 @@
 #include <functional>
 
 namespace nxui {
+
+struct TransparentStringHash {
+    using is_transparent = void;
+    std::size_t operator()(std::string_view value) const noexcept {
+        return std::hash<std::string_view>{}(value);
+    }
+};
+
+using I18nStringMap = std::unordered_map<std::string, std::string,
+                                         TransparentStringHash, std::equal_to<>>;
 
 class I18n {
 public:
@@ -37,16 +48,15 @@ private:
     static std::string normalizeTag(const std::string& tag);
     std::string buildLanguagePath(const std::string& normalizedTag) const;
 
-    bool loadJsonMapFromFile(const std::string& path,
-                             std::unordered_map<std::string, std::string>& out) const;
+    bool loadJsonMapFromFile(const std::string& path, I18nStringMap& out) const;
     void notifyLanguageChanged();
 
     std::string m_basePath = "romfs:/i18n";
     std::string m_fallbackTag = "en-US";
     std::string m_activeTag = "en-US";
 
-    std::unordered_map<std::string, std::string> m_fallbackMap;
-    std::unordered_map<std::string, std::string> m_activeMap;
+    I18nStringMap m_fallbackMap;
+    I18nStringMap m_activeMap;
     std::unordered_map<int, LanguageChangedCb> m_languageListeners;
     int m_nextListenerId = 1;
 };

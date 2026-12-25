@@ -23,6 +23,8 @@ public:
     }
     // Temporary override while a colourful WebP frame is showing.
     void setIconUsesColorArtwork(bool colorArt) {
+        if (m_iconUsesColorArtwork == colorArt)
+            return;
         m_iconUsesColorArtwork = colorArt;
         syncIconTint();
     }
