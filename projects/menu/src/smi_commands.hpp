@@ -287,13 +287,29 @@ struct AppEntry {
     std::vector<uint8_t> icon;
 };
 
-inline Result getAppList(std::vector<AppEntry>& outList, bool waitForDaemon = true) {
+struct AppCatalogReadStats {
+    uint32_t bytes = 0;
+    uint32_t count = 0;
+    unsigned long readMs = 0;
+    unsigned long parseMs = 0;
+};
+
+inline unsigned long catalogElapsedMs(uint64_t startTick) {
+    return static_cast<unsigned long>(
+        armTicksToNs(armGetSystemTick() - startTick) / 1'000'000ULL);
+}
+
+inline Result getAppList(std::vector<AppEntry>& outList, bool waitForDaemon = true,
+                         AppCatalogReadStats* stats = nullptr) {
     constexpr uint32_t kMaxCatalogEntries = 2048;
     constexpr uint32_t kMaxTitleNameBytes = 0x200;
     constexpr uint32_t kMaxIconBytes = 0x40000;
     constexpr Result kMalformedCatalog = MAKERESULT(Module_Libnx, 0xFD);
 
     outList.clear();
+    if (stats)
+        *stats = {};
+
     std::ifstream file;
     // The daemon swaps the catalog in by rename. If we land inside that window
     // the previous copy is still on disk under .bak, so check it before
@@ -308,32 +324,44 @@ inline Result getAppList(std::vector<AppEntry>& outList, bool waitForDaemon = tr
     }
     if (!file.is_open()) return MAKERESULT(Module_Libnx, 0xFE);
 
+    const uint64_t readStart = armGetSystemTick();
     file.seekg(0, std::ios::end);
-    const std::streamoff fileSize = file.tellg();
-    file.seekg(0, std::ios::beg);
-    if (fileSize < static_cast<std::streamoff>(sizeof(uint32_t)))
+    const std::streamoff fileSizeOff = file.tellg();
+    if (fileSizeOff < static_cast<std::streamoff>(sizeof(uint32_t)))
         return kMalformedCatalog;
 
+    const size_t fileSize = static_cast<size_t>(fileSizeOff);
+    std::vector<char> bytes(fileSize);
+    file.seekg(0, std::ios::beg);
+    if (!file.read(bytes.data(), static_cast<std::streamsize>(fileSize))
+        || file.gcount() != static_cast<std::streamsize>(fileSize))
+        return kMalformedCatalog;
+    const unsigned long readMs = catalogElapsedMs(readStart);
+
+    const uint64_t parseStart = armGetSystemTick();
     uint32_t count = 0;
-    if (!file.read(reinterpret_cast<char*>(&count), sizeof(count)) ||
-        count > kMaxCatalogEntries)
+    std::memcpy(&count, bytes.data(), sizeof(count));
+    if (count > kMaxCatalogEntries)
         return kMalformedCatalog;
 
     outList.reserve(count);
-    std::uint64_t consumed = sizeof(count);
+    size_t offset = sizeof(count);
 
     for (uint32_t i = 0; i < count; ++i) {
-        smi::AppEntryHeader eh{};
-        if (!file.read(reinterpret_cast<char*>(&eh), sizeof(eh))) {
+        if (offset + sizeof(smi::AppEntryHeader) > fileSize) {
             outList.clear();
             return kMalformedCatalog;
         }
-        consumed += sizeof(eh);
+
+        smi::AppEntryHeader eh{};
+        std::memcpy(&eh, bytes.data() + offset, sizeof(eh));
+        offset += sizeof(eh);
+
         const std::uint64_t payloadSize =
             static_cast<std::uint64_t>(eh.name_len) + eh.icon_data_len;
         if (eh.name_len > kMaxTitleNameBytes ||
             eh.icon_data_len > kMaxIconBytes ||
-            consumed + payloadSize > static_cast<std::uint64_t>(fileSize)) {
+            offset + payloadSize > fileSize) {
             outList.clear();
             return kMalformedCatalog;
         }
@@ -348,23 +376,24 @@ inline Result getAppList(std::vector<AppEntry>& outList, bool waitForDaemon = tr
         ent.startupUserAccountOption = eh.startup_user_account_option;
 
         if (eh.name_len > 0) {
-            ent.name.resize(eh.name_len);
-            if (!file.read(ent.name.data(), static_cast<std::streamsize>(eh.name_len))) {
-                outList.clear();
-                return kMalformedCatalog;
-            }
+            ent.name.assign(bytes.data() + offset, eh.name_len);
+            offset += eh.name_len;
         }
 
         if (eh.icon_data_len > 0) {
             ent.icon.resize(eh.icon_data_len);
-            if (!file.read(reinterpret_cast<char*>(ent.icon.data()), static_cast<std::streamsize>(eh.icon_data_len))) {
-                outList.clear();
-                return kMalformedCatalog;
-            }
+            std::memcpy(ent.icon.data(), bytes.data() + offset, eh.icon_data_len);
+            offset += eh.icon_data_len;
         }
 
-        consumed += payloadSize;
         outList.push_back(std::move(ent));
+    }
+
+    if (stats) {
+        stats->bytes = static_cast<uint32_t>(fileSize);
+        stats->count = count;
+        stats->readMs = readMs;
+        stats->parseMs = catalogElapsedMs(parseStart);
     }
 
     return 0;
