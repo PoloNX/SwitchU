@@ -525,6 +525,17 @@ private:
     /// Decode borrowed peeks into m_folderPeekCache (budgeted) so streamer
     /// poster swaps cannot overwrite folder stacks mid-display.
     int promoteBorrowedFolderPeeks(int maxPromotions);
+    /// Promote a few borrows, then allow streamer recycle only when none remain.
+    bool streamerMayRecycleTextures();
+    void streamerOnPageChanged(int currentPage, int iconsPerPage,
+                               nxui::GpuDevice& gpu, nxui::Renderer& ren,
+                               const std::vector<std::shared_ptr<GlossyIcon>>& allIcons);
+    void streamerForceReload(int currentPage, int iconsPerPage,
+                             nxui::GpuDevice& gpu, nxui::Renderer& ren,
+                             const std::vector<std::shared_ptr<GlossyIcon>>& allIcons);
+    void streamerReloadTitle(std::uint64_t titleId, int currentPage, int iconsPerPage,
+                             nxui::GpuDevice& gpu, nxui::Renderer& ren,
+                             const std::vector<std::shared_ptr<GlossyIcon>>& allIcons);
     std::uint64_t resolveFolderCoverTitleId(const switchu::folders::Folder& folder,
                                             bool preferPoster) const;
     bool preferSingleRowPosters() const;

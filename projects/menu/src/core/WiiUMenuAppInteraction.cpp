@@ -1330,7 +1330,7 @@ bool WiiUMenuApp::commitEditModePlacement() {
 
     int newPage = m_grid->currentPage();
     if (changed || newPage != oldPage) {
-        m_iconStreamer.onPageChanged(newPage, m_grid->iconsPerPage(),
+        streamerOnPageChanged(newPage, m_grid->iconsPerPage(),
                                      app().gpu(), app().renderer(),
                                      m_grid->allIcons());
     }
@@ -1807,7 +1807,7 @@ bool WiiUMenuApp::moveFocusedIcon(nxui::FocusDirection dir) {
     const int targetPage = target / perPage;
     if (targetPage != m_grid->currentPage()) {
         m_grid->startPageTransition(targetPage);
-        m_iconStreamer.onPageChanged(targetPage, perPage,
+        streamerOnPageChanged(targetPage, perPage,
                                      app().gpu(), app().renderer(),
                                      m_grid->allIcons());
     }
@@ -1857,7 +1857,7 @@ void WiiUMenuApp::wireFocusCallback() {
             if (m_appLayoutMode == AppLayoutMode::DynamicLine) {
                 const int focusedIndex = m_grid->focusedGlobalIndex();
                 if (focusedIndex >= 0) {
-                    m_iconStreamer.onPageChanged(focusedIndex, 1,
+                    streamerOnPageChanged(focusedIndex, 1,
                                                  app().gpu(), app().renderer(),
                                                  m_grid->allIcons());
                     // Blank albums: fill peeks as soon as the user lands on a
@@ -2056,7 +2056,7 @@ bool WiiUMenuApp::focusTitle(uint64_t titleId, bool instantFocus) {
             page = std::max(0, m_grid->focusedGlobalIndex());
             pageSize = 1;
         }
-        m_iconStreamer.onPageChanged(page, pageSize, app().gpu(), app().renderer(),
+        streamerOnPageChanged(page, pageSize, app().gpu(), app().renderer(),
                                      m_grid->allIcons());
     }
 
@@ -4858,7 +4858,7 @@ void WiiUMenuApp::showGameContextMenu(GlossyIcon* icon) {
         // Always re-decode after resize: 2x3 ↔ icon sizes must not keep the
         // previous art kind (poster stuck on 1x1/2x2, or icon stuck on 2x3).
         if (m_grid) {
-            m_iconStreamer.reloadTitle(titleId, m_grid->currentPage(),
+            streamerReloadTitle(titleId, m_grid->currentPage(),
                                        m_grid->iconsPerPage(),
                                        app().gpu(), app().renderer(),
                                        m_grid->allIcons());
@@ -4974,7 +4974,7 @@ void WiiUMenuApp::showFolderContextMenu(std::uint32_t folderId) {
         if (m_openFolderId == 0)
             applyDisplayModel(buildRootFolderModel(), pseudo, false);
         if (m_grid) {
-            m_iconStreamer.reloadTitle(pseudo, m_grid->currentPage(),
+            streamerReloadTitle(pseudo, m_grid->currentPage(),
                                        m_grid->iconsPerPage(),
                                        app().gpu(), app().renderer(),
                                        m_grid->allIcons());

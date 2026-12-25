@@ -1939,7 +1939,7 @@ void WiiUMenuApp::onArtworkCropSaved(std::uint64_t titleId, bool posterPresentat
         // grid faces stay warm and we avoid a 400x600 SD rewrite on save.
         if (m_grid && titleId != 0 && titleId < kFolderTitleIdPrefix) {
             m_folderCoverCache.erase(titleId);
-            m_iconStreamer.reloadTitle(titleId, m_grid->currentPage(),
+            streamerReloadTitle(titleId, m_grid->currentPage(),
                                        m_grid->iconsPerPage(),
                                        app().gpu(), app().renderer(),
                                        m_grid->allIcons());
@@ -1952,7 +1952,7 @@ void WiiUMenuApp::onArtworkCropSaved(std::uint64_t titleId, bool posterPresentat
             ensureGameArtwork(titleId);
         if (m_grid && titleId != 0 && titleId < kFolderTitleIdPrefix) {
             m_folderCoverCache.erase(titleId);
-            m_iconStreamer.reloadTitle(titleId, m_grid->currentPage(),
+            streamerReloadTitle(titleId, m_grid->currentPage(),
                                        m_grid->iconsPerPage(),
                                        app().gpu(), app().renderer(),
                                        m_grid->allIcons());
@@ -2157,7 +2157,7 @@ void WiiUMenuApp::clearSteamGridDbArtwork(std::uint64_t titleId, const ArtTarget
             m_grid->invalidateLineLayout();
         }
         if (!isFolderArt && !isSystemArt) {
-            m_iconStreamer.reloadTitle(titleId, m_grid->currentPage(),
+            streamerReloadTitle(titleId, m_grid->currentPage(),
                                        m_grid->iconsPerPage(),
                                        app().gpu(), app().renderer(), m_grid->allIcons());
         }
@@ -2545,7 +2545,7 @@ void WiiUMenuApp::syncSteamGridDb() {
                 }
                 m_grid->invalidateLineLayout();
                 if (!isFolderArt) {
-                    m_iconStreamer.reloadTitle(result.titleId, m_grid->currentPage(),
+                    streamerReloadTitle(result.titleId, m_grid->currentPage(),
                                                m_grid->iconsPerPage(), app().gpu(),
                                                app().renderer(), m_grid->allIcons());
                 }
@@ -2719,7 +2719,7 @@ void WiiUMenuApp::syncSteamGridDb() {
                     m_gameArtwork.erase(tid);
                     ensureGameArtwork(tid);
                 } else if (preferPosterIconData(tid) && !preferPosterTiles) {
-                    m_iconStreamer.reloadTitle(tid, m_grid->currentPage(),
+                    streamerReloadTitle(tid, m_grid->currentPage(),
                                                m_grid->iconsPerPage(),
                                                app().gpu(), app().renderer(),
                                                m_grid->allIcons());
