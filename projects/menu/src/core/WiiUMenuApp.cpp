@@ -11410,8 +11410,8 @@ void WiiUMenuApp::enterLockView(bool instant) {
             suspendedGame = entry->title;
         if (m_config.steamGridDbEnabled) {
             auto hero = steamgriddb::artwork::decode(
-                SteamGridDbManager::heroPath(suspendedId), 1280, 720, true);
-            if (hero.width == 1280 && hero.height == 720 && !hero.rgba.empty())
+                SteamGridDbManager::heroPath(suspendedId), 640, 360, true);
+            if (hero.width == 640 && hero.height == 360 && !hero.rgba.empty())
                 gameHero = std::move(hero.rgba);
         }
         {

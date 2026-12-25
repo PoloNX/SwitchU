@@ -150,11 +150,17 @@ void LockScreen::loadPendingHero() {
         m_heroTex = nxui::Texture();
         m_hasHero = false;
     }
-    if (!m_gpu || !m_ren || m_pendingHero.empty() ||
-        m_pendingHero.size() != 1280u * 720u * 4u)
+    if (!m_gpu || !m_ren || m_pendingHero.empty())
         return;
     constexpr std::uint64_t kTextReserve = 6u * 1024u * 1024u;
     if (m_gpu->imageMemoryAvailable() <= kTextReserve + 640u * 360u * 4u)
+        return;
+    if (m_pendingHero.size() == 640u * 360u * 4u) {
+        m_hasHero = m_heroTex.loadFromPixels(*m_gpu, *m_ren, m_pendingHero.data(),
+                                             640, 360);
+        return;
+    }
+    if (m_pendingHero.size() != 1280u * 720u * 4u)
         return;
     std::vector<std::uint8_t> small(640u * 360u * 4u);
     for (unsigned y = 0; y < 360u; ++y) {
