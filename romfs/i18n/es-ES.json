@@ -340,6 +340,8 @@
     "version_unknown": "Desconocida",
     "publisher_unknown": "Editor desconocido",
     "title_id": "ID del título",
+    "live_achievements": "Logros en vivo",
+    "stamp_achievements": "Logros de estampilla",
     "delete_software": "Eliminar software",
     "delete_software_desc": "Elimina el software de la consola.",
     "delete_gamecard_unavailable": "El software de una tarjeta de juego no se puede eliminar de la consola.",
@@ -603,8 +605,7 @@
       "game_launchable": "A para iniciar. Plus para opciones. Y para mover. ZL o ZR para cambiar de página.",
       "game_blocked": "A para mostrar el motivo del bloqueo.",
       "widget": "Más para las opciones del widget. Y para mover. Menos para cambiar la vista.",
-      "recently_played_widget": "A para iniciar el juego jugado recientemente. Más para las opciones del widget. Y para mover.",
-      "achievements_widget": "A para abrir Greeny. Más para las opciones del widget. Y para mover."
+      "recently_played_widget": "A para iniciar el juego jugado recientemente. Más para las opciones del widget. Y para mover."
     },
     "actions": {
       "edit_mode": "Cruz direccional para elegir la nueva posición. Y para colocar. B para cancelar.",
@@ -858,6 +859,7 @@
     "batteries": "Baterías",
     "achievements": "Logros",
     "achievements_by": "Logros de Greeny",
+    "open_greeny": "Abrir Greeny",
     "all_games": "Todos los juegos",
     "no_achievements": "Aún no hay logros",
     "points": "pts",

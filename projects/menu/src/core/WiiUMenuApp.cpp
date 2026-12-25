@@ -5092,6 +5092,18 @@ void WiiUMenuApp::showTitleInPill(const GlossyIcon& icon) {
     m_titlePill->setTitle(icon.title(), std::move(badges));
 }
 
+void WiiUMenuApp::fillAchievements(GameOptionsScreen::GameInfo& game) const {
+    const auto found = m_greenyLibrary.find(game.titleId);
+    if (found == m_greenyLibrary.end()) return;
+    const auto text = [](const switchu::greeny::Summary& summary) {
+        if (summary.empty()) return std::string{};
+        return summary.label() + "  -  " + std::to_string(summary.points) + " "
+            + nxui::I18n::instance().tr("widget.points", "pts");
+    };
+    game.liveAchievements = text(found->second.live);
+    game.stampAchievements = text(found->second.stamps);
+}
+
 void WiiUMenuApp::configureAchievementsWidget(GlossyIcon& icon) {
     auto& i18n = nxui::I18n::instance();
     const auto& recent = m_widgetStore.recentActivity();
@@ -5099,14 +5111,27 @@ void WiiUMenuApp::configureAchievementsWidget(GlossyIcon& icon) {
     std::string title;
     std::string count;
     float progress = -1.f;
+    std::vector<GlossyIcon::AchievementLine> lines;
+    std::string footer;
+    const auto all = switchu::greeny::totals(m_greenyLibrary);
     const auto found = m_greenyLibrary.find(recent.titleId);
     const bool recentGame = recent.titleId != 0 && found != m_greenyLibrary.end();
     if (recentGame) {
         title = recent.title;
+        for (const auto* list : {&found->second.live, &found->second.stamps}) {
+            if (!list->empty())
+                lines.push_back({list == &found->second.stamps, list->label(),
+                                 std::to_string(list->points) + points, list->progress()});
+        }
+        if (all.unlocked > 0)
+            footer = i18n.tr("widget.all_games", "All games") + "  -  "
+                + std::to_string(all.unlocked) + "  -  " + std::to_string(all.points) + points;
         const auto& summary = found->second.main();
         count = summary.label() + "  -  " + std::to_string(summary.points) + points;
         progress = summary.progress();
-    } else if (const auto all = switchu::greeny::totals(m_greenyLibrary); all.unlocked > 0) {
+    } else if (all.unlocked > 0) {
+        lines.push_back({false, std::to_string(all.unlocked),
+                         std::to_string(all.points) + points, -1.f});
         title = i18n.tr("widget.all_games", "All games");
         count = std::to_string(all.unlocked) + "  -  " + std::to_string(all.points) + points;
     } else {
@@ -5115,7 +5140,8 @@ void WiiUMenuApp::configureAchievementsWidget(GlossyIcon& icon) {
     icon.setAccessibilityLabel(i18n.tr("widget.achievements", "Achievements") + ". "
                                + title + (count.empty() ? "" : ". " + count));
     icon.setWidgetHeader(i18n.tr("widget.achievements_by", "Achievements by Greeny"));
-    icon.setWidgetAchievements(std::move(title), std::move(count), progress);
+    icon.setWidgetAchievements(std::move(title), std::move(count), progress,
+                               std::move(lines), std::move(footer));
     if (recentGame) {
         ensureRecentWidgetAssets(recent.titleId);
         icon.setWidgetGameTextures(recent.titleId, nullptr, nullptr,
@@ -5504,6 +5530,22 @@ bool WiiUMenuApp::saveWidgetsOrReport(const char* operation) {
                    {{i18n.tr("button.ok", "OK"), {}, true}});
     focusManager().setFocus(m_dialog.get());
     return false;
+}
+
+int WiiUMenuApp::widgetSlotNear(int targetSlot,
+                                switchu::widgets::WidgetSize size) const {
+    if (canPlaceWidget(targetSlot, size)) return targetSlot;
+    if (m_appLayoutMode != AppLayoutMode::Grid || targetSlot < 0) return -1;
+    // The free cells may be on the other side: last column, or a game to the right.
+    const int columns = std::max(1, activeGridColumns());
+    const int local = targetSlot % std::max(1, columns * activeGridRows());
+    for (int up = 0; up < size.rows && up <= local / columns; ++up) {
+        for (int left = 0; left < size.columns && left <= local % columns; ++left) {
+            const int slot = targetSlot - up * columns - left;
+            if (canPlaceWidget(slot, size)) return slot;
+        }
+    }
+    return -1;
 }
 
 bool WiiUMenuApp::canPlaceWidget(int targetSlot,
@@ -6392,7 +6434,7 @@ void WiiUMenuApp::showWidgetSizeMenu(int targetSlot, const nxui::Rect& anchor,
     auto& i18n = nxui::I18n::instance();
     std::vector<ContextMenu::Item> items;
     for (const auto size : switchu::widgets::supportedSizes(type, m_appLayoutMode)) {
-        const bool available = canPlaceWidget(targetSlot, size);
+        const bool available = widgetSlotNear(targetSlot, size) >= 0;
         // ASCII "x" — UTF-8 × was mojibaked in source and showed as ├ù.
         const std::string label = std::to_string(size.columns) + "x"
             + std::to_string(size.rows)
@@ -6449,7 +6491,8 @@ void WiiUMenuApp::createWidget(int targetSlot, switchu::widgets::WidgetType type
                                const std::string& assetRef) {
     size = switchu::widgets::validatedSize(type, size, m_appLayoutMode);
     if (size.columns <= 0 || size.rows <= 0) return;
-    if (!canPlaceWidget(targetSlot, size)) return;
+    targetSlot = widgetSlotNear(targetSlot, size);
+    if (targetSlot < 0) return;
     const std::uint32_t id = m_widgetStore.create(type, size, assetRef);
     if (id == 0 || !saveWidgetsOrReport("create")) return;
     m_layoutSlots[static_cast<std::size_t>(targetSlot)] =
@@ -6482,6 +6525,14 @@ void WiiUMenuApp::showWidgetOptionsMenu(std::uint32_t widgetId, int slot,
             applyDisplayModel(buildRootFolderModel(),
                               switchu::widgets::widgetTitleId(widgetId), false);
         }, available});
+    }
+    if (widget->type == switchu::widgets::WidgetType::Achievements) {
+        if (std::string path = switchu::greeny::appPath(); !path.empty())
+            items.push_back({i18n.tr("widget.open_greeny", "Open Greeny"),
+                [this, path = std::move(path)]() {
+                    m_contextMenu->hide();
+                    m_launcher.launchHomebrewNro(path.c_str());
+                }});
     }
     items.push_back({i18n.tr("widget.delete", "Delete widget"),
         [this, widgetId]() {
@@ -9878,15 +9929,6 @@ std::shared_ptr<GlossyIcon> WiiUMenuApp::makeIcon(const AppEntry& entry) {
                 activateApplication(raw, appEntry, recentTitleId, recentTitle);
             });
 #endif
-        } else if (entry.widgetType == switchu::widgets::WidgetType::Achievements) {
-            icon->setAccessibilityHint(i18n.tr(
-                "accessibility.hints.achievements_widget",
-                "A to open Greeny. Plus for widget options. Y to move."));
-            icon->setOnActivate([this]() {
-                const std::string path = switchu::greeny::appPath();
-                if (!path.empty())
-                    m_launcher.launchHomebrewNro(path.c_str());
-            });
         } else {
             icon->setAccessibilityHint(i18n.tr(
                 "accessibility.hints.widget", "Plus for widget options. Y to move."));

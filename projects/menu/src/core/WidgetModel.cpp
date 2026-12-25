@@ -66,7 +66,7 @@ std::vector<WidgetSize> supportedSizes(WidgetType type, AppLayoutMode layout) {
         case WidgetType::Batteries:
             return {{2, 1}, {2, 2}};
         case WidgetType::Achievements:
-            return {{2, 1}};
+            return {{2, 1}, {1, 1}, {1, 2}, {2, 2}};
     }
     return {{1, 1}};
 }

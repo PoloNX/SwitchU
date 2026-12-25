@@ -51,7 +51,7 @@ int main() {
             std::vector<WidgetSize>{{2, 1}, {2, 2}}));
     assert((switchu::widgets::supportedSizes(
                 WidgetType::Achievements, AppLayoutMode::Grid) ==
-            std::vector<WidgetSize>{{2, 1}}));
+            std::vector<WidgetSize>{{2, 1}, {1, 1}, {1, 2}, {2, 2}}));
     assert((switchu::widgets::validatedSize(
                 WidgetType::Clock, {2, 2}, AppLayoutMode::Grid) == WidgetSize{1, 1}));
     assert((switchu::widgets::validatedSize(

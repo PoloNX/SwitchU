@@ -3599,6 +3599,7 @@ void WiiUMenuApp::showRailTitleOptions(std::uint64_t titleId, nxui::Texture* ico
     game.publisher = hasMeta && meta.publisher[0] != '\0'
         ? std::string(meta.publisher)
         : i18n.tr("game.publisher_unknown", "Unknown publisher");
+    fillAchievements(game);
     game.icon = icon;
     game.canMove = true;
     game.canResize = false;
@@ -4727,6 +4728,7 @@ void WiiUMenuApp::showGameContextMenu(GlossyIcon* icon) {
     game.publisher = hasMeta && meta.publisher[0] != '\0'
         ? std::string(meta.publisher)
         : i18n.tr("game.publisher_unknown", "Unknown publisher");
+    fillAchievements(game);
     game.icon = icon->texture();
     game.gameCard = icon->isGameCard();
     game.suspended = m_launcher.isAppSuspended(titleId);

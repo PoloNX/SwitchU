@@ -273,6 +273,8 @@ private:
                       switchu::widgets::WidgetSize size,
                       const std::string& assetRef = {});
     bool saveWidgetsOrReport(const char* operation);
+    // The slot a new widget would start at so that it covers `targetSlot`, or -1.
+    int widgetSlotNear(int targetSlot, switchu::widgets::WidgetSize size) const;
     bool canPlaceWidget(int targetSlot, switchu::widgets::WidgetSize size,
                         std::uint32_t ignoringWidgetId = 0) const;
     void normalizeWidgetPlacements();
@@ -287,6 +289,7 @@ private:
     void pollGreenyScan();
     void configureAchievementsWidget(GlossyIcon& icon);
     void showTitleInPill(const GlossyIcon& icon);
+    void fillAchievements(GameOptionsScreen::GameInfo& game) const;
     void refreshRecentActivityDuration();
     void ensureRecentWidgetAssets(std::uint64_t titleId);
     void pollRecentWidgetAssets();
