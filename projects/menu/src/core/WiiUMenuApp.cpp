@@ -1969,9 +1969,8 @@ bool WiiUMenuApp::ensureAllTitlesHaveMembership() {
         if (app.titleId != 0 && app.isApplication())
             ids.push_back(app.titleId);
     }
-    if (!m_folderStore.ensureAllMinimumMemberships(ids, m_config.separatePortraitLayout))
-        return false;
-    m_folderStore.save();
+    if (m_folderStore.ensureAllMinimumMemberships(ids, m_config.separatePortraitLayout))
+        m_folderStore.save();
     return true;
 }
 
