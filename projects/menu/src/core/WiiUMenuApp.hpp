@@ -944,7 +944,8 @@ private:
     void syncLockAuthToThemeShop();
     void beginLockAuthEnroll(int mode);
     void beginLockAuthDisable();
-    bool gateLockAuthSettingsChange(std::function<void()> afterVerify);
+    bool gateLockAuthSettingsChange(std::function<void()> afterVerify,
+                                    bool force = false);
     void handleLockAuthDone(switchu::lockauth::LockAuthOverlay::PendingAction action);
     void promptLockAuthPassword();
     void handleLockAuthPasswordAccepted(const std::string& value);
