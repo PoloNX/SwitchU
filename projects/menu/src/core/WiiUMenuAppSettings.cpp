@@ -3470,13 +3470,27 @@ void WiiUMenuApp::createThemeShop() {
     m_themeShop->onLockScreenChange([this](bool enabled) {
         if (m_config.lockScreenEnabled == enabled)
             return;
-        m_config.lockScreenEnabled = enabled;
-        m_config.save();
-        if (m_quickSettings)
-            m_quickSettings->setLockScreenEnabled(enabled);
+        auto apply = [this, enabled]() {
+            m_config.lockScreenEnabled = enabled;
+            m_config.save();
+            if (m_quickSettings)
+                m_quickSettings->setLockScreenEnabled(enabled);
+            if (m_themeShop)
+                m_themeShop->setLockScreenState(enabled);
 #ifdef SWITCHU_MENU
-        switchu::menu::smi_cmd::setLockScreen(enabled, m_config.powerButtonAction);
+            switchu::menu::smi_cmd::setLockScreen(enabled, m_config.powerButtonAction);
 #endif
+        };
+        // Turning Lock off skips Sign-in on the next boot/sleep/wake. If a
+        // secret is set, require it even when "Require Sign-in to change
+        // settings" is off — otherwise anyone on HOME can disable Lock.
+        if (!enabled && m_lockAuthStore.isEnabled()) {
+            if (m_themeShop)
+                m_themeShop->setLockScreenState(true);
+            gateLockAuthSettingsChange(std::move(apply), true);
+            return;
+        }
+        apply();
     });
     m_themeShop->onPowerButtonActionChange([this](int action) {
         action = std::clamp(action, 0, 2);
