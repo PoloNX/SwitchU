@@ -267,8 +267,9 @@ void appendArtworkItems(std::vector<Item>& items, const State& state,
             "Logo overlaid on the hero.");
         logo.previewThumb = state.logoThumb;
         logo.extraHeight = 4.f;
-        // Logos: Select only — no Edit / Clear chips.
-        applyChips(logo, false, false, false);
+        // Logos have no crop editor. Clear still has to work — the backend
+        // already drops logo.img; the Artwork row used to hide that action.
+        applyChips(logo, false, state.hasLogo);
         bindTarget(logo, {ArtworkKind::Logo, 0, 0}, callbacks);
         items.push_back(std::move(logo));
     }
