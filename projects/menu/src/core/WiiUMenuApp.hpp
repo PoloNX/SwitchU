@@ -432,6 +432,7 @@ private:
     };
     std::vector<ActionHint> buildActionHints();
     std::vector<ActionHint> buildScreenActionHints();
+    const std::vector<ActionHint>& cachedActionHints();
 
     struct HintCapsule {
         std::string icon;
@@ -443,6 +444,8 @@ private:
         float swapT  = 1.f;                // 0..1
     };
     std::vector<HintCapsule> m_hintCapsules;
+    std::vector<ActionHint> m_actionHintsFrame;
+    bool m_actionHintsFrameValid = false;
     void  syncHintCapsules(float dt);
     float hintCapsuleWidth(const std::string& icon, const std::string& label);
     void renderActionHintBar(nxui::Renderer& ren);
@@ -884,6 +887,7 @@ private:
     ThemeColorSet            m_activeColors;
     nxui::ThemeMode          m_activeMode = nxui::ThemeMode::Light;
     std::vector<ThemePreset> m_allPresets;
+    std::string              m_themePresetFingerprint;
     ThemePreset              m_effectivePreset;
 
     std::shared_ptr<WaraWaraBackground> m_background;
@@ -991,6 +995,7 @@ private:
     nxui::Rect m_folderHeaderRest{410.f, 78.f, 460.f, 58.f};
 
     AudioManager m_audio;
+    std::uint64_t m_qsPlaylistRevision = 0;
     AccessibilityManager m_accessibility;
     std::future<void>    m_audioFuture;
     std::future<void>    m_configSaveFuture;

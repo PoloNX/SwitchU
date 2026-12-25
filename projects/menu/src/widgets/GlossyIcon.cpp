@@ -9,7 +9,10 @@
 #include <nxui/core/Renderer.hpp>
 #include <nxui/core/Font.hpp>
 #include <nxui/core/GifDecode.hpp>
+#include <nxui/core/ImageDecode.hpp>
 #include <nxui/core/ThreadPool.hpp>
+#include <webp/decode.h>
+#include <webp/demux.h>
 #include <algorithm>
 #include <atomic>
 #include <cctype>
@@ -17,6 +20,9 @@
 #include <ctime>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 struct WidgetGifDecodeState {
@@ -26,6 +32,14 @@ struct WidgetGifDecodeState {
     int height = 0;
     long decodeMilliseconds = 0;
     std::atomic<bool> cancelled{false};
+};
+
+struct WidgetStillDecodeState {
+    std::vector<std::uint8_t> rgba;
+    int width = 0;
+    int height = 0;
+    std::atomic<bool> cancelled{false};
+    bool failed = false;
 };
 
 namespace {
@@ -48,6 +62,123 @@ bool hasGifExtension(std::string path) {
     std::transform(path.begin(), path.end(), path.begin(),
                    [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
     return path.ends_with(".gif");
+}
+
+bool hasStillImageExtension(std::string path) {
+    std::transform(path.begin(), path.end(), path.begin(),
+                   [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+    return path.ends_with(".png") || path.ends_with(".jpg") || path.ends_with(".jpeg");
+}
+
+bool hasWebpExtension(std::string path) {
+    std::transform(path.begin(), path.end(), path.begin(),
+                   [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+    return path.ends_with(".webp");
+}
+
+bool readWidgetFileBytes(const std::string& path, std::vector<std::uint8_t>& bytes) {
+    std::ifstream input(path, std::ios::binary | std::ios::ate);
+    if (!input.is_open())
+        return false;
+    const std::streamoff size = input.tellg();
+    if (size <= 0 || size > (16ll << 20))
+        return false;
+    input.seekg(0);
+    bytes.resize(static_cast<std::size_t>(size));
+    return static_cast<bool>(input.read(reinterpret_cast<char*>(bytes.data()),
+                                        static_cast<std::streamsize>(bytes.size())));
+}
+
+void decodeWidgetStill(const std::string& path,
+                       const std::shared_ptr<WidgetStillDecodeState>& state) {
+    if (!state || state->cancelled.load())
+        return;
+    int w = 0, h = 0;
+    std::uint8_t* pixels = nullptr;
+    if (hasWebpExtension(path)) {
+        std::vector<std::uint8_t> bytes;
+        if (!readWidgetFileBytes(path, bytes)) {
+            state->failed = true;
+            return;
+        }
+        WebPData webpData{bytes.data(), bytes.size()};
+        WebPAnimDecoderOptions opts;
+        if (!WebPAnimDecoderOptionsInit(&opts)) {
+            state->failed = true;
+            return;
+        }
+        opts.color_mode = MODE_RGBA;
+        WebPAnimDecoder* dec = WebPAnimDecoderNew(&webpData, &opts);
+        int frames = 0;
+        if (dec) {
+            WebPAnimInfo info;
+            if (WebPAnimDecoderGetInfo(dec, &info))
+                frames = static_cast<int>(info.frame_count);
+            WebPAnimDecoderDelete(dec);
+        }
+        if (frames != 1) {
+            // Animated WebP still uses the existing UI-thread animation loader.
+            state->failed = true;
+            return;
+        }
+        pixels = WebPDecodeRGBA(bytes.data(), bytes.size(), &w, &h);
+        bool shrunk = false;
+        if (pixels && (w > 512 || h > 512)) {
+            const float scale = std::min(512.f / static_cast<float>(w),
+                                         512.f / static_cast<float>(h));
+            const int dw = std::max(1, static_cast<int>(w * scale));
+            const int dh = std::max(1, static_cast<int>(h * scale));
+            auto* scaled = static_cast<std::uint8_t*>(
+                std::malloc(static_cast<std::size_t>(dw) * dh * 4));
+            if (scaled) {
+                for (int y = 0; y < dh; ++y) {
+                    const int sy = y * h / dh;
+                    for (int x = 0; x < dw; ++x) {
+                        const int sx = x * w / dw;
+                        std::memcpy(scaled + (static_cast<std::size_t>(y) * dw + x) * 4,
+                                    pixels + (static_cast<std::size_t>(sy) * w + sx) * 4,
+                                    4);
+                    }
+                }
+                WebPFree(pixels);
+                pixels = scaled;
+                w = dw;
+                h = dh;
+                shrunk = true;
+            }
+        }
+        if (!pixels || w <= 0 || h <= 0 || state->cancelled.load()) {
+            if (pixels) {
+                if (shrunk)
+                    std::free(pixels);
+                else
+                    WebPFree(pixels);
+            }
+            state->failed = true;
+            return;
+        }
+        state->width = w;
+        state->height = h;
+        state->rgba.assign(pixels, pixels + static_cast<std::size_t>(w) * h * 4);
+        if (shrunk)
+            std::free(pixels);
+        else
+            WebPFree(pixels);
+        return;
+    }
+
+    pixels = nxui::image::decodeFile(path.c_str(), 512, w, h);
+    if (!pixels || w <= 0 || h <= 0 || state->cancelled.load()) {
+        if (pixels)
+            std::free(pixels);
+        if (state)
+            state->failed = true;
+        return;
+    }
+    state->width = w;
+    state->height = h;
+    state->rgba.assign(pixels, pixels + static_cast<std::size_t>(w) * h * 4);
+    std::free(pixels);
 }
 
 nxui::Rect centeredCoverSource(const nxui::Texture& texture,
@@ -349,7 +480,9 @@ void drawBatteryRing(nxui::Renderer& ren, const nxui::Vec2& center,
             std::max(0.8f, radius * 0.018f));
     }
     if (font) {
-        const std::string text = std::to_string(percent) + "%";
+        char buf[8];
+        std::snprintf(buf, sizeof(buf), "%d%%", percent);
+        const std::string text(buf);
         const auto measured = font->measure(text);
         const nxui::Color textColor = lightTheme
             ? nxui::Color(0.12f, 0.14f, 0.18f, 0.92f * opacity)
@@ -378,6 +511,8 @@ GlossyIcon::GlossyIcon() {
 GlossyIcon::~GlossyIcon() {
     if (m_widgetGifDecode)
         m_widgetGifDecode->cancelled.store(true);
+    if (m_widgetStillDecode)
+        m_widgetStillDecode->cancelled.store(true);
     // A mid-unwrap grid refresh used to destroy the icon before onDone ran,
     // leaving the title wrapped and looking like the A press was cancelled.
     completeGiftUnwrapNow();
@@ -399,6 +534,10 @@ void GlossyIcon::setWidgetData(switchu::widgets::WidgetType type,
     m_widgetGifDecode.reset();
     m_widgetGifDecodeFuture = {};
     m_widgetGifUploadIndex = 0;
+    if (m_widgetStillDecode)
+        m_widgetStillDecode->cancelled.store(true);
+    m_widgetStillDecode.reset();
+    m_widgetStillDecodeFuture = {};
     m_widgetAssetPath = assetPath;
     m_widgetAssetLoadAttempted = false;
     m_widgetTexture.reset();
@@ -445,6 +584,15 @@ bool GlossyIcon::startWidgetImageAssetLoad(nxui::ThreadPool& threadPool,
     if (m_widgetAssetPath.empty() || isWidgetImageAssetLoaded() ||
         isWidgetImageAssetLoading())
         return false;
+    if (hasStillImageExtension(m_widgetAssetPath) || hasWebpExtension(m_widgetAssetPath)) {
+        m_widgetAssetLoadAttempted = true;
+        auto state = std::make_shared<WidgetStillDecodeState>();
+        m_widgetStillDecode = state;
+        const std::string path = m_widgetAssetPath;
+        m_widgetStillDecodeFuture = threadPool.submit(
+            [state, path]() { decodeWidgetStill(path, state); });
+        return true;
+    }
     if (!hasGifExtension(m_widgetAssetPath))
         return loadWidgetImageAsset(gpu, renderer);
 
@@ -460,6 +608,35 @@ bool GlossyIcon::startWidgetImageAssetLoad(nxui::ThreadPool& threadPool,
 
 bool GlossyIcon::pollWidgetImageAssetLoad(nxui::GpuDevice& gpu,
                                           nxui::Renderer& renderer) {
+    if (m_widgetStillDecode) {
+        if (m_widgetStillDecodeFuture.valid()) {
+            if (m_widgetStillDecodeFuture.wait_for(std::chrono::seconds(0)) !=
+                std::future_status::ready)
+                return false;
+            try {
+                m_widgetStillDecodeFuture.get();
+            } catch (...) {
+                m_widgetStillDecode->cancelled.store(true);
+                m_widgetStillDecode->failed = true;
+            }
+        }
+        auto state = m_widgetStillDecode;
+        m_widgetStillDecode.reset();
+        m_widgetStillDecodeFuture = {};
+        if (!state || state->cancelled.load() || state->failed
+            || state->rgba.empty() || state->width <= 0 || state->height <= 0) {
+            if (state && !state->cancelled.load() && hasWebpExtension(m_widgetAssetPath))
+                return loadWidgetImageAsset(gpu, renderer);
+            return false;
+        }
+        auto texture = std::make_unique<nxui::Texture>();
+        if (!texture->loadFromPixels(gpu, renderer, state->rgba.data(),
+                                     state->width, state->height)
+            || !texture->valid())
+            return false;
+        m_widgetTexture = std::move(texture);
+        return true;
+    }
     if (!m_widgetGifDecode) return false;
     if (m_widgetGifDecodeFuture.valid()) {
         if (m_widgetGifDecodeFuture.wait_for(std::chrono::seconds(0)) !=
@@ -512,7 +689,7 @@ bool GlossyIcon::pollWidgetImageAssetLoad(nxui::GpuDevice& gpu,
 }
 
 bool GlossyIcon::isWidgetImageAssetLoading() const {
-    return static_cast<bool>(m_widgetGifDecode);
+    return static_cast<bool>(m_widgetGifDecode) || static_cast<bool>(m_widgetStillDecode);
 }
 
 void GlossyIcon::allowWidgetImageAssetRetry() {
@@ -527,6 +704,10 @@ bool GlossyIcon::unloadWidgetImageAsset() {
     m_widgetGifDecode.reset();
     m_widgetGifDecodeFuture = {};
     m_widgetGifUploadIndex = 0;
+    if (m_widgetStillDecode)
+        m_widgetStillDecode->cancelled.store(true);
+    m_widgetStillDecode.reset();
+    m_widgetStillDecodeFuture = {};
     m_widgetAnimation.clear();
     m_widgetTexture.reset();
     m_widgetExternalTexture = nullptr;

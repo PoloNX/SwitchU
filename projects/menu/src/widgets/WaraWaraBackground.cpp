@@ -361,13 +361,13 @@ void WaraWaraBackground::renderShifted(nxui::Renderer& ren, float dy, float opac
     m_rect.width = savedRect.width * s;
     m_rect.height = savedRect.height * s;
 
-    std::vector<nxui::Vec2> savedPos;
-    std::vector<float> savedSize;
-    savedPos.reserve(m_shapes.size());
-    savedSize.reserve(m_shapes.size());
+    m_shiftSavedPos.clear();
+    m_shiftSavedSize.clear();
+    m_shiftSavedPos.reserve(m_shapes.size());
+    m_shiftSavedSize.reserve(m_shapes.size());
     for (auto& sh : m_shapes) {
-        savedPos.push_back(sh.pos);
-        savedSize.push_back(sh.size);
+        m_shiftSavedPos.push_back(sh.pos);
+        m_shiftSavedSize.push_back(sh.size);
         sh.pos.x = cx + (sh.pos.x - cx) * s;
         sh.pos.y = cy + (sh.pos.y - cy) * s + dy;
         sh.size *= s;
@@ -389,8 +389,8 @@ void WaraWaraBackground::renderShifted(nxui::Renderer& ren, float dy, float opac
     ren.flush();
 
     for (size_t i = 0; i < m_shapes.size(); ++i) {
-        m_shapes[i].pos = savedPos[i];
-        m_shapes[i].size = savedSize[i];
+        m_shapes[i].pos = m_shiftSavedPos[i];
+        m_shapes[i].size = m_shiftSavedSize[i];
     }
     m_opacity = prev;
     m_rect = savedRect;

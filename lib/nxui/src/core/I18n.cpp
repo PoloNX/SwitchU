@@ -12,8 +12,7 @@ namespace {
 
 class JsonFlatParser {
 public:
-    JsonFlatParser(const std::string& src,
-                   std::unordered_map<std::string, std::string>& out)
+    JsonFlatParser(const std::string& src, I18nStringMap& out)
         : m_src(src), m_out(out) {}
 
     bool parse() {
@@ -147,7 +146,7 @@ private:
     }
 
     const std::string& m_src;
-    std::unordered_map<std::string, std::string>& m_out;
+    I18nStringMap& m_out;
     size_t m_pos = 0;
 };
 
@@ -185,7 +184,7 @@ bool I18n::setLanguage(const std::string& tag) {
         normalized = detectSystemLanguageTag();
     }
 
-    std::unordered_map<std::string, std::string> nextMap;
+    I18nStringMap nextMap;
     if (!loadJsonMapFromFile(buildLanguagePath(normalized), nextMap)) {
         normalized = m_fallbackTag;
         if (!loadJsonMapFromFile(buildLanguagePath(normalized), nextMap)) {
@@ -203,10 +202,10 @@ bool I18n::setLanguage(const std::string& tag) {
 }
 
 std::string I18n::tr(std::string_view key, std::string_view fallback) const {
-    auto it = m_activeMap.find(std::string(key));
+    auto it = m_activeMap.find(key);
     if (it != m_activeMap.end()) return it->second;
 
-    auto fb = m_fallbackMap.find(std::string(key));
+    auto fb = m_fallbackMap.find(key);
     if (fb != m_fallbackMap.end()) return fb->second;
 
     if (!fallback.empty()) return std::string(fallback);
@@ -269,8 +268,7 @@ std::string I18n::buildLanguagePath(const std::string& normalizedTag) const {
     return m_basePath + "/" + normalizedTag + ".json";
 }
 
-bool I18n::loadJsonMapFromFile(const std::string& path,
-                               std::unordered_map<std::string, std::string>& out) const {
+bool I18n::loadJsonMapFromFile(const std::string& path, I18nStringMap& out) const {
     std::ifstream f(path);
     if (!f.is_open()) return false;
 

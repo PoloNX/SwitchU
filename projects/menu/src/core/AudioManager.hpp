@@ -61,7 +61,9 @@ public:
     bool initialize();
     void shutdown();
 
-    bool loadTrack(const std::string& path, const std::string& albumFolder = {});
+    bool loadTrack(const std::string& path, const std::string& albumFolder = {},
+                   bool rebuildShuffle = true);
+    void refreshShuffleOrder();
     void clearTracks();
     void applyPlaylistOrder(const std::vector<std::string>& orderedKeys);
     void setFolderCover(const std::string& albumFolder, std::vector<uint8_t> bytes);
@@ -72,6 +74,7 @@ public:
     std::vector<std::string> playlistFilenames() const;
     std::vector<std::string> playlistOrderKeys() const;
     bool hasAlbumFolders() const;
+    std::uint64_t playlistRevision();
     const std::vector<uint8_t>* trackCoverArt(int index) const;
     const std::vector<uint8_t>* folderCoverArt(const std::string& albumFolder) const;
 
@@ -170,6 +173,8 @@ private:
     std::vector<MusicTrackInfo> m_trackInfos;
     std::unordered_map<std::string, std::vector<uint8_t>> m_folderCovers;
     std::vector<int> m_shuffleOrder;
+    bool  m_hasAlbumFolders = false;
+    std::uint64_t m_playlistRevision = 1;
     int   m_current = 0;
     float m_volume  = 0.5f;
     float m_musicFade = 1.f;
