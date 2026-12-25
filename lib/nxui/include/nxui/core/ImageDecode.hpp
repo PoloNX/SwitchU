@@ -19,7 +19,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
 #include <mutex>
+#include <vector>
 
 namespace nxui::image {
 
@@ -110,28 +112,6 @@ inline uint8_t* fitSide(uint8_t* data, int& w, int& h, int maxSide) {
     return scaled;
 }
 
-// RGBA8 at most maxSide per side, or nullptr. Free the result with std::free.
-inline uint8_t* decodeFile(const char* path, int maxSide, int& w, int& h) {
-    int ch = 0;
-    w = h = 0;
-    if (!path || !stbi_info(path, &w, &h, &ch)) {
-        std::printf("[Texture] stbi_load FAILED: %s\n", path ? path : "?");
-        return nullptr;
-    }
-    if (!sizeAllowed(w, h, path)) return nullptr;
-    BigDecode one(w, h); // until shrunk below
-    uint8_t* data = stbi_load(path, &w, &h, &ch, 4);
-    if (!data) {
-        std::printf("[Texture] stbi_load FAILED: %s\n", path);
-        return nullptr;
-    }
-    if (w <= 0 || h <= 0) {
-        stbi_image_free(data);
-        return nullptr;
-    }
-    return fitSide(data, w, h, maxSide);
-}
-
 inline uint8_t* decodeMemory(const uint8_t* bytes, size_t size, int maxSide, int& w, int& h) {
     int ch = 0;
     w = h = 0;
@@ -146,6 +126,49 @@ inline uint8_t* decodeMemory(const uint8_t* bytes, size_t size, int maxSide, int
         return nullptr;
     }
     return fitSide(data, w, h, maxSide);
+}
+
+// RGBA8 at most maxSide per side, or nullptr. Free the result with std::free.
+inline uint8_t* decodeFile(const char* path, int maxSide, int& w, int& h) {
+    w = h = 0;
+    if (!path) {
+        std::printf("[Texture] stbi_load FAILED: ?\n");
+        return nullptr;
+    }
+    // stbi_load(path) reads through stdio about a kilobyte at a time. Pull the
+    // file in one shot and decode from memory, matching ArtworkCache.
+    std::ifstream input(path, std::ios::binary | std::ios::ate);
+    if (!input) {
+        std::printf("[Texture] stbi_load FAILED: %s\n", path);
+        return nullptr;
+    }
+    const std::streamoff size = input.tellg();
+    if (size <= 0 || size > (64ll << 20)) {
+        std::printf("[Texture] stbi_load FAILED: %s\n", path);
+        return nullptr;
+    }
+    input.seekg(0);
+    std::vector<uint8_t> bytes(static_cast<std::size_t>(size));
+    // Chunk the read so a large wallpaper/logo does not hold an fs session
+    // for the whole transfer (same idea as ChunkedIo).
+    constexpr std::streamsize kChunk = 128 * 1024;
+    std::streamsize remaining = size;
+    char* dst = reinterpret_cast<char*>(bytes.data());
+    while (remaining > 0) {
+        const std::streamsize n = remaining < kChunk ? remaining : kChunk;
+        if (!input.read(dst, n)) {
+            std::printf("[Texture] stbi_load FAILED: %s\n", path);
+            return nullptr;
+        }
+        dst += n;
+        remaining -= n;
+    }
+    uint8_t* data = decodeMemory(bytes.data(), bytes.size(), maxSide, w, h);
+    if (!data) {
+        std::printf("[Texture] stbi_load FAILED: %s\n", path);
+        return nullptr;
+    }
+    return data;
 }
 
 } // namespace nxui::image

@@ -12,11 +12,13 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdint>
 #include <cstdio>
 #include <ctime>
 #include <mutex>
 #include <sstream>
 #include <stdexcept>
+#include <vector>
 
 namespace {
 
@@ -31,6 +33,9 @@ bool g_curlInitialized = false;
 CURLSH* g_share = nullptr;
 
 constexpr int kRequestAttemptCount = 2;
+// Pack files can be several MiB; JSON catalogs are much smaller. A hard cap
+// keeps a runaway or hostile response from filling the 224 MiB menu heap.
+constexpr std::size_t kMaxHttpBodyBytes = 64u * 1024u * 1024u;
 
 std::string resultToString(Result rc) {
     char buf[32];
@@ -123,9 +128,14 @@ bool isAbortRequested(const themeshop::http::AbortCheck& shouldAbort) {
     return shouldAbort && shouldAbort();
 }
 
+struct BoundedHttpBody {
+    std::vector<std::uint8_t> bytes;
+    bool overflow = false;
+};
+
 void configureRequest(curlpp::Easy& request,
                       const std::string& url,
-                      std::ostringstream& response,
+                      BoundedHttpBody& response,
                       const std::list<std::string>& headers,
                       const themeshop::http::ProgressCallback& onProgress = {},
                       const themeshop::http::AbortCheck& shouldAbort = {}) {
@@ -138,16 +148,31 @@ void configureRequest(curlpp::Easy& request,
     request.setOpt<curlpp::options::Timeout>(30L);
     request.setOpt<curlpp::options::IpResolve>((long)CURL_IPRESOLVE_V4);
     request.setOpt<curlpp::options::UserAgent>(std::string("SwitchU/") + SWITCHU_VERSION);
+    curl_easy_setopt(request.getHandle(), CURLOPT_MAXFILESIZE_LARGE,
+                     static_cast<curl_off_t>(kMaxHttpBodyBytes));
     if (!headers.empty()) {
         request.setOpt<curlpp::options::HttpHeader>(headers);
     }
-    request.setOpt<curlpp::options::WriteStream>(&response);
+    request.setOpt<curlpp::options::WriteFunction>(
+        [&response](char* ptr, size_t size, size_t nmemb) -> size_t {
+            const size_t total = size * nmemb;
+            if (response.overflow || total > kMaxHttpBodyBytes
+                || response.bytes.size() > kMaxHttpBodyBytes - total) {
+                response.overflow = true;
+                return 0;
+            }
+            const auto* begin = reinterpret_cast<const std::uint8_t*>(ptr);
+            response.bytes.insert(response.bytes.end(), begin, begin + total);
+            return total;
+        });
     if (onProgress || shouldAbort) {
         request.setOpt<curlpp::options::NoProgress>(false);
         request.setOpt<curlpp::options::ProgressFunction>(
-            [onProgress, shouldAbort](double downloadTotal, double downloaded, double, double) {
-                if (isAbortRequested(shouldAbort))
+            [onProgress, shouldAbort, &response](double downloadTotal, double downloaded, double, double) {
+                if (isAbortRequested(shouldAbort) || response.overflow)
                     return 1; // Non-zero aborts the curl transfer immediately.
+                if (downloadTotal > static_cast<double>(kMaxHttpBodyBytes))
+                    return 1;
                 if (onProgress) {
                     onProgress(downloaded > 0.0 ? static_cast<std::uint64_t>(downloaded) : 0,
                                downloadTotal > 0.0 ? static_cast<std::uint64_t>(downloadTotal) : 0);
@@ -164,7 +189,7 @@ std::vector<std::uint8_t> performRequestBytes(const std::string& url,
     if (isAbortRequested(shouldAbort))
         throw std::runtime_error("Cancelled");
 
-    std::ostringstream response;
+    BoundedHttpBody response;
     curlpp::Easy request;
     configureRequest(request, url, response, headers, onProgress, shouldAbort);
     try {
@@ -172,6 +197,8 @@ std::vector<std::uint8_t> performRequestBytes(const std::string& url,
     } catch (const curlpp::LibcurlRuntimeError& ex) {
         if (isAbortRequested(shouldAbort))
             throw std::runtime_error("Cancelled");
+        if (response.overflow)
+            throw std::runtime_error("HTTPS response exceeded 64 MiB");
         const char* detail = ex.what();
         std::string msg = "HTTPS failed";
         if (detail && detail[0] != '\0') {
@@ -185,6 +212,8 @@ std::vector<std::uint8_t> performRequestBytes(const std::string& url,
     } catch (const std::exception& ex) {
         if (isAbortRequested(shouldAbort))
             throw std::runtime_error("Cancelled");
+        if (response.overflow)
+            throw std::runtime_error("HTTPS response exceeded 64 MiB");
         const char* detail = ex.what();
         if (detail && detail[0] != '\0')
             throw std::runtime_error(detail);
@@ -197,18 +226,21 @@ std::vector<std::uint8_t> performRequestBytes(const std::string& url,
 
     if (isAbortRequested(shouldAbort))
         throw std::runtime_error("Cancelled");
+    if (response.overflow)
+        throw std::runtime_error("HTTPS response exceeded 64 MiB");
 
     long statusCode = curlpp::infos::ResponseCode::get(request);
-    std::string body = response.str();
     if (statusCode < 200 || statusCode >= 300) {
-        std::string detail = body.substr(0, 240);
+        std::string detail;
+        const std::size_t n = std::min<std::size_t>(response.bytes.size(), 240);
+        detail.assign(reinterpret_cast<const char*>(response.bytes.data()), n);
         std::replace(detail.begin(), detail.end(), '\n', ' ');
         std::replace(detail.begin(), detail.end(), '\r', ' ');
         throw std::runtime_error("HTTP error " + std::to_string(statusCode)
                                  + (detail.empty() ? std::string() : ": " + detail));
     }
 
-    return std::vector<std::uint8_t>(body.begin(), body.end());
+    return std::move(response.bytes);
 }
 
 std::vector<std::uint8_t> performBytes(const std::string& url,

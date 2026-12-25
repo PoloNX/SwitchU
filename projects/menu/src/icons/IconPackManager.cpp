@@ -1,6 +1,7 @@
 #include "IconPackManager.hpp"
 #include "widgets/AdaptiveIconLoad.hpp"
 
+#include <nxui/core/ImageDecode.hpp>
 #include <nxui/third_party/stb/stb_image.h>
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include <nxui/third_party/stb/stb_image_write.h>
@@ -12,7 +13,9 @@
 #include <cstring>
 #include <fstream>
 #include <filesystem>
+#include <mutex>
 #include <nlohmann/json.hpp>
+#include <optional>
 #include <system_error>
 #include <vector>
 
@@ -307,7 +310,10 @@ std::vector<IconPackInfo> discoverPacks(const std::string& assetsBase) {
     return packs;
 }
 
-std::vector<IconPackInfo> discoverThemePacks() {
+std::mutex g_themePackDiscoverMutex;
+std::optional<std::vector<IconPackInfo>> g_discoveredThemePacks;
+
+std::vector<IconPackInfo> discoverThemePacksUncached() {
     std::vector<IconPackInfo> packs;
     std::error_code ec;
 
@@ -373,6 +379,18 @@ std::vector<IconPackInfo> discoverThemePacks() {
         packs.push_back(std::move(info));
     }
     return packs;
+}
+
+std::vector<IconPackInfo> discoverThemePacks() {
+    std::lock_guard<std::mutex> lk(g_themePackDiscoverMutex);
+    if (!g_discoveredThemePacks)
+        g_discoveredThemePacks = discoverThemePacksUncached();
+    return *g_discoveredThemePacks;
+}
+
+void invalidateThemePackDiscovery() {
+    std::lock_guard<std::mutex> lk(g_themePackDiscoverMutex);
+    g_discoveredThemePacks.reset();
 }
 
 
@@ -491,10 +509,10 @@ std::string ensurePackPreview(const std::string& packDir, const std::string& pac
         if (row >= kRows)
             break;
 
-        int gw = 0, gh = 0, ch = 0;
-        std::uint8_t* pixels = stbi_load(glyphPath.c_str(), &gw, &gh, &ch, 4);
+        int gw = 0, gh = 0;
+        std::uint8_t* pixels = nxui::image::decodeFile(glyphPath.c_str(), kCell, gw, gh);
         if (!pixels || gw <= 0 || gh <= 0) {
-            if (pixels) stbi_image_free(pixels);
+            if (pixels) std::free(pixels);
             continue;
         }
 
@@ -531,7 +549,7 @@ std::string ensurePackPreview(const std::string& packDir, const std::string& pac
                 dst[3] = static_cast<std::uint8_t>(outA * 255.f + 0.5f);
             }
         }
-        stbi_image_free(pixels);
+        std::free(pixels);
         ++placed;
     }
 

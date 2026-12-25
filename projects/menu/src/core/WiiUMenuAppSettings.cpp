@@ -10,6 +10,7 @@
 #include "widgets/GlossyIcon.hpp"
 #include "DebugLog.hpp"
 #include "PerfProbe.hpp"
+#include "steamgriddb/ArtworkCache.hpp"
 #ifdef SWITCHU_MENU
 #include "smi_commands.hpp"
 #endif
@@ -1623,8 +1624,16 @@ settings::artwork::State WiiUMenuApp::buildArtworkState(std::uint64_t titleId,
         std::error_code ec;
         if (!std::filesystem::exists(path, ec)) return nullptr;
         auto texture = std::make_unique<nxui::Texture>();
-        if (!texture->loadFromFile(app().gpu(), app().renderer(), path, 160))
+        const auto decoded = steamgriddb::artwork::decodeFit(
+            path, 160, 160, /*writeCache=*/false);
+        if (!decoded.rgba.empty()) {
+            if (!texture->loadFromPixels(app().gpu(), app().renderer(),
+                                         decoded.rgba.data(), decoded.width,
+                                         decoded.height))
+                return nullptr;
+        } else if (!texture->loadFromFile(app().gpu(), app().renderer(), path, 160)) {
             return nullptr;
+        }
         nxui::Texture* raw = texture.get();
         m_artworkThumbs.push_back(std::move(texture));
         return raw;
@@ -1846,7 +1855,11 @@ void WiiUMenuApp::refreshGameOptionsHeaderIcon(std::uint64_t titleId) {
         if (!std::filesystem::exists(path, ec))
             return false;
         auto texture = std::make_unique<nxui::Texture>();
-        if (!texture->loadFromFile(app().gpu(), app().renderer(), path, 160))
+        const auto decoded = steamgriddb::artwork::decodeFit(path, 160, 160);
+        if (decoded.rgba.empty()
+            || !texture->loadFromPixels(app().gpu(), app().renderer(),
+                                        decoded.rgba.data(), decoded.width,
+                                        decoded.height))
             return false;
         m_gameOptionsHeaderIcon = std::move(texture);
         m_gameOptions->setGameIcon(m_gameOptionsHeaderIcon.get());
@@ -5770,7 +5783,11 @@ void WiiUMenuApp::syncLockCustomizeWallpaper() {
         return;
     }
     auto tex = std::make_unique<nxui::Texture>();
-    if (!tex->loadFromFile(app().gpu(), app().renderer(), lock.path, 1280)) {
+    const auto decoded = steamgriddb::artwork::decodeFit(lock.path, 1280, 1280);
+    if (decoded.rgba.empty()
+        || !tex->loadFromPixels(app().gpu(), app().renderer(),
+                                decoded.rgba.data(), decoded.width,
+                                decoded.height)) {
         m_lockScreen->setCustomWallpaper(nullptr);
         return;
     }
