@@ -1269,9 +1269,15 @@ bool WiiUMenuApp::onCreate() {
         DebugLog::log("[widgets] store unavailable; continuing with an empty widget list");
     normalizeWidgetPlacements();
     if (m_widgetStore.recentActivity().titleId != 0) {
+        const auto before = m_widgetStore.recentActivity();
         refreshRecentActivityDuration();
-        if (!m_widgetStore.save())
-            DebugLog::log("[widgets] recent activity duration could not be saved");
+        const auto& after = m_widgetStore.recentActivity();
+        if (after.recentSeconds != before.recentSeconds
+            || after.totalSeconds != before.totalSeconds
+            || after.sessionMeasuredAt != before.sessionMeasuredAt) {
+            if (!m_widgetStore.save())
+                DebugLog::log("[widgets] recent activity duration could not be saved");
+        }
     }
     m_appLoader.setPendingTransform([this](std::vector<PendingApp>& apps) {
         applyMenuLayoutToPending(apps);
