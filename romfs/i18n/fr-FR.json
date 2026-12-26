@@ -592,6 +592,8 @@
     "open_greeny": "Ouvrir Greeny",
     "all_games": "Tous les jeux",
     "no_achievements": "Aucun succès pour le moment",
+    "no_achievements_hint": "Jouez et ils apparaîtront ici",
+    "latest_achievements": "Derniers",
     "points": "pts",
     "choose_type": "Choisir un widget",
     "choose_size": "Choisir la taille",

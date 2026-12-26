@@ -18,6 +18,7 @@ constexpr std::size_t kMaxGames = 1024;
 struct Achievement {
     int points = 10; // Greeny's default when the list does not say
     bool counted = false;
+    std::string name, nameEn, description, descriptionEn;
 };
 
 std::string_view trim(std::string_view text) {
@@ -55,9 +56,16 @@ bool isFile(const char* path) {
     return ::stat(path, &info) == 0 && S_ISREG(info.st_mode);
 }
 
+void keepNewest(std::vector<Unlock>& list, std::size_t count) {
+    std::stable_sort(list.begin(), list.end(),
+                     [](const Unlock& a, const Unlock& b) { return a.when > b.when; });
+    if (list.size() > count) list.resize(count);
+}
+
 } // namespace
 
-Summary summarize(const std::string& info, const std::string& unlocked) {
+Summary summarize(const std::string& info, const std::string& unlocked,
+                  std::vector<Unlock>* earned) {
     std::unordered_map<std::string, Achievement> list;
     Achievement* current = nullptr;
     forEachLine(info, [&](std::string_view line) {
@@ -71,9 +79,15 @@ Summary summarize(const std::string& info, const std::string& unlocked) {
         }
         const auto equals = line.find('=');
         if (!current || equals == std::string_view::npos) return;
-        if (trim(line.substr(0, equals)) == "points")
-            current->points = std::clamp(
-                std::atoi(std::string(trim(line.substr(equals + 1))).c_str()), 0, 100000);
+        const auto key = trim(line.substr(0, equals));
+        const auto value = trim(line.substr(equals + 1));
+        if (key == "points")
+            current->points = std::clamp(std::atoi(std::string(value).c_str()), 0, 100000);
+        else if (!earned) return;
+        else if (key == "name") current->name = value;
+        else if (key == "name.en") current->nameEn = value;
+        else if (key == "desc") current->description = value;
+        else if (key == "desc.en") current->descriptionEn = value;
     });
 
     Summary summary;
@@ -93,7 +107,14 @@ Summary summarize(const std::string& info, const std::string& unlocked) {
             ? bar : line.find('|', bar + 1);
         const auto mark = second == std::string_view::npos
             ? std::string_view{} : trim(line.substr(second + 1));
-        if (mark.empty() || mark.front() != '0') summary.points += found->second.points;
+        if (!mark.empty() && mark.front() == '0') return;
+        auto& achievement = found->second;
+        summary.points += achievement.points;
+        if (!earned || achievement.name.empty()) return;
+        const long long when = bar == std::string_view::npos
+            ? 0 : std::atoll(std::string(line.substr(bar + 1)).c_str());
+        earned->push_back({when, achievement.points, false, achievement.name, achievement.nameEn,
+                           achievement.description, achievement.descriptionEn});
     });
     return summary;
 }
@@ -124,9 +145,18 @@ Library scan(const std::string& root) {
             const std::uint64_t titleId = titleIdFromFileName(name, extension);
             if (titleId == 0) continue;
             if (library.size() >= kMaxGames && !library.contains(titleId)) continue;
+            std::vector<Unlock> earned;
             const Summary summary = summarize(readFile(root + lists + name),
-                                              readFile(root + unlocked + name.substr(0, 16) + ".txt"));
-            if (!summary.empty()) library[titleId].*slot = summary;
+                                              readFile(root + unlocked + name.substr(0, 16) + ".txt"),
+                                              &earned);
+            if (summary.empty()) continue;
+            Game& game = library[titleId];
+            game.*slot = summary;
+            for (Unlock& unlock : earned) {
+                unlock.stamp = slot == &Game::stamps;
+                game.latest.push_back(std::move(unlock));
+            }
+            keepNewest(game.latest, kLatestPerGame);
         }
     };
     readLists("/info/", ".txt", "/unlocked/", &Game::live);
@@ -134,17 +164,34 @@ Library scan(const std::string& root) {
     return library;
 }
 
-Summary totals(const Library& library) {
+Summary totals(const Library& library, Summary Game::*list) {
     Summary all;
     for (const auto& [titleId, game] : library) {
-        for (const Summary* summary : {&game.live, &game.stamps}) {
-            if (summary->unlocked == 0) continue;
-            all.unlocked += summary->unlocked;
-            all.total += summary->total;
-            all.points += summary->points;
-            all.pointsTotal += summary->pointsTotal;
-        }
+        const Summary& summary = game.*list;
+        if (summary.unlocked == 0) continue;
+        all.unlocked += summary.unlocked;
+        all.total += summary.total;
+        all.points += summary.points;
+        all.pointsTotal += summary.pointsTotal;
     }
+    return all;
+}
+
+Summary totals(const Library& library) {
+    Summary all = totals(library, &Game::live);
+    const Summary stamps = totals(library, &Game::stamps);
+    all.unlocked += stamps.unlocked;
+    all.total += stamps.total;
+    all.points += stamps.points;
+    all.pointsTotal += stamps.pointsTotal;
+    return all;
+}
+
+std::vector<Unlock> latest(const Library& library, std::size_t count) {
+    std::vector<Unlock> all;
+    for (const auto& [titleId, game] : library)
+        all.insert(all.end(), game.latest.begin(), game.latest.end());
+    keepNewest(all, count);
     return all;
 }
 

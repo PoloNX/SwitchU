@@ -827,6 +827,8 @@
     "open_greeny": "Open Greeny",
     "all_games": "All games",
     "no_achievements": "No achievements yet",
+    "no_achievements_hint": "Play a game and they will show up here",
+    "latest_achievements": "Latest",
     "points": "pts",
     "choose_type": "Choose widget",
     "choose_size": "Choose size",

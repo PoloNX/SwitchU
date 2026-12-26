@@ -647,6 +647,8 @@
     "open_greeny": "打开 Greeny",
     "all_games": "所有游戏",
     "no_achievements": "暂无成就",
+    "no_achievements_hint": "玩游戏后会显示在这里",
+    "latest_achievements": "最近获得",
     "points": "分",
     "choose_type": "选择小组件",
     "choose_size": "选择大小",

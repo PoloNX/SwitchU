@@ -1,5 +1,4 @@
 #include "GlossyIcon.hpp"
-#include "TrophyDraw.hpp"
 #include "FolderPalette.hpp"
 #include "FolderStyleDraw.hpp"
 #include "core/FolderStore.hpp"
@@ -40,19 +39,6 @@ float fitHeaderScale(nxui::Font* font, const std::string& text, float maxWidth, 
             scale = std::max(0.40f * s, maxWidth / w);
     }
     return scale;
-}
-
-std::string ellipsize(nxui::Font* font, const std::string& text, float maxWidth) {
-    if (!font || font->measure(text).x <= maxWidth) return text;
-    std::string fitted = text;
-    while (!fitted.empty() && font->measure(fitted + "...").x > maxWidth) {
-        // Drop one whole UTF-8 character.
-        while (!fitted.empty()
-               && (static_cast<unsigned char>(fitted.back()) & 0xC0u) == 0x80u)
-            fitted.pop_back();
-        if (!fitted.empty()) fitted.pop_back();
-    }
-    return fitted + "...";
 }
 
 constexpr int kWidgetAnimationMaximumSide = 192;
@@ -623,8 +609,10 @@ void GlossyIcon::copyWidgetPresentationFrom(GlossyIcon& source) {
     m_widgetPrimary = source.m_widgetPrimary;
     m_widgetSecondary = source.m_widgetSecondary;
     m_widgetHeader = source.m_widgetHeader;
-    m_widgetProgress = source.m_widgetProgress;
     m_widgetLines = source.m_widgetLines;
+    m_widgetTotals = source.m_widgetTotals;
+    m_widgetLatest = source.m_widgetLatest;
+    m_widgetLatestLabel = source.m_widgetLatestLabel;
     m_widgetFooter = source.m_widgetFooter;
     m_consoleBatteryPercent = source.m_consoleBatteryPercent;
     m_consoleBatteryCharging = source.m_consoleBatteryCharging;
@@ -1103,145 +1091,6 @@ void GlossyIcon::onRender(nxui::Renderer& ren) {
     }
 }
 
-// One cell: the game's icon (or a trophy) over the count and its bar.
-void GlossyIcon::drawSmallAchievements(nxui::Renderer& ren, const nxui::Rect& inner,
-                                       const nxui::Color& tint, float s) {
-    const std::string count = m_widgetSecondary.substr(0, m_widgetSecondary.find("  "));
-    const nxui::Vec2 measure = m_font->measure(count);
-    const float barHeight = m_widgetProgress >= 0.f ? 6.f * s : 0.f;
-    const float scale = measure.x > 0.f
-        ? std::min({0.78f * s, (inner.width - 16.f * s) / measure.x,
-                    inner.height * 0.26f / measure.y}) : 0.f;
-    const float textHeight = measure.y * scale;
-    const float gap = 6.f * s;
-    const float below = (textHeight > 0.f ? textHeight + gap : 0.f)
-        + (barHeight > 0.f ? barHeight + gap : 0.f);
-    const float side = std::min(std::min(inner.width, inner.height) * 0.52f,
-                                inner.height - below - 2.f * gap);
-    float y = inner.y + (inner.height - side - below) * 0.5f;
-    const nxui::Rect iconRect{inner.x + (inner.width - side) * 0.5f, y, side, side};
-    if (m_widgetGameIcon && m_widgetGameIcon->valid())
-        ren.drawTextureRounded(m_widgetGameIcon, iconRect, std::max(8.f, 12.f * s),
-                               nxui::Color::white().withAlpha(m_opacity));
-    else
-        drawTrophy(ren, iconRect.shrunk(side * 0.06f), tint);
-    y += side + gap;
-    if (textHeight > 0.f) {
-        ren.drawText(count, {inner.x + (inner.width - measure.x * scale) * 0.5f, y}, m_font,
-                     nxui::Color::white().withAlpha(0.92f * m_opacity), scale);
-        y += textHeight + gap;
-    }
-    if (barHeight > 0.f) {
-        const float width = inner.width * 0.74f;
-        const nxui::Rect bar{inner.x + (inner.width - width) * 0.5f, y, width, barHeight};
-        ren.drawRoundedRect(bar, nxui::Color::white().withAlpha(0.18f * m_opacity),
-                            barHeight * 0.5f);
-        const float filled = width * std::clamp(m_widgetProgress, 0.f, 1.f);
-        if (filled > 0.f)
-            ren.drawRoundedRect({bar.x, y, std::max(barHeight, filled), barHeight}, tint,
-                                barHeight * 0.5f);
-    }
-}
-
-// Two rows: the game on top, then one line per list (played live and stamps) and the overall count.
-void GlossyIcon::drawTallAchievements(nxui::Renderer& ren, const nxui::Rect& inner,
-                                      const nxui::Color& tint, float s) {
-    const bool wide = m_widgetColumns >= 2;
-    const float pad = 12.f * s;
-    const nxui::Color white = nxui::Color::white();
-    const auto textHeight = [&](const std::string& text, float scale) {
-        return m_font->measure(text).y * scale;
-    };
-    const auto fitted = [&](const std::string& text, float width, float scale) {
-        const float full = m_font->measure(text).x;
-        return full > 0.f ? std::min(scale, width / full) : scale;
-    };
-
-    const float headerScale = fitHeaderScale(m_font, m_widgetHeader, inner.width - 2.f * pad, s);
-    ren.drawText(ellipsize(m_font, m_widgetHeader, (inner.width - 2.f * pad) / headerScale),
-                 {inner.x + pad, inner.y + 8.f * s}, m_font,
-                 white.withAlpha(0.68f * m_opacity), headerScale);
-    float top = inner.y + 16.f * s + textHeight(m_widgetHeader, headerScale);
-
-    float footerTop = inner.bottom() - 10.f * s;
-    if (wide && !m_widgetFooter.empty()) {
-        const float scale = fitted(m_widgetFooter, inner.width - 2.f * pad, 0.52f * s);
-        footerTop -= textHeight(m_widgetFooter, scale);
-        ren.drawText(m_widgetFooter, {inner.x + pad, footerTop}, m_font,
-                     white.withAlpha(0.68f * m_opacity), scale);
-        footerTop -= 8.f * s;
-    }
-
-    // The game: beside its name when there is room, above it otherwise.
-    const float body = std::max(40.f, footerTop - top);
-    const float side = wide ? std::min(body * 0.42f, inner.width * 0.30f)
-                            : std::min(body * 0.40f, inner.width * 0.62f);
-    if (m_widgetLines.empty()) // nothing to list yet: the message goes in the middle
-        top += (body - side) * (wide ? 0.5f : 0.35f);
-    const nxui::Rect iconRect{wide ? inner.x + pad : inner.x + (inner.width - side) * 0.5f,
-                              top, side, side};
-    if (m_widgetGameIcon && m_widgetGameIcon->valid()) {
-        ren.drawTextureRounded(m_widgetGameIcon, iconRect, std::max(8.f, 12.f * s),
-                               white.withAlpha(m_opacity));
-    } else {
-        ren.drawRoundedRect(iconRect, white.withAlpha(0.10f * m_opacity),
-                            std::max(8.f, 12.f * s));
-        drawTrophy(ren, iconRect.shrunk(side * 0.18f), tint);
-    }
-    const float nameWidth = wide ? inner.right() - pad - (iconRect.right() + pad)
-                                 : inner.width - 2.f * pad;
-    const float nameScale = std::max(0.52f * s, fitted(m_widgetPrimary, nameWidth, 0.78f * s));
-    const std::string name = ellipsize(m_font, m_widgetPrimary, nameWidth / nameScale);
-    const float nameHeight = textHeight(name, nameScale);
-    ren.drawText(name, wide
-        ? nxui::Vec2{iconRect.right() + pad, iconRect.y + (side - nameHeight) * 0.5f}
-        : nxui::Vec2{inner.x + (inner.width - m_font->measure(name).x * nameScale) * 0.5f,
-                     iconRect.bottom() + 4.f * s},
-        m_font, white.withAlpha(0.96f * m_opacity), nameScale);
-
-    if (m_widgetLines.empty()) return;
-    const float linesTop = iconRect.bottom() + (wide ? 8.f * s : nameHeight + 8.f * s);
-    const float slot = std::max(12.f, footerTop - linesTop) / static_cast<float>(m_widgetLines.size());
-    const float barHeight = std::min(6.f * s, slot * 0.16f);
-    const float glyph = std::min(24.f * s, slot * 0.52f);
-    const float left = inner.x + pad;
-    const float width = inner.width - 2.f * pad;
-    float y = linesTop;
-    for (const AchievementLine& line : m_widgetLines) {
-        const bool complete = line.progress >= 1.f;
-        const nxui::Color color = (complete ? kTrophyGold : white).withAlpha(m_opacity);
-        const bool bar = line.progress >= 0.f;
-        const float block = glyph + (bar ? 5.f * s + barHeight : 0.f);
-        const float rowY = y + (slot - block) * 0.5f;
-        const nxui::Rect mark{left, rowY, glyph, glyph};
-        if (line.stamp) drawStamp(ren, mark, color);
-        else drawTrophy(ren, mark, color);
-        const nxui::Vec2 count = m_font->measure(line.count);
-        const float scale = count.y > 0.f ? std::min(0.70f * s, glyph * 1.15f / count.y) : 0.f;
-        const float countScale = fitted(line.count, width * (wide ? 0.6f : 1.f) - glyph - 8.f * s, scale);
-        ren.drawText(line.count, {mark.right() + 8.f * s,
-                                  rowY + (glyph - count.y * countScale) * 0.5f},
-                     m_font, white.withAlpha(0.92f * m_opacity), countScale);
-        if (wide) {
-            const nxui::Vec2 points = m_font->measure(line.points);
-            const float pointsScale = fitted(line.points, width * 0.36f, scale * 0.86f);
-            ren.drawText(line.points, {left + width - points.x * pointsScale,
-                                       rowY + (glyph - points.y * pointsScale) * 0.5f},
-                         m_font, white.withAlpha(0.68f * m_opacity), pointsScale);
-        }
-        if (bar) {
-            const float barY = rowY + glyph + 5.f * s;
-            ren.drawRoundedRect({left, barY, width, barHeight},
-                                white.withAlpha(0.18f * m_opacity), barHeight * 0.5f);
-            const float filled = width * std::clamp(line.progress, 0.f, 1.f);
-            if (filled > 0.f)
-                ren.drawRoundedRect({left, barY, std::max(barHeight, filled), barHeight}, color,
-                                    barHeight * 0.5f);
-        }
-        y += slot;
-    }
-}
-
 void GlossyIcon::onContentRender(nxui::Renderer& ren) {
     float s = scale();
     float rad = cornerRadius();
@@ -1408,100 +1257,7 @@ void GlossyIcon::onContentRender(nxui::Renderer& ren) {
         }
 
         if (m_widgetType == switchu::widgets::WidgetType::Achievements) {
-            ren.drawRoundedRect(inner, m_loadingColor.withAlpha(0.13f * m_opacity),
-                                std::max(9.f, rad - 5.f));
-            if (!m_font) return;
-            const nxui::Color tint = (m_widgetProgress >= 1.f
-                ? kTrophyGold : nxui::Color::white()).withAlpha(m_opacity);
-            if (m_widgetRows >= 2) {
-                drawTallAchievements(ren, inner, tint, s);
-                return;
-            }
-            if (m_widgetColumns < 2) {
-                drawSmallAchievements(ren, inner, tint, s);
-                return;
-            }
-
-            const float headerScale = fitHeaderScale(m_font, m_widgetHeader, inner.width - 20.f * s, s);
-            ren.drawText(m_widgetHeader, {inner.x + 10.f * s, inner.y + 8.f * s},
-                         m_font, nxui::Color::white().withAlpha(0.68f * m_opacity),
-                         headerScale);
-            const float headerHeight = m_font->measure(m_widgetHeader).y * headerScale;
-            const float bodyTop = inner.y + 12.f * s + headerHeight;
-            const float bodyHeight = std::max(28.f, inner.bottom() - bodyTop - 8.f * s);
-            const float iconSide = std::min(bodyHeight, inner.width * 0.30f);
-            const nxui::Rect iconRect{inner.x + 10.f * s,
-                                      bodyTop + (bodyHeight - iconSide) * 0.5f,
-                                      iconSide, iconSide};
-            const bool gameIcon = m_widgetGameIcon && m_widgetGameIcon->valid();
-            if (gameIcon) {
-                ren.drawTextureRounded(m_widgetGameIcon, iconRect,
-                    std::max(8.f, 12.f * s),
-                    nxui::Color::white().withAlpha(m_opacity));
-            } else {
-                ren.drawRoundedRect(iconRect,
-                    nxui::Color::white().withAlpha(0.10f * m_opacity),
-                    std::max(8.f, 12.f * s));
-                drawTrophy(ren, iconRect.shrunk(iconSide * 0.18f), tint);
-            }
-
-            const float textX = iconRect.right() + 12.f * s;
-            const float textWidth = std::max(20.f, inner.right() - textX - 10.f * s);
-            const bool bar = m_widgetProgress >= 0.f;
-            const nxui::Vec2 nameMeasure = m_font->measure(m_widgetPrimary);
-            const nxui::Vec2 countMeasure = m_font->measure(m_widgetSecondary);
-            float nameScale = 0.70f * s;
-            if (nameMeasure.x > 0.f)
-                nameScale = std::clamp(textWidth / nameMeasure.x, 0.52f * s, nameScale);
-            // The trophy next to the count is redundant under the large one.
-            float trophySide = gameIcon ? 20.f * s : 0.f;
-            float trophyGap = gameIcon ? 6.f * s : 0.f;
-            float countScale = 0.60f * s;
-            if (countMeasure.x > 0.f)
-                countScale = std::min(countScale,
-                    std::max(20.f, textWidth - trophySide - trophyGap) / countMeasure.x);
-            float gap = 4.f * s;
-            float barHeight = bar ? 6.f * s : 0.f;
-            float barGap = bar ? 6.f * s : 0.f;
-            const auto countHeight = [&]() {
-                return m_widgetSecondary.empty()
-                    ? 0.f : std::max(trophySide, countMeasure.y * countScale);
-            };
-            const auto contentHeight = [&]() {
-                return nameMeasure.y * nameScale + gap + countHeight() + barGap + barHeight;
-            };
-            // Dense grids have short tiles: shrink the block instead of overlapping the header.
-            if (const float fit = bodyHeight / contentHeight(); fit < 1.f) {
-                for (float* size : {&nameScale, &countScale, &trophySide, &trophyGap,
-                                    &gap, &barHeight, &barGap})
-                    *size *= fit;
-            }
-            float y = bodyTop + (bodyHeight - contentHeight()) * 0.5f;
-            ren.drawText(ellipsize(m_font, m_widgetPrimary, textWidth / nameScale),
-                         {textX, y}, m_font,
-                         nxui::Color::white().withAlpha(0.96f * m_opacity), nameScale);
-            y += nameMeasure.y * nameScale + gap;
-            if (!m_widgetSecondary.empty()) {
-                const float height = countHeight();
-                if (gameIcon)
-                    drawTrophy(ren, {textX, y + (height - trophySide) * 0.5f,
-                                     trophySide, trophySide}, tint);
-                ren.drawText(m_widgetSecondary,
-                             {textX + trophySide + trophyGap,
-                              y + (height - countMeasure.y * countScale) * 0.5f},
-                             m_font, nxui::Color::white().withAlpha(0.80f * m_opacity),
-                             countScale);
-                y += height + barGap;
-            }
-            if (bar) {
-                ren.drawRoundedRect({textX, y, textWidth, barHeight},
-                                    nxui::Color::white().withAlpha(0.18f * m_opacity),
-                                    barHeight * 0.5f);
-                const float filled = textWidth * std::clamp(m_widgetProgress, 0.f, 1.f);
-                if (filled > 0.f)
-                    ren.drawRoundedRect({textX, y, std::max(barHeight, filled), barHeight},
-                                        tint, barHeight * 0.5f);
-            }
+            drawAchievements(ren, inner, std::max(9.f, rad - 5.f));
             return;
         }
 

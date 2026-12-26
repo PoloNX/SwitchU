@@ -5084,7 +5084,8 @@ void WiiUMenuApp::showTitleInPill(const GlossyIcon& icon) {
     }
     using Badge = TitlePillWidget::Badge;
     std::vector<Badge> badges;
-    const auto& [live, stamps] = found->second;
+    const auto& live = found->second.live;
+    const auto& stamps = found->second.stamps;
     if (!live.empty())
         badges.push_back({Badge::Trophy, live.label(), live.complete()});
     if (!stamps.empty())
@@ -5105,47 +5106,65 @@ void WiiUMenuApp::fillAchievements(GameOptionsScreen::GameInfo& game) const {
 }
 
 void WiiUMenuApp::configureAchievementsWidget(GlossyIcon& icon) {
+    using Total = GlossyIcon::AchievementTotal;
+    using switchu::greeny::Summary;
     auto& i18n = nxui::I18n::instance();
     const auto& recent = m_widgetStore.recentActivity();
     const std::string points = " " + i18n.tr("widget.points", "pts");
-    std::string title;
-    std::string count;
-    float progress = -1.f;
-    std::vector<GlossyIcon::AchievementLine> lines;
-    std::string footer;
-    const auto all = switchu::greeny::totals(m_greenyLibrary);
+    const Summary live = switchu::greeny::totals(m_greenyLibrary, &switchu::greeny::Game::live);
+    const Summary stamps = switchu::greeny::totals(m_greenyLibrary, &switchu::greeny::Game::stamps);
     const auto found = m_greenyLibrary.find(recent.titleId);
     const bool recentGame = recent.titleId != 0 && found != m_greenyLibrary.end();
+
+    GlossyIcon::Achievements data;
+    std::string spoken;
+    const auto addLine = [&](const Summary& summary, bool stamp, bool ofGame) {
+        if (ofGame ? summary.empty() : summary.unlocked == 0) return;
+        const std::string count = ofGame ? summary.label() : std::to_string(summary.unlocked);
+        data.lines.push_back({stamp, count, std::to_string(summary.points) + points,
+                              ofGame ? summary.progress() : -1.f});
+        spoken += ". " + count + ", " + data.lines.back().points;
+    };
     if (recentGame) {
-        title = recent.title;
-        for (const auto* list : {&found->second.live, &found->second.stamps}) {
-            if (!list->empty())
-                lines.push_back({list == &found->second.stamps, list->label(),
-                                 std::to_string(list->points) + points, list->progress()});
-        }
-        if (all.unlocked > 0)
-            footer = i18n.tr("widget.all_games", "All games") + "  -  "
-                + std::to_string(all.unlocked) + "  -  " + std::to_string(all.points) + points;
-        const auto& summary = found->second.main();
-        count = summary.label() + "  -  " + std::to_string(summary.points) + points;
-        progress = summary.progress();
-    } else if (all.unlocked > 0) {
-        lines.push_back({false, std::to_string(all.unlocked),
-                         std::to_string(all.points) + points, -1.f});
-        title = i18n.tr("widget.all_games", "All games");
-        count = std::to_string(all.unlocked) + "  -  " + std::to_string(all.points) + points;
+        data.title = recent.title;
+        addLine(found->second.live, false, true);
+        addLine(found->second.stamps, true, true);
+        if (live.unlocked > 0) data.totals.push_back({Total::Live, std::to_string(live.unlocked)});
+        if (stamps.unlocked > 0)
+            data.totals.push_back({Total::Stamps, std::to_string(stamps.unlocked)});
+        if (!data.totals.empty())
+            data.totals.push_back({Total::Points,
+                                   std::to_string(live.points + stamps.points) + points});
     } else {
-        title = i18n.tr("widget.no_achievements", "No achievements yet");
+        data.title = i18n.tr("widget.all_games", "All games");
+        addLine(live, false, false);
+        addLine(stamps, true, false);
     }
+    if (data.lines.empty()) {
+        data.title = i18n.tr("widget.no_achievements", "No achievements yet");
+        data.hint = i18n.tr("widget.no_achievements_hint", "Play a game and they will show up here");
+    }
+    // The lists come in Spanish and English.
+    const bool spanish = i18n.activeLanguageTag().starts_with("es");
+    data.latestLabel = i18n.tr("widget.latest_achievements", "Latest");
+    for (const auto& unlock : switchu::greeny::latest(m_greenyLibrary)) {
+        const auto text = [&](const std::string& es, const std::string& en) {
+            return spanish || en.empty() ? es : en;
+        };
+        data.latest.push_back({unlock.stamp, text(unlock.name, unlock.nameEn),
+                               text(unlock.description, unlock.descriptionEn),
+                               "+" + std::to_string(unlock.points), unlock.points});
+    }
+
     icon.setAccessibilityLabel(i18n.tr("widget.achievements", "Achievements") + ". "
-                               + title + (count.empty() ? "" : ". " + count));
+                               + data.title + spoken);
     icon.setWidgetHeader(i18n.tr("widget.achievements_by", "Achievements by Greeny"));
-    icon.setWidgetAchievements(std::move(title), std::move(count), progress,
-                               std::move(lines), std::move(footer));
+    icon.setWidgetAchievements(std::move(data));
     if (recentGame) {
         ensureRecentWidgetAssets(recent.titleId);
-        icon.setWidgetGameTextures(recent.titleId, nullptr, nullptr,
-            m_recentWidgetLoadedTitleId == recent.titleId ? m_recentWidgetIcon.get() : nullptr);
+        const bool loaded = m_recentWidgetLoadedTitleId == recent.titleId;
+        icon.setWidgetGameTextures(recent.titleId, loaded ? m_recentWidgetHero.get() : nullptr,
+                                   nullptr, loaded ? m_recentWidgetIcon.get() : nullptr);
     } else {
         icon.setWidgetGameTextures(0, nullptr, nullptr, nullptr);
     }

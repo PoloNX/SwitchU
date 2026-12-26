@@ -666,6 +666,8 @@
     "open_greeny": "Greeny megnyitása",
     "all_games": "Összes játék",
     "no_achievements": "Még nincs teljesítmény",
+    "no_achievements_hint": "Játssz, és itt jelennek meg",
+    "latest_achievements": "Legutóbbiak",
     "points": "pont",
     "choose_type": "Válassz widgetet",
     "choose_size": "Válassz méretet",

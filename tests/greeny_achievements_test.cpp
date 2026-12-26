@@ -41,6 +41,19 @@ int main(int argc, char** argv) {
     assert(summarize("no sections here\n= = =\n[]\n[broken\npoints = 5\n", "|||\n\n|").empty());
     assert(summarize("[a]\npoints = -4\n", "a").points == 0);
 
+    // The ones earned while playing come with their texts; the others are left out.
+    std::vector<switchu::greeny::Unlock> earned;
+    assert((summarize("[a]\nname = Uno\nname.en = One\ndesc = Haz algo\ndesc.en = Do it\npoints = 20\n"
+                      "[b]\nname = Dos\n[c]\npoints = 5\n",
+                      "b|1700000005|1\na|1700000009|1\nc|1700000010|1\n", &earned)
+            == Summary{3, 3, 35, 35}));
+    assert(earned.size() == 2); // "c" has no name to show
+    assert((earned[1] == switchu::greeny::Unlock{1700000009, 20, false, "Uno", "One",
+                                                 "Haz algo", "Do it"}));
+    earned.clear();
+    summarize(info, "first|1700000000|0\n", &earned);
+    assert(earned.empty());
+
     using switchu::greeny::titleIdFromFileName;
     assert(titleIdFromFileName("010028600EBDA000.txt") == 0x010028600EBDA000ULL);
     assert(titleIdFromFileName("010028600ebda000.txt") == 0x010028600EBDA000ULL);
@@ -73,6 +86,18 @@ int main(int argc, char** argv) {
     assert(library.at(0x0100000000000004ULL).live.empty());
     assert((library.at(0x0100000000000004ULL).main() == Summary{2, 3, 5, 40}));
     assert((switchu::greeny::totals(library) == Summary{3, 6, 30, 80}));
+    assert((switchu::greeny::totals(library, &switchu::greeny::Game::live) == Summary{1, 3, 25, 40}));
+    assert((switchu::greeny::totals(library, &switchu::greeny::Game::stamps)
+            == Summary{2, 3, 5, 40}));
+    write(root / "unlocked/0100000000000002.txt", "second|50|1\nfirst|90|1\n");
+    write(root / "stamped/0100000000000002.txt", "third|70|1\nfirst|10|1\nsecond|20|1\n");
+    const auto newer = switchu::greeny::scan(root.string());
+    const auto& game = newer.at(0x0100000000000002ULL);
+    assert(game.latest.size() == switchu::greeny::kLatestPerGame);
+    assert(game.latest[0].name == "One [1]" && !game.latest[0].stamp);
+    assert(game.latest[1].name == "Three" && game.latest[1].stamp);
+    const auto latest = switchu::greeny::latest(newer, 2);
+    assert(latest.size() == 2 && latest[0].when == 90 && latest[1].when == 70);
     std::filesystem::remove_all(root);
 
     // Optional: print a real Greeny folder.

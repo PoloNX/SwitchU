@@ -647,6 +647,8 @@
     "open_greeny": "Greeny 열기",
     "all_games": "모든 게임",
     "no_achievements": "아직 달성한 도전 과제가 없습니다",
+    "no_achievements_hint": "게임을 플레이하면 여기에 표시됩니다",
+    "latest_achievements": "최근 달성",
     "points": "점",
     "choose_type": "위젯 선택",
     "choose_size": "크기 선택",

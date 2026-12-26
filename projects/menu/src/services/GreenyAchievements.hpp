@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 /// Read-only view of the achievement progress that Greeny leaves on the SD card.
 ///
@@ -32,10 +33,24 @@ struct Summary {
     bool operator==(const Summary&) const = default;
 };
 
+/// One achievement the player earned, with its texts as the list has them.
+struct Unlock {
+    std::int64_t when = 0;
+    int points = 0;
+    bool stamp = false;
+    std::string name, nameEn;
+    std::string description, descriptionEn;
+
+    bool operator==(const Unlock&) const = default;
+};
+
+inline constexpr std::size_t kLatestPerGame = 4;
+
 /// Greeny keeps two lists per game, and a game may have only one of them.
 struct Game {
     Summary live;   ///< unlocked while playing
     Summary stamps; ///< read from the player's own save data
+    std::vector<Unlock> latest; ///< newest first, from both lists
 
     bool empty() const { return live.empty() && stamps.empty(); }
     /// The list to show where only one fits.
@@ -48,7 +63,9 @@ using Library = std::unordered_map<std::uint64_t, Game>;
 
 /// `info` is the text of info/<TITLE_ID>.txt, `unlocked` that of unlocked/<TITLE_ID>.txt.
 /// stamps/<TITLE_ID>.inf and stamped/<TITLE_ID>.txt have the same format.
-Summary summarize(const std::string& info, const std::string& unlocked);
+/// `earned`, when given, receives every achievement that was unlocked while playing.
+Summary summarize(const std::string& info, const std::string& unlocked,
+                  std::vector<Unlock>* earned = nullptr);
 
 /// "0100F2C0115B6000.txt" → title id; 0 when the name is not one.
 std::uint64_t titleIdFromFileName(const std::string& name, const char* extension = ".txt");
@@ -58,6 +75,11 @@ Library scan(const std::string& root = kRoot);
 
 /// What the player has across every game (only lists with something unlocked count).
 Summary totals(const Library& library);
+/// The same for one of the two lists: &Game::live or &Game::stamps.
+Summary totals(const Library& library, Summary Game::*list);
+
+/// The newest achievements across every game.
+std::vector<Unlock> latest(const Library& library, std::size_t count = kLatestPerGame);
 
 bool installed(const std::string& root = kRoot);
 
