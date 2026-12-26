@@ -3579,15 +3579,7 @@ void WiiUMenuApp::createThemeShop() {
     });
     m_themeShop->onCursorMotionModeChange([this](int mode) {
         m_config.cursorMotionMode = std::clamp(mode, 0, 1);
-        const bool instant = m_config.cursorMotionMode == 1;
-        if (m_cursor) m_cursor->setInstantMotion(instant);
-        if (m_settings) m_settings->setInstantCursorMotion(instant);
-        if (m_themeShop) m_themeShop->setInstantCursorMotion(instant);
-        if (m_gameOptions) m_gameOptions->setInstantCursorMotion(instant);
-        if (m_folderOptions) m_folderOptions->setInstantCursorMotion(instant);
-        if (m_quickSettings) m_quickSettings->setInstantCursorMotion(instant);
-        if (m_dialog) m_dialog->cursor().setInstantMotion(instant);
-        if (m_userSelect) m_userSelect->cursor().setInstantMotion(instant);
+        syncCursorMotionForInput();
         updateCursor();
     });
     m_themeShop->onPageTransitionModeChange([this](int mode) {
