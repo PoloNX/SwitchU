@@ -288,6 +288,18 @@ private:
     void requestGreenyScan();
     void pollGreenyScan();
     void configureAchievementsWidget(GlossyIcon& icon);
+    // "Last game played", "All games" and each installed game with achievements.
+    void showWidgetGameMenu(const nxui::Rect& anchor, const std::string& current,
+                            std::function<void(const std::string&)> onChoose,
+                            std::function<void()> onBack = {});
+    // The game an achievements widget is tied to, or 0 when it follows what is played.
+    std::uint64_t widgetPinnedGame(const GlossyIcon& icon) const;
+    // Artwork of those games, apart from the recent one: it stays when another game is played.
+    void ensureWidgetGameArt(std::uint64_t titleId);
+    void pollWidgetGameArt();
+    void syncWidgetGameArt(std::uint64_t titleId);
+    void dropWidgetGameArt(std::uint64_t titleId);
+    void pruneWidgetGameArt();
     void showTitleInPill(const GlossyIcon& icon);
     void fillAchievements(GameOptionsScreen::GameInfo& game) const;
     void refreshRecentActivityDuration();
@@ -1181,6 +1193,14 @@ private:
         std::int64_t elapsedMs = 0;
     };
     std::shared_ptr<RecentWidgetAssetDecodeState> m_recentWidgetAssetDecode;
+    struct WidgetGameArt {
+        std::unique_ptr<nxui::Texture> hero;
+        std::unique_ptr<nxui::Texture> icon;
+    };
+    std::unordered_map<std::uint64_t, WidgetGameArt> m_widgetGameArt;
+    std::vector<std::uint64_t> m_widgetGameArtQueue;
+    std::shared_ptr<RecentWidgetAssetDecodeState> m_widgetGameArtDecode;
+    std::future<void> m_widgetGameArtFuture;
     struct GreenyScanState {
         bool installed = false;
         switchu::greeny::Library library;

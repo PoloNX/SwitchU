@@ -17,7 +17,8 @@ bool isSafeAssetReference(const std::string& value) {
     if (value.empty()) return true;
     if (value.find("..") != std::string::npos || value.find('\\') != std::string::npos)
         return false;
-    return value.rfind("theme:", 0) == 0 || value.rfind("widget:", 0) == 0;
+    return value.rfind("theme:", 0) == 0 || value.rfind("widget:", 0) == 0
+        || value == kAllGamesRef || gameFromRef(value) != 0;
 }
 
 } // namespace
@@ -199,6 +200,13 @@ bool WidgetStore::setSize(std::uint32_t id, WidgetSize size) {
     const WidgetSize valid = validatedSize(widget->type, size, AppLayoutMode::Grid);
     if (widget->size == valid) return false;
     widget->size = valid;
+    return true;
+}
+
+bool WidgetStore::setAssetRef(std::uint32_t id, std::string assetRef) {
+    Widget* widget = find(id);
+    if (!widget || widget->assetRef == assetRef || !isSafeAssetReference(assetRef)) return false;
+    widget->assetRef = std::move(assetRef);
     return true;
 }
 

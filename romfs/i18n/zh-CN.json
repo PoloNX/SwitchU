@@ -646,6 +646,8 @@
     "achievements_by": "成就 (Greeny)",
     "open_greeny": "打开 Greeny",
     "all_games": "所有游戏",
+    "last_game": "最近玩的游戏",
+    "choose_game": "选择游戏",
     "no_achievements": "暂无成就",
     "no_achievements_hint": "玩游戏后会显示在这里",
     "latest_achievements": "最近获得",

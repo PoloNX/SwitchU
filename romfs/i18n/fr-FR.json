@@ -591,6 +591,8 @@
     "achievements_by": "Succès par Greeny",
     "open_greeny": "Ouvrir Greeny",
     "all_games": "Tous les jeux",
+    "last_game": "Dernier jeu joué",
+    "choose_game": "Choisir un jeu",
     "no_achievements": "Aucun succès pour le moment",
     "no_achievements_hint": "Jouez et ils apparaîtront ici",
     "latest_achievements": "Derniers",

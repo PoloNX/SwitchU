@@ -646,6 +646,8 @@
     "achievements_by": "도전 과제 (Greeny)",
     "open_greeny": "Greeny 열기",
     "all_games": "모든 게임",
+    "last_game": "마지막으로 플레이한 게임",
+    "choose_game": "게임 선택",
     "no_achievements": "아직 달성한 도전 과제가 없습니다",
     "no_achievements_hint": "게임을 플레이하면 여기에 표시됩니다",
     "latest_achievements": "최근 달성",

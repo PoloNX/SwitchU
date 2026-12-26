@@ -70,7 +70,7 @@ Theme Shop with community themes and icon packs
 | Area | What you get |
 |------|----------------|
 | **Home menu** | Grid or single-row shelf, folders, multi-folder membership, configurable side rails, clock layout menu, tiles from 1×1 to 4×2 plus 4×1 / 1×2 / 1×3 / 3×2 / 3×1, touch + trigger navigation |
-| **Widgets** | Clock, batteries (console + controllers), recently played, playtime, random screenshot, image / GIF pins, achievements (needs [Greeny](https://github.com/JhondyDario/Greeny)) |
+| **Widgets** | Clock, batteries (console + controllers), recently played, playtime, random screenshot, image / GIF pins, achievements of the last game, of all of them or of the one you choose (needs [Greeny](https://github.com/JhondyDario/Greeny)) |
 | **Flip-Grip / Portrait** | Upright HOME for Flip-Grip (rotate either way) with its own grid; mirror landscape or keep a separate layout |
 | **Theme Shop** | Browse, preview and install community themes, icon packs (with tint modes), sounds and music; Customize wallpaper, palette and UI font on top of the active theme |
 | **Theme Studio** | Build and submit themes / icon packs from the web <br> [![Open Theme Studio](https://img.shields.io/badge/Open_Theme_Studio-6364EE?style=for-the-badge)](https://polonx.github.io/SwitchU-Themes/) |

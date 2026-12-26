@@ -646,6 +646,8 @@
     "achievements_by": "実績 (Greeny)",
     "open_greeny": "Greenyを開く",
     "all_games": "すべてのゲーム",
+    "last_game": "最後に遊んだゲーム",
+    "choose_game": "ゲームを選択",
     "no_achievements": "実績はまだありません",
     "no_achievements_hint": "ゲームをプレイするとここに表示されます",
     "latest_achievements": "最近の実績",

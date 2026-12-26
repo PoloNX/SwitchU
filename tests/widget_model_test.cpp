@@ -102,6 +102,13 @@ int main() {
     assert(!switchu::widgets::isWidgetTitleId(0));
     assert(switchu::widgets::widgetIdFromTitleId(0) == 0);
 
+    using switchu::widgets::gameFromRef;
+    assert(switchu::widgets::gameRef(0x0100152000022000ull) == "game:0100152000022000");
+    assert(gameFromRef("game:0100152000022000") == 0x0100152000022000ull);
+    for (const char* other : {"", "all", "game:", "game:0100", "game:01001520000220000",
+                              "game:010015200002200G", "game:+100152000022000", "theme:a.png"})
+        assert(gameFromRef(other) == 0);
+
     WidgetType parsed = WidgetType::Clock;
     assert(switchu::widgets::parseType("image_pin", parsed));
     assert(parsed == WidgetType::ImagePin);

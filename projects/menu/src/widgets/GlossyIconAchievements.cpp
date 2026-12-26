@@ -158,10 +158,12 @@ void GlossyIcon::drawAchievements(nxui::Renderer& ren, const nxui::Rect& inner, 
         return;
     }
 
-    // "Achievements by Greeny" on top; the points of every game at its right when they fit.
+    // "Achievements by Greeny" on top; just the name in the narrow size when it is too long.
     const float headerScale = 0.54f * u;
     const float headerY = inner.y + 9.f * u + pen.lineHeight(headerScale) * 0.5f;
-    pen.text(m_widgetHeader, inner.x + pad, headerY, inner.width - 2.f * pad, headerScale, 0.80f);
+    const bool headerFits = pen.width(m_widgetHeader, headerScale) * 0.86f <= inner.width - 2.f * pad;
+    pen.text(headerFits ? m_widgetHeader : "Greeny", inner.x + pad, headerY,
+             inner.width - 2.f * pad, headerScale, 0.80f);
     float y = headerY + pen.lineHeight(headerScale) * 0.5f + 7.f * u;
 
     // One list: its mark, the count and the bar in a single row.
@@ -171,15 +173,21 @@ void GlossyIcon::drawAchievements(nxui::Renderer& ren, const nxui::Rect& inner, 
         const float textScale = 0.58f * u;
         drawGlyph(ren, line.stamp, {row.x, centerY - glyph * 0.5f, glyph, glyph}, lineColor(line));
         const float textX = row.x + glyph + 6.f * u;
-        const float countWidth = std::max(pen.width("99/99", textScale),
+        const bool bar = line.progress >= 0.f;
+        const float countWidth = std::max(bar ? pen.width("99/99", textScale) : 0.f,
                                           pen.width(line.count, textScale));
         pen.text(line.count, textX, centerY, row.right() - textX, textScale, 0.96f);
         const float barX = textX + countWidth + 8.f * u;
-        if (line.progress >= 0.f)
+        if (bar) {
             pen.bar({barX, centerY - 3.f * u, std::max(10.f * u, row.right() - barX), 6.f * u},
                     line.progress, lineColor(line));
-        else
-            pen.text(line.points, barX, centerY, row.right() - barX, textScale, 0.72f, Align::Right);
+            return;
+        }
+        // The number matters more than its unit.
+        std::string points = line.points;
+        if (pen.width(points, textScale) * 0.86f > row.right() - barX)
+            points.resize(std::min(points.size(), points.rfind(' ')));
+        pen.text(points, barX, centerY, row.right() - barX, textScale, 0.72f, Align::Right);
     };
 
     // The totals of every game, pinned at the bottom of the big square.
@@ -218,6 +226,12 @@ void GlossyIcon::drawAchievements(nxui::Renderer& ren, const nxui::Rect& inner, 
     const float nameHeight = pen.lineHeight(nameScale);
     const float side = tall ? (wide ? 84.f : 78.f) * u
                             : std::min(inner.bottom() - y - 9.f * u, 92.f * u);
+    // Without a list of the latest ones, the game stays in the middle of the space.
+    if (tall && m_widgetLatest.empty()) {
+        const float block = wide ? side : side + 5.f * u + nameHeight
+            + lineHeight * static_cast<float>(m_widgetLines.size());
+        y += std::max(0.f, (bottom - y - block) * 0.5f);
+    }
     const nxui::Rect picture{wide ? inner.x + pad : inner.x + (inner.width - side) * 0.5f, y,
                              side, side};
     if (gameIcon) {

@@ -826,6 +826,8 @@
     "achievements_by": "Achievements by Greeny",
     "open_greeny": "Open Greeny",
     "all_games": "All games",
+    "last_game": "Last game played",
+    "choose_game": "Choose game",
     "no_achievements": "No achievements yet",
     "no_achievements_hint": "Play a game and they will show up here",
     "latest_achievements": "Latest",

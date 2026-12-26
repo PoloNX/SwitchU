@@ -2520,6 +2520,10 @@ void WiiUMenuApp::syncSteamGridDb() {
                 m_recentWidgetLogo.reset();
                 m_recentWidgetIcon.reset();
             }
+            if (m_widgetGameArt.contains(result.titleId)) {
+                dropWidgetGameArt(result.titleId);
+                ensureWidgetGameArt(result.titleId);
+            }
             if ((result.kind == SteamGridDbManager::ArtworkKind::Icon
                  || result.kind == SteamGridDbManager::ArtworkKind::GridSquare
                  || result.kind == SteamGridDbManager::ArtworkKind::Poster) && m_grid) {

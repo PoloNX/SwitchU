@@ -1,8 +1,31 @@
 #include "WidgetStore.hpp"
 
 #include <algorithm>
+#include <charconv>
+#include <string_view>
 
 namespace switchu::widgets {
+
+namespace {
+constexpr std::string_view kGamePrefix = "game:";
+constexpr std::size_t kTitleIdDigits = 16;
+} // namespace
+
+std::string gameRef(std::uint64_t titleId) {
+    std::string ref(kGamePrefix);
+    for (int shift = 60; shift >= 0; shift -= 4)
+        ref += "0123456789ABCDEF"[(titleId >> shift) & 0xFu];
+    return ref;
+}
+
+std::uint64_t gameFromRef(const std::string& ref) {
+    if (ref.size() != kGamePrefix.size() + kTitleIdDigits || !ref.starts_with(kGamePrefix))
+        return 0;
+    std::uint64_t titleId = 0;
+    const char* end = ref.data() + ref.size();
+    const auto parsed = std::from_chars(ref.data() + kGamePrefix.size(), end, titleId, 16);
+    return parsed.ec == std::errc{} && parsed.ptr == end ? titleId : 0;
+}
 
 const char* typeKey(WidgetType type) {
     switch (type) {

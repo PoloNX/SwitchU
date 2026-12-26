@@ -97,6 +97,13 @@ inline constexpr std::uint32_t widgetIdFromTitleId(std::uint64_t value) {
     return isWidgetTitleId(value) ? static_cast<std::uint32_t>(value) : 0;
 }
 
+/// What an achievements widget follows, kept in its `assetRef`: empty is the last game
+/// played, "all" is every game, and "game:<TITLE_ID>" is always that one.
+inline constexpr const char* kAllGamesRef = "all";
+std::string gameRef(std::uint64_t titleId);
+/// The title of a "game:" reference; 0 for anything else.
+std::uint64_t gameFromRef(const std::string& ref);
+
 const char* typeKey(WidgetType type);
 const char* fallbackName(WidgetType type);
 bool parseType(const std::string& value, WidgetType& type);
@@ -134,6 +141,7 @@ public:
                          std::string assetRef = {});
     bool remove(std::uint32_t id);
     bool setSize(std::uint32_t id, WidgetSize size);
+    bool setAssetRef(std::uint32_t id, std::string assetRef);
 
     const RecentActivity& recentActivity() const { return m_recent; }
     void recordLaunch(std::uint64_t titleId, std::string title,
