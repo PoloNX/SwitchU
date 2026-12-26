@@ -4510,6 +4510,14 @@ void WiiUMenuApp::wireGlobalActions() {
             (m_profileCarousel && m_profileCarousel->isActive()) ||
             (m_userSelect && m_userSelect->isActive()))
             return;
+        if (m_overlayActionConsumed) {
+            m_overlayActionConsumed = false;
+            return;
+        }
+        // Overlay B can hide/restore HOME focus in the same dispatch. Root B
+        // must not then close a folder or cancel a grab.
+        if (focusRoot() != &rootBox())
+            return;
         // Fallback cancel when rail/grid edit actions were cleared by a remount.
         if (m_editMode) {
             exitEditMode();
@@ -4589,6 +4597,10 @@ void WiiUMenuApp::wireGlobalActions() {
     // Atmosphere title override and still launches. Chrome widgets activate
     // immediately. Edit-mode icons keep their own A action.
     root.addAction(static_cast<uint64_t>(nxui::Button::A), [this]() {
+        if (m_overlayActionConsumed) {
+            m_overlayActionConsumed = false;
+            return;
+        }
         if (m_editPlacementConsumedA) {
             m_editPlacementConsumedA = false;
             return;

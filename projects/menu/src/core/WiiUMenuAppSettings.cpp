@@ -1016,9 +1016,15 @@ void WiiUMenuApp::createQuickSettings() {
              }, true}}, 1, {});
         focusManager().setFocus(m_dialog.get());
     };
-    callbacks.onClose = [this]() { closeQuickSettings(); };
+    callbacks.onClose = [this]() {
+        m_overlayActionConsumed = true;
+        closeQuickSettings();
+    };
     callbacks.onNavigateSfx = [this]() { m_audio.playSfx(Sfx::Navigate); };
-    callbacks.onActivateSfx = [this]() { m_audio.playSfx(Sfx::Activate); };
+    callbacks.onActivateSfx = [this]() {
+        m_overlayActionConsumed = true;
+        m_audio.playSfx(Sfx::Activate);
+    };
     callbacks.onToggleOffSfx = [this]() { m_audio.playSfx(Sfx::ToggleOff); };
     callbacks.onBatterySaverToggled = [this](bool enabled) {
         applyBatterySaver(enabled);
