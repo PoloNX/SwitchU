@@ -5845,7 +5845,8 @@ void WiiUMenuApp::updateCursor() {
                                     && (morphing || m_grid->isDynamicLineScrolling());
         const bool snap = m_snapHomeFocus || m_leaveCaptureLockCursor
                        || m_forceCursorTeleport
-                       || carouselScrolling || morphJustEnded;
+                       || carouselScrolling || morphJustEnded
+                       || touchPointerActive();
         const float dur = snap ? 0.f : 0.2f;
         if (outsideFitCursor) {
             // Card rect only — SelectionCursor expands outward like the green
