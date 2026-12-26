@@ -642,6 +642,19 @@ void GameOptionsScreen::buildTabs() {
     titleId.type = ItemType::Info;
     titleId.infoText = id;
     info.items.push_back(std::move(titleId));
+
+    const auto addAchievements = [&info](std::string label, const std::string& progress) {
+        if (progress.empty()) return;
+        SettingItem row;
+        row.label = std::move(label);
+        row.type = ItemType::Info;
+        row.infoText = progress;
+        info.items.push_back(std::move(row));
+    };
+    addAchievements(i18n.tr("game.live_achievements", "Live achievements"),
+                    m_game.liveAchievements);
+    addAchievements(i18n.tr("game.stamp_achievements", "Stamp achievements"),
+                    m_game.stampAchievements);
     m_tabs.push_back(std::move(info));
 
     m_cachedTabContentWidgets.clear();

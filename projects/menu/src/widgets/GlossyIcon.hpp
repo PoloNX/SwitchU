@@ -122,6 +122,41 @@ public:
     bool unloadWidgetImageAsset();
     void allowWidgetImageAssetRetry();
     void setWidgetHeader(std::string header) { m_widgetHeader = std::move(header); }
+    // Achievements widget. One line per list of the game; a negative progress shows the points
+    // instead of a bar.
+    struct AchievementLine {
+        bool stamp = false;
+        std::string count;
+        std::string points;
+        float progress = -1.f;
+    };
+    struct AchievementTotal {
+        enum Icon { Live, Stamps, Points } icon = Live;
+        std::string text;
+    };
+    struct LatestAchievement {
+        bool stamp = false;
+        std::string name;
+        std::string detail;
+        std::string pointsLabel;
+        int points = 0;
+    };
+    struct Achievements {
+        std::string title;
+        std::string hint; ///< second line when there is nothing to show yet
+        std::vector<AchievementLine> lines;
+        std::vector<AchievementTotal> totals;
+        std::string latestLabel;
+        std::vector<LatestAchievement> latest;
+    };
+    void setWidgetAchievements(Achievements data) {
+        m_widgetPrimary = std::move(data.title);
+        m_widgetFooter = std::move(data.hint);
+        m_widgetLines = std::move(data.lines);
+        m_widgetTotals = std::move(data.totals);
+        m_widgetLatestLabel = std::move(data.latestLabel);
+        m_widgetLatest = std::move(data.latest);
+    }
     void setWidgetGameAssets(std::uint64_t titleId,
                              const std::string& heroPath,
                              const std::string& logoPath,
@@ -208,6 +243,7 @@ protected:
     void onRender(nxui::Renderer& ren) override;
     void onContentUpdate(float dt) override;
     void onContentRender(nxui::Renderer& ren) override;
+    void drawAchievements(nxui::Renderer& ren, const nxui::Rect& inner, float radius);
 
 private:
     std::string m_title;
@@ -291,6 +327,11 @@ private:
     std::string m_widgetPrimary;
     std::string m_widgetSecondary;
     std::string m_widgetHeader;
+    std::vector<AchievementLine> m_widgetLines;
+    std::vector<AchievementTotal> m_widgetTotals;
+    std::vector<LatestAchievement> m_widgetLatest;
+    std::string m_widgetLatestLabel;
+    std::string m_widgetFooter;
     std::string m_widgetAssetPath;
     bool m_widgetAssetLoadAttempted = false;
     std::shared_ptr<WidgetGifDecodeState> m_widgetGifDecode;

@@ -15,13 +15,14 @@ int main() {
         WidgetType::RandomScreenshot,
         WidgetType::ImagePin,
         WidgetType::Batteries,
+        WidgetType::Achievements,
     };
 
     for (const WidgetType type : types) {
         const auto singleRow = switchu::widgets::supportedSizes(
             type, AppLayoutMode::DynamicLine);
         if (type == WidgetType::RecentlyPlayed || type == WidgetType::RecentPlaytime ||
-            type == WidgetType::Batteries ||
+            type == WidgetType::Batteries || type == WidgetType::Achievements ||
             type == WidgetType::RandomScreenshot) {
             assert(singleRow.empty());
             assert((switchu::widgets::validatedSize(
@@ -48,6 +49,9 @@ int main() {
     assert((switchu::widgets::supportedSizes(
                 WidgetType::Batteries, AppLayoutMode::Grid) ==
             std::vector<WidgetSize>{{2, 1}, {2, 2}}));
+    assert((switchu::widgets::supportedSizes(
+                WidgetType::Achievements, AppLayoutMode::Grid) ==
+            std::vector<WidgetSize>{{2, 1}, {1, 1}, {1, 2}, {2, 2}}));
     assert((switchu::widgets::validatedSize(
                 WidgetType::Clock, {2, 2}, AppLayoutMode::Grid) == WidgetSize{1, 1}));
     assert((switchu::widgets::validatedSize(
@@ -98,8 +102,17 @@ int main() {
     assert(!switchu::widgets::isWidgetTitleId(0));
     assert(switchu::widgets::widgetIdFromTitleId(0) == 0);
 
+    using switchu::widgets::gameFromRef;
+    assert(switchu::widgets::gameRef(0x0100152000022000ull) == "game:0100152000022000");
+    assert(gameFromRef("game:0100152000022000") == 0x0100152000022000ull);
+    for (const char* other : {"", "all", "game:", "game:0100", "game:01001520000220000",
+                              "game:010015200002200G", "game:+100152000022000", "theme:a.png"})
+        assert(gameFromRef(other) == 0);
+
     WidgetType parsed = WidgetType::Clock;
     assert(switchu::widgets::parseType("image_pin", parsed));
     assert(parsed == WidgetType::ImagePin);
+    assert(switchu::widgets::parseType("achievements", parsed));
+    assert(parsed == WidgetType::Achievements);
     assert(!switchu::widgets::parseType("unknown", parsed));
 }

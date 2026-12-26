@@ -22,6 +22,9 @@ public:
         std::string name;
         std::string version;
         std::string publisher;
+        /// Progress in Greeny's lists; empty (no row) when the game has none.
+        std::string liveAchievements;
+        std::string stampAchievements;
         nxui::Texture* icon = nullptr;
         bool gameCard = false;
         bool suspended = false;
