@@ -814,6 +814,13 @@ void WiiUMenuApp::exitEditMode() {
         m_editSourceRailButton = nullptr;
     }
 
+    const bool restoreRailFocus = m_editFromRail;
+    const int restoreRailSide = m_editOriginRailSide;
+    const int restoreRailSlot = m_editOriginRailSlot;
+    const int restoreRootSlot = m_editOriginRootSlot;
+    const int restoreFolderIndex = m_editOriginFolderIndex;
+    const std::uint32_t restoreFolderId = m_editOriginFolderId;
+
     m_editMode = false;
     unbindEditActions();
     m_editSourceIndex = -1;
@@ -832,6 +839,22 @@ void WiiUMenuApp::exitEditMode() {
     stopEditGhost();
     setEditRailSlotsVisible(false);
     syncEditJiggle();
+
+    // Cancel packs empty rail holes away. The cursor was following the carry
+    // target, so put it back on the item that just returned home.
+    if (restoreRailFocus && restoreRailSide >= 0 && restoreRailSlot >= 0) {
+        if (AppletButton* btn = m_sidebar.findButtonForSlot(restoreRailSide, restoreRailSlot)) {
+            m_suppressNextNavigateSfx = true;
+            focusManager().setFocus(btn);
+        }
+    } else if (!isCurrentFocusableWidget(focusManager().current()) && m_grid) {
+        const int restoreIndex = restoreFolderId != 0 ? restoreFolderIndex : restoreRootSlot;
+        if (restoreIndex >= 0)
+            m_grid->focusGlobalIndex(restoreIndex, true);
+        if (auto* tile = m_grid->focusManager().current())
+            focusManager().setFocus(tile);
+    }
+    snapCursorToFocus();
 
     auto* cur = focusManager().current();
     if (isEditableIcon(cur)) {
