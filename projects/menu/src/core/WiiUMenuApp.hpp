@@ -1079,6 +1079,9 @@ private:
     // Same-frame A after edit place: icon action exits edit, then bubbled root
     // A would arm Activate and open/launch the tile — suppress that press.
     bool m_editPlacementConsumedA = false;
+    // Same-frame B after folder leave: icon action closes the folder and keeps
+    // move mode, then bubbled root B would cancel the grab — suppress that press.
+    bool m_editConsumedB = false;
     int  m_editSourceIndex   = -1;
     int  m_editTargetIndex   = -1;
     int  m_editOriginRootSlot = -1;

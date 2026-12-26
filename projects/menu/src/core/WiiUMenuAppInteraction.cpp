@@ -687,6 +687,9 @@ void WiiUMenuApp::bindEditActions(GlossyIcon* icon) {
         cancelHomeChordShortcuts();
     });
     icon->addAction(static_cast<uint64_t>(nxui::Button::B), [this]() {
+        // closeFolder rebuilds the grid; bubbled root B must not treat the
+        // still-held title as a cancel after we have already left the folder.
+        m_editConsumedB = true;
         if (m_openFolderId != 0) {
             closeFolder(true);
         } else {
@@ -815,6 +818,7 @@ void WiiUMenuApp::exitEditMode() {
     }
 
     m_editMode = false;
+    m_editConsumedB = false;
     unbindEditActions();
     m_editSourceIndex = -1;
     m_editTargetIndex = -1;
@@ -1941,6 +1945,10 @@ void WiiUMenuApp::wireFocusCallback() {
                 updateCursor();
                 return;
             }
+            // Grid rebuilds park focus on the live grid for a frame. Keep the
+            // grab so leaving a folder with B does not cancel move mode.
+            if (m_editMode && m_grid && cur == m_grid.get())
+                return;
             if (m_editMode) {
                 // Left the grid/rail move surface (HUD chrome, etc.) — cancel.
                 exitEditMode();
@@ -2869,6 +2877,7 @@ void WiiUMenuApp::bindEditRailActions(AppletButton* btn) {
         cancelHomeChordShortcuts();
     });
     btn->addAction(static_cast<uint64_t>(nxui::Button::B), [this]() {
+        m_editConsumedB = true;
         exitEditMode();
         m_audio.playSfx(Sfx::ModalHide);
     });
@@ -4510,8 +4519,18 @@ void WiiUMenuApp::wireGlobalActions() {
             (m_profileCarousel && m_profileCarousel->isActive()) ||
             (m_userSelect && m_userSelect->isActive()))
             return;
-        // Fallback cancel when rail/grid edit actions were cleared by a remount.
+        // Icon/rail B already ran this press (dispatch snapshots the parent
+        // chain, so root still sees B after a folder close rebuild).
+        if (m_editConsumedB) {
+            m_editConsumedB = false;
+            return;
+        }
+        // Fallback when rail/grid edit actions were cleared by a remount.
         if (m_editMode) {
+            if (m_openFolderId != 0) {
+                closeFolder(true);
+                return;
+            }
             exitEditMode();
             m_audio.playSfx(Sfx::ModalHide);
             return;
