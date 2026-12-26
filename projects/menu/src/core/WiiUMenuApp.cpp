@@ -4913,7 +4913,10 @@ void WiiUMenuApp::createTextEntry() {
     m_textEntry->setCanvasSize(m_homeLayout.logicalW(), m_homeLayout.logicalH());
     m_textEntry->onKeySfx([this]() { m_audio.playSfx(Sfx::Activate); });
     m_textEntry->onNavigateSfx([this]() { m_audio.playSfx(Sfx::Navigate); });
-    m_textEntry->onCloseSfx([this]() { m_audio.playSfx(Sfx::ModalHide); });
+    m_textEntry->onCloseSfx([this]() {
+        m_overlayActionConsumed = true;
+        m_audio.playSfx(Sfx::ModalHide);
+    });
     m_textEntry->onAccessibilityAnnouncement([this](const std::string& text) {
         m_accessibility.announce(text);
     });
@@ -10135,8 +10138,14 @@ void WiiUMenuApp::buildGrid() {
     m_userSelect->setAccessibilitySpeechPreferences(m_config.accessibilitySpeakHints,
                                                     m_config.accessibilitySpeakPosition);
     m_userSelect->onNavigateSfx([this]() { m_audio.playSfx(Sfx::Navigate); });
-    m_userSelect->onActivateSfx([this]() { m_audio.playSfx(Sfx::Activate); });
-    m_userSelect->onCloseSfx([this]() { m_audio.playSfx(Sfx::ModalHide); });
+    m_userSelect->onActivateSfx([this]() {
+        m_overlayActionConsumed = true;
+        m_audio.playSfx(Sfx::Activate);
+    });
+    m_userSelect->onCloseSfx([this]() {
+        m_overlayActionConsumed = true;
+        m_audio.playSfx(Sfx::ModalHide);
+    });
     m_userSelect->onAccessibilityAnnouncement([this](const std::string& text) {
         m_accessibility.announce(text);
     });
@@ -10157,8 +10166,14 @@ void WiiUMenuApp::buildGrid() {
     m_dialog->setAccessibilitySpeechPreferences(m_config.accessibilitySpeakHints,
                                                 m_config.accessibilitySpeakPosition);
     m_dialog->onNavigateSfx([this]() { m_audio.playSfx(Sfx::Navigate); });
-    m_dialog->onActivateSfx([this]() { m_audio.playSfx(Sfx::Activate); });
-    m_dialog->onCloseSfx([this]() { m_audio.playSfx(Sfx::ModalHide); });
+    m_dialog->onActivateSfx([this]() {
+        m_overlayActionConsumed = true;
+        m_audio.playSfx(Sfx::Activate);
+    });
+    m_dialog->onCloseSfx([this]() {
+        m_overlayActionConsumed = true;
+        m_audio.playSfx(Sfx::ModalHide);
+    });
     m_dialog->onAccessibilityAnnouncement([this](const std::string& text) {
         m_accessibility.announce(text);
     });
@@ -10178,8 +10193,12 @@ void WiiUMenuApp::buildGrid() {
         m_audio.playSfx(Sfx::Navigate);
         syncHomeLayoutMenuTitlePill();
     });
-    m_homeLayoutMenu->onActivate([this]() { m_audio.playSfx(Sfx::Activate); });
+    m_homeLayoutMenu->onActivate([this]() {
+        m_overlayActionConsumed = true;
+        m_audio.playSfx(Sfx::Activate);
+    });
     m_homeLayoutMenu->onClose([this]() {
+        m_overlayActionConsumed = true;
         m_audio.playSfx(Sfx::ModalHide);
         nxui::Widget* ret = m_homeLayoutMenuReturnFocus;
         m_homeLayoutMenuReturnFocus = nullptr;
@@ -10200,8 +10219,12 @@ void WiiUMenuApp::buildGrid() {
     m_contextMenu->setSmallFont(&m_fontSmall);
     m_contextMenu->setTheme(&m_theme);
     m_contextMenu->onNavigate([this]() { m_audio.playSfx(Sfx::Navigate); });
-    m_contextMenu->onActivate([this]() { m_audio.playSfx(Sfx::Activate); });
+    m_contextMenu->onActivate([this]() {
+        m_overlayActionConsumed = true;
+        m_audio.playSfx(Sfx::Activate);
+    });
     m_contextMenu->onClose([this]() {
+        m_overlayActionConsumed = true;
         m_audio.playSfx(Sfx::ModalHide);
         if (!(m_dialog && m_dialog->isActive()) &&
             isCurrentFocusableWidget(m_contextMenuReturnFocus)) {
@@ -12643,6 +12666,9 @@ void WiiUMenuApp::tickFrameTapLightPath(float dt) {
 }
 
 void WiiUMenuApp::onUpdateAwake(float dt) {
+    // Touch can hide an overlay after pad dispatch. Drop a leftover consume
+    // so the next A/B is not swallowed.
+    m_overlayActionConsumed = false;
     tickPendingCloseSoftwareTerminate();
 
     // Frame-budget meter for the perf log and debug overlay. Normalize by swap
