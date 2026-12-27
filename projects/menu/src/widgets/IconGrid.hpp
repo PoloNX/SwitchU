@@ -81,7 +81,7 @@ public:
     nxui::FocusManager& focusManager() { return m_focus; }
     const std::vector<std::shared_ptr<GlossyIcon>>& allIcons() const { return m_allIcons; }
 
-    std::vector<GlossyIcon*> pageIcons() const;
+    const std::vector<GlossyIcon*>& pageIcons() const;
 
     int hitTest(float screenX, float screenY) const;
     nxui::Rect focusedDisplayRect() const;
@@ -163,6 +163,7 @@ private:
         nxui::Rect rect;
     };
     mutable std::vector<RenderCandidate> m_lineRenderScratch;
+    mutable std::vector<GlossyIcon*> m_pageIconsScratch;
 
     // Inputs the carousel layout was last computed against. Used to skip the
     // full-library rect rebuild while the line is at rest.
@@ -172,6 +173,8 @@ private:
 
     std::vector<std::shared_ptr<GlossyIcon>> m_allIcons;
     nxui::FocusManager m_focus;
+    mutable nxui::Widget* m_focusedIndexWidget = nullptr;
+    mutable int m_focusedIndexCached = -1;
 
     AppLayoutMode m_layoutMode = AppLayoutMode::Grid;
     nxui::AnimatedFloat m_lineScrollOffset{0.f};
