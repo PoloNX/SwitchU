@@ -30,6 +30,21 @@ namespace {
 constexpr const char* kApiBase = "https://www.steamgriddb.com/api/v2";
 constexpr int kMatcherVersion = 4; // v4: short query tokens cover longer titles.
 
+// metadata.json is parsed on every crop / presentation query, including
+// decode workers. Keep the last parse in RAM and drop it on every writer.
+std::mutex g_metadataCacheMutex;
+std::unordered_map<std::uint64_t, nlohmann::json> g_metadataCache;
+std::uint64_t g_metadataCacheGen = 0;
+
+void invalidateMetadataCache(std::uint64_t titleId) {
+    std::lock_guard<std::mutex> lock(g_metadataCacheMutex);
+    if (titleId == 0)
+        g_metadataCache.clear();
+    else
+        g_metadataCache.erase(titleId);
+    ++g_metadataCacheGen;
+}
+
 struct ArtworkKindInfo {
     const char* endpoint = "/icons";
     const char* label = "Icon";
@@ -282,19 +297,14 @@ const nlohmann::json* chooseGame(const nlohmann::json& games, const std::string&
     return outScore >= kMinimumMatchScore ? best : nullptr;
 }
 
+nlohmann::json readMetadata(std::uint64_t titleId);
+
 bool cacheUsesCurrentMatcher(std::uint64_t titleId) {
-    std::ifstream input(titleDirectory(titleId) + "/metadata.json");
-    if (!input.is_open()) return false;
-    try {
-        nlohmann::json metadata;
-        input >> metadata;
-        const bool manuallySelected = metadata.contains("selectedHeroId")
-                                   || metadata.contains("selectedLogoId");
-        return manuallySelected
-            || metadata.value("matcherVersion", 0) == kMatcherVersion;
-    } catch (...) {
-        return false;
-    }
+    const nlohmann::json metadata = readMetadata(titleId);
+    const bool manuallySelected = metadata.contains("selectedHeroId")
+                               || metadata.contains("selectedLogoId");
+    return manuallySelected
+        || metadata.value("matcherVersion", 0) == kMatcherVersion;
 }
 
 void removeCachedArtwork(std::uint64_t titleId) {
@@ -321,6 +331,7 @@ void removeCachedArtwork(std::uint64_t titleId) {
     std::filesystem::remove(gridWide + ".460x215.rgba-cache", ec);
     ec.clear();
     std::filesystem::remove(titleDirectory(titleId) + "/metadata.json", ec);
+    invalidateMetadataCache(titleId);
 }
 
 const nlohmann::json* chooseImage(const nlohmann::json& images, bool portrait) {
@@ -387,15 +398,31 @@ std::vector<const nlohmann::json*> rankedImages(const nlohmann::json& images,
 }
 
 nlohmann::json readMetadata(std::uint64_t titleId) {
-    std::ifstream input(titleDirectory(titleId) + "/metadata.json");
-    if (!input.is_open()) return nlohmann::json::object();
-    try {
-        nlohmann::json metadata;
-        input >> metadata;
-        return metadata.is_object() ? metadata : nlohmann::json::object();
-    } catch (...) {
-        return nlohmann::json::object();
+    if (titleId == 0) return nlohmann::json::object();
+    std::uint64_t gen = 0;
+    {
+        std::lock_guard<std::mutex> lock(g_metadataCacheMutex);
+        const auto it = g_metadataCache.find(titleId);
+        if (it != g_metadataCache.end())
+            return it->second;
+        gen = g_metadataCacheGen;
     }
+    nlohmann::json metadata = nlohmann::json::object();
+    std::ifstream input(titleDirectory(titleId) + "/metadata.json");
+    if (input.is_open()) {
+        try {
+            nlohmann::json parsed;
+            input >> parsed;
+            if (parsed.is_object())
+                metadata = std::move(parsed);
+        } catch (...) {
+            metadata = nlohmann::json::object();
+        }
+    }
+    std::lock_guard<std::mutex> lock(g_metadataCacheMutex);
+    if (gen == g_metadataCacheGen)
+        g_metadataCache[titleId] = metadata;
+    return metadata;
 }
 
 void invalidatePosterPresence();
@@ -409,6 +436,9 @@ void writeMetadata(std::uint64_t titleId, const nlohmann::json& metadata) {
     std::ofstream output(titleDirectory(titleId) + "/metadata.json", std::ios::trunc);
     if (output.is_open())
         output << metadata.dump(2);
+    // Drop the RAM copy after the file is on disk so a concurrent reader
+    // cannot re-cache the previous parse between invalidate and write.
+    invalidateMetadataCache(titleId);
 }
 
 // hasPoster() runs per title in layout-switch / tile-refresh loops; each call
@@ -1672,11 +1702,10 @@ bool SteamGridDbManager::clearArtwork(std::uint64_t titleId, ArtworkKind kind) {
     invalidatePosterPresence();
     if (!anyLeft) {
         removeFile(titleDirectory(titleId) + "/metadata.json");
+        invalidateMetadataCache(titleId);
         std::filesystem::remove(titleDirectory(titleId), ec);
     } else {
-        std::ofstream output(titleDirectory(titleId) + "/metadata.json", std::ios::trunc);
-        if (output.is_open())
-            output << metadata.dump(2);
+        writeMetadata(titleId, metadata);
     }
     return removed;
 }
@@ -1875,8 +1904,7 @@ void SteamGridDbManager::selectNext(std::string apiKey, std::uint64_t titleId,
         metadata["matchScore"] = matchScore;
         metadata[info.indexKey] = selectedIndex;
         metadata[info.flag] = true;
-        std::ofstream output(titleDirectory(titleId) + "/metadata.json", std::ios::trunc);
-        if (output.is_open()) output << metadata.dump(2);
+        writeMetadata(titleId, metadata);
         message = std::string(info.label) + " " + std::to_string(selectedIndex + 1) + "/"
                 + std::to_string(selectionCount) + " applied";
     } catch (const std::exception& ex) {
@@ -1994,11 +2022,8 @@ void SteamGridDbManager::scrape(std::string apiKey, std::vector<AppEntry> apps,
                          || (kinds.logos && logoFilled)
                          || (kinds.posters && posterFilled)
                          || (kinds.gridWide && gridWideFilled);
-                    if (wrote) {
-                        std::ofstream meta(titleDirectory(app.titleId) + "/metadata.json",
-                                           std::ios::trunc);
-                        if (meta.is_open()) meta << metadata.dump(2);
-                    }
+                    if (wrote)
+                        writeMetadata(app.titleId, metadata);
                 }
             } catch (const std::exception& ex) {
                 if (std::string(ex.what()) == "Cancelled" || m_cancelRequested.load())
@@ -2139,8 +2164,7 @@ void SteamGridDbManager::scrape(std::string apiKey, std::vector<AppEntry> apps,
             metadata["logo"] = logoOk;
             metadata["poster"] = posterOk;
             metadata["gridWide"] = gridWideOk;
-            std::ofstream meta(dir + "/metadata.json", std::ios::trunc);
-            if (meta.is_open()) meta << metadata.dump(2);
+            writeMetadata(app.titleId, metadata);
         } catch (const std::exception& ex) {
             if (std::string(ex.what()) == "Cancelled" || m_cancelRequested.load())
                 break;

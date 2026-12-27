@@ -10,6 +10,7 @@
 #include "widgets/GlossyIcon.hpp"
 #include "DebugLog.hpp"
 #include "PerfProbe.hpp"
+#include "steamgriddb/ArtworkCache.hpp"
 #ifdef SWITCHU_MENU
 #include "smi_commands.hpp"
 #endif
@@ -1071,7 +1072,7 @@ void WiiUMenuApp::openQuickSettings() {
     m_quickSettings->setBatteryStatus(m_consoleBatteryPercent,
                                       m_consoleBatteryCharging);
     m_quickSettings->setBatterySaver(m_config.batterySaver);
-    m_quickSettings->setFrameTapLiteEngaged(m_frameTapStatus.viewerConnected());
+    m_quickSettings->setFrameTapLiteEngaged(false);
     m_quickSettings->show();
     focusManager().setFocus(m_quickSettings.get());
     if (m_cursor) m_cursor->setVisible(false);
@@ -1628,8 +1629,16 @@ settings::artwork::State WiiUMenuApp::buildArtworkState(std::uint64_t titleId,
         std::error_code ec;
         if (!std::filesystem::exists(path, ec)) return nullptr;
         auto texture = std::make_unique<nxui::Texture>();
-        if (!texture->loadFromFile(app().gpu(), app().renderer(), path, 160))
+        const auto decoded = steamgriddb::artwork::decodeFit(
+            path, 160, 160, /*writeCache=*/false);
+        if (!decoded.rgba.empty()) {
+            if (!texture->loadFromPixels(app().gpu(), app().renderer(),
+                                         decoded.rgba.data(), decoded.width,
+                                         decoded.height))
+                return nullptr;
+        } else if (!texture->loadFromFile(app().gpu(), app().renderer(), path, 160)) {
             return nullptr;
+        }
         nxui::Texture* raw = texture.get();
         m_artworkThumbs.push_back(std::move(texture));
         return raw;
@@ -1851,7 +1860,11 @@ void WiiUMenuApp::refreshGameOptionsHeaderIcon(std::uint64_t titleId) {
         if (!std::filesystem::exists(path, ec))
             return false;
         auto texture = std::make_unique<nxui::Texture>();
-        if (!texture->loadFromFile(app().gpu(), app().renderer(), path, 160))
+        const auto decoded = steamgriddb::artwork::decodeFit(path, 160, 160);
+        if (decoded.rgba.empty()
+            || !texture->loadFromPixels(app().gpu(), app().renderer(),
+                                        decoded.rgba.data(), decoded.width,
+                                        decoded.height))
             return false;
         m_gameOptionsHeaderIcon = std::move(texture);
         m_gameOptions->setGameIcon(m_gameOptionsHeaderIcon.get());
@@ -1944,7 +1957,7 @@ void WiiUMenuApp::onArtworkCropSaved(std::uint64_t titleId, bool posterPresentat
         // grid faces stay warm and we avoid a 400x600 SD rewrite on save.
         if (m_grid && titleId != 0 && titleId < kFolderTitleIdPrefix) {
             m_folderCoverCache.erase(titleId);
-            m_iconStreamer.reloadTitle(titleId, m_grid->currentPage(),
+            streamerReloadTitle(titleId, m_grid->currentPage(),
                                        m_grid->iconsPerPage(),
                                        app().gpu(), app().renderer(),
                                        m_grid->allIcons());
@@ -1957,7 +1970,7 @@ void WiiUMenuApp::onArtworkCropSaved(std::uint64_t titleId, bool posterPresentat
             ensureGameArtwork(titleId);
         if (m_grid && titleId != 0 && titleId < kFolderTitleIdPrefix) {
             m_folderCoverCache.erase(titleId);
-            m_iconStreamer.reloadTitle(titleId, m_grid->currentPage(),
+            streamerReloadTitle(titleId, m_grid->currentPage(),
                                        m_grid->iconsPerPage(),
                                        app().gpu(), app().renderer(),
                                        m_grid->allIcons());
@@ -2154,15 +2167,26 @@ void WiiUMenuApp::clearSteamGridDbArtwork(std::uint64_t titleId, const ArtTarget
             for (const auto& icon : m_grid->allIcons()) {
                 if (!icon || icon->titleId() != titleId) continue;
                 // Folders stay tall in single-row poster mode even without art.
-                if (icon->entryKind() == GridEntryKind::Folder)
+                if (icon->entryKind() == GridEntryKind::Folder) {
                     icon->setPosterFrame(preferPoster);
-                else
-                    icon->setPosterFrame(false);
+                } else {
+                    const int cols = icon->gridSpanColumns();
+                    const int rows = icon->gridSpanRows();
+                    const bool tallPosterTile =
+                        switchu::widgets::isTallPosterGameTile(cols, rows);
+                    // Clearing Poster must not flatten a tall tile that still
+                    // has a span override / remaining face art.
+                    icon->setPosterFrame(
+                        tallPosterTile
+                            ? steamgriddb::slots::hasFaceArt(titleId, cols, rows)
+                            : (preferPoster
+                               && SteamGridDbManager::hasPoster(titleId)));
+                }
             }
             m_grid->invalidateLineLayout();
         }
         if (!isFolderArt && !isSystemArt) {
-            m_iconStreamer.reloadTitle(titleId, m_grid->currentPage(),
+            streamerReloadTitle(titleId, m_grid->currentPage(),
                                        m_grid->iconsPerPage(),
                                        app().gpu(), app().renderer(), m_grid->allIcons());
         }
@@ -2550,7 +2574,7 @@ void WiiUMenuApp::syncSteamGridDb() {
                 }
                 m_grid->invalidateLineLayout();
                 if (!isFolderArt) {
-                    m_iconStreamer.reloadTitle(result.titleId, m_grid->currentPage(),
+                    streamerReloadTitle(result.titleId, m_grid->currentPage(),
                                                m_grid->iconsPerPage(), app().gpu(),
                                                app().renderer(), m_grid->allIcons());
                 }
@@ -2724,7 +2748,7 @@ void WiiUMenuApp::syncSteamGridDb() {
                     m_gameArtwork.erase(tid);
                     ensureGameArtwork(tid);
                 } else if (preferPosterIconData(tid) && !preferPosterTiles) {
-                    m_iconStreamer.reloadTitle(tid, m_grid->currentPage(),
+                    streamerReloadTitle(tid, m_grid->currentPage(),
                                                m_grid->iconsPerPage(),
                                                app().gpu(), app().renderer(),
                                                m_grid->allIcons());
@@ -3368,7 +3392,7 @@ void WiiUMenuApp::createThemeShop() {
         PerfProbe probeFonts("themeshop.refreshState lockClockFonts", 8);
         refreshLockClockFontEntries();
     }
-    m_themeShop->setFrameTapLiteEngaged(m_frameTapStatus.viewerConnected());
+    m_themeShop->setFrameTapLiteEngaged(false);
     m_themeShop->setIconContrastAdaptState(m_config.iconContrastAdapt);
     m_themeShop->setLockScreenTransitionState(m_config.lockScreenTransition);
     m_themeShop->setLockScreenZoomDirState(m_config.lockScreenZoomDir);
@@ -4965,7 +4989,7 @@ void WiiUMenuApp::refreshThemeShopState(bool rebuildTab, bool forceEntries) {
         PerfProbe probeFonts("themeshop.refreshState lockClockFonts", 8);
         refreshLockClockFontEntries();
     }
-    m_themeShop->setFrameTapLiteEngaged(m_frameTapStatus.viewerConnected());
+    m_themeShop->setFrameTapLiteEngaged(false);
     m_themeShop->setIconContrastAdaptState(m_config.iconContrastAdapt);
     m_themeShop->setLockScreenTransitionState(m_config.lockScreenTransition);
     m_themeShop->setLockScreenZoomDirState(m_config.lockScreenZoomDir);
@@ -5826,7 +5850,11 @@ void WiiUMenuApp::syncLockCustomizeWallpaper() {
         return;
     }
     auto tex = std::make_unique<nxui::Texture>();
-    if (!tex->loadFromFile(app().gpu(), app().renderer(), lock.path, 1280)) {
+    const auto decoded = steamgriddb::artwork::decodeFit(lock.path, 1280, 1280);
+    if (decoded.rgba.empty()
+        || !tex->loadFromPixels(app().gpu(), app().renderer(),
+                                decoded.rgba.data(), decoded.width,
+                                decoded.height)) {
         m_lockScreen->setCustomWallpaper(nullptr);
         return;
     }
@@ -6127,9 +6155,9 @@ void WiiUMenuApp::applyThemeResources(const ThemePreset& preset) {
         m_background->setRect(m_homeLayout.isPortrait()
             ? m_homeLayout.contentCanvas()
             : nxui::Rect{0.f, 0.f, 1280.f, 720.f});
-        // Theme config regenerates shapes — re-assert lite suppress if FT/Battery
-        // Saver currently holds the light path.
-        if (m_frameTapLightActive)
+        // Theme config regenerates shapes — re-assert lite suppress if Battery
+        // Saver or a Frame Tap reclaim currently holds art down.
+        if (frameTapArtSuppressed())
             applyFrameTapLiteBackground(true);
 
         if (backgroundImageNeedsReload) {
