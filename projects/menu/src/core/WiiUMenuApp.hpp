@@ -200,6 +200,8 @@ private:
     std::shared_ptr<GlossyIcon> makeDisplayIcon(const AppEntry& entry);
     nxui::Rect folderTileRect(std::uint32_t folderId) const;
     void snapCursorToFocus();
+    bool touchPointerActive();
+    void syncCursorMotionForInput();
     void syncEditJiggle();
     void syncPageIndicator();
     void flipPageFromEdge(int dir);

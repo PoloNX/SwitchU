@@ -6551,6 +6551,38 @@ void WiiUMenuApp::snapCursorToFocus() {
     updateCursor();
 }
 
+bool WiiUMenuApp::touchPointerActive() {
+    const auto& input = app().input();
+    return input.touchDown() || input.isTouching() || input.touchUp();
+}
+
+void WiiUMenuApp::syncCursorMotionForInput() {
+    // Touch can jump focus anywhere on the panel. Slide looks right for
+    // D-pad/stick steps; teleport keeps the ring from flying across HOME
+    // or a settings list after a tap.
+    const bool instant = touchPointerActive()
+        || m_forceCursorTeleport
+        || m_config.cursorMotionMode == 1;
+    if (m_cursor)
+        m_cursor->setInstantMotion(instant);
+    if (m_dialog)
+        m_dialog->cursor().setInstantMotion(instant);
+    if (m_userSelect)
+        m_userSelect->cursor().setInstantMotion(instant);
+    if (m_settings)
+        m_settings->setInstantCursorMotion(instant);
+    if (m_themeShop)
+        m_themeShop->setInstantCursorMotion(instant);
+    if (m_gameOptions)
+        m_gameOptions->setInstantCursorMotion(instant);
+    if (m_folderOptions)
+        m_folderOptions->setInstantCursorMotion(instant);
+    if (m_quickSettings)
+        m_quickSettings->setInstantCursorMotion(instant);
+    if (m_autoThemeScreen)
+        m_autoThemeScreen->setInstantCursorMotion(instant);
+}
+
 nxui::Rect WiiUMenuApp::folderTileRect(std::uint32_t folderId) const {
     if (!m_grid)
         return {};
@@ -12807,6 +12839,7 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
     // Touch can hide an overlay after pad dispatch. Drop a leftover consume
     // so the next A/B is not swallowed.
     m_overlayActionConsumed = false;
+    syncCursorMotionForInput();
     tickPendingCloseSoftwareTerminate();
 
     // Frame-budget meter for the perf log and debug overlay. Normalize by swap
