@@ -1269,9 +1269,15 @@ bool WiiUMenuApp::onCreate() {
         DebugLog::log("[widgets] store unavailable; continuing with an empty widget list");
     normalizeWidgetPlacements();
     if (m_widgetStore.recentActivity().titleId != 0) {
+        const auto before = m_widgetStore.recentActivity();
         refreshRecentActivityDuration();
-        if (!m_widgetStore.save())
-            DebugLog::log("[widgets] recent activity duration could not be saved");
+        const auto& after = m_widgetStore.recentActivity();
+        if (after.recentSeconds != before.recentSeconds
+            || after.totalSeconds != before.totalSeconds
+            || after.sessionMeasuredAt != before.sessionMeasuredAt) {
+            if (!m_widgetStore.save())
+                DebugLog::log("[widgets] recent activity duration could not be saved");
+        }
     }
     m_appLoader.setPendingTransform([this](std::vector<PendingApp>& apps) {
         applyMenuLayoutToPending(apps);
@@ -13390,7 +13396,8 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
     // During Hold, drain immediately and load grid + sidebar under the opaque
     // cover so HOME/Close don't reveal empty tiles or blank side panel icons.
     if (m_deferredInitialAssetFrames > 0
-        && m_leaveSplashPhase != LeaveSplashPhase::Fade) {
+        && m_leaveSplashPhase != LeaveSplashPhase::Fade
+        && m_fastReturnStartupTick == 0) {
         if (m_leaveSplashPhase == LeaveSplashPhase::Hold)
             m_deferredInitialAssetFrames = 1;
         --m_deferredInitialAssetFrames;
