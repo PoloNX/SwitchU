@@ -525,6 +525,17 @@ private:
     /// Decode borrowed peeks into m_folderPeekCache (budgeted) so streamer
     /// poster swaps cannot overwrite folder stacks mid-display.
     int promoteBorrowedFolderPeeks(int maxPromotions);
+    /// Promote a few borrows, then allow streamer recycle only when none remain.
+    bool streamerMayRecycleTextures();
+    void streamerOnPageChanged(int currentPage, int iconsPerPage,
+                               nxui::GpuDevice& gpu, nxui::Renderer& ren,
+                               const std::vector<std::shared_ptr<GlossyIcon>>& allIcons);
+    void streamerForceReload(int currentPage, int iconsPerPage,
+                             nxui::GpuDevice& gpu, nxui::Renderer& ren,
+                             const std::vector<std::shared_ptr<GlossyIcon>>& allIcons);
+    void streamerReloadTitle(std::uint64_t titleId, int currentPage, int iconsPerPage,
+                             nxui::GpuDevice& gpu, nxui::Renderer& ren,
+                             const std::vector<std::shared_ptr<GlossyIcon>>& allIcons);
     std::uint64_t resolveFolderCoverTitleId(const switchu::folders::Folder& folder,
                                             bool preferPoster) const;
     bool preferSingleRowPosters() const;
@@ -625,8 +636,12 @@ private:
     void restoreFrameTapLightBrowse(const char* reason);
     void enterFrameTapLightPath(const char* reason);
     void leaveFrameTapLightPath(const char* reason);
-    // WaraWara shapes off while lite; theme wallpaper stays.
+    // WaraWara shapes off while Battery Saver / reclaim holds art down.
+    // Idle Frame Tap viewing keeps the animation.
     void applyFrameTapLiteBackground(bool lite);
+    // Folder faces + WaraWara follow frameTapArtSuppressed(), not the
+    // viewer light path itself.
+    void syncFrameTapVisualLite();
     // Persist + sync QS/Theme Shop; enter/leave lite when FT viewer is not holding it.
     void applyBatterySaver(bool enabled);
     void applyConsoleBatteryStatus(int percent, bool charging);
@@ -809,6 +824,8 @@ private:
     switchu::services::AutoThemeService m_autoTheme;
     switchu::services::FrameTapStatus m_frameTapStatus;
     bool                     m_frameTapLightActive = false;
+    // Last applied folder/WaraWara lite look. Tracks frameTapArtSuppressed().
+    bool                     m_ftVisualLite = false;
     // Focus ±4 while a viewer is connected: every card the single row shows
     // (pitch 158 px on 1280) has its art; ~8 posters of 600 KB extra.
     static constexpr int     kFrameTapLightBrowseRadius = 4;
