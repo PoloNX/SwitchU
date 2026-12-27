@@ -1,6 +1,7 @@
 #include "SteamGridDbBackdrop.hpp"
 
 #include "steamgriddb/ArtworkCache.hpp"
+#include "steamgriddb/FaceUpload.hpp"
 #include "steamgriddb/SteamGridDbManager.hpp"
 #include "core/DebugLog.hpp"
 
@@ -736,10 +737,20 @@ void SteamGridDbBackdrop::startPendingDecode(std::uint64_t heroTitleId,
                 blurHero(state->artwork.hero, blur);
             if (!state->cancelled.load())
                 state->artwork.heroLuminance = sampleLuminance(state->artwork.hero);
+            if (!state->cancelled.load() && !state->artwork.hero.rgba.empty()) {
+                state->artwork.heroCompressed = steamgriddb::artwork::compressRgba(
+                    state->artwork.hero.rgba.data(),
+                    state->artwork.hero.width, state->artwork.hero.height);
+            }
         }
         if (!state->cancelled.load() && logoTitleId != 0) {
             state->artwork.logo = decodeImage(
                 SteamGridDbManager::logoPath(logoTitleId), 384, 192, false);
+            if (!state->cancelled.load() && !state->artwork.logo.rgba.empty()) {
+                state->artwork.logoCompressed = steamgriddb::artwork::compressRgba(
+                    state->artwork.logo.rgba.data(),
+                    state->artwork.logo.width, state->artwork.logo.height);
+            }
         }
         state->artwork.decodeMilliseconds = std::chrono::duration_cast<std::chrono::milliseconds>(
             std::chrono::steady_clock::now() - started).count();
@@ -916,15 +927,17 @@ void SteamGridDbBackdrop::onUpdate(float dt) {
             auto& target = m_sets[m_current];
             if (m_uploadStage == 0) {
                 if (!decoded.logo.rgba.empty()) {
-                    target.hasLogo = target.logo.loadFromPixels(
-                        m_gpu, m_renderer, decoded.logo.rgba.data(),
-                        decoded.logo.width, decoded.logo.height);
+                    target.hasLogo = steamgriddb::artwork::uploadFacePreferCompressed(
+                        target.logo, m_gpu, m_renderer, decoded.logo.rgba.data(),
+                        decoded.logo.width, decoded.logo.height,
+                        decoded.logoCompressed, "backdrop-logo", decoded.logoTitleId);
                 } else {
                     target.hasLogo = false;
                 }
                 target.logoTitleId = decoded.logoTitleId;
                 target.titleId = decoded.titleId;
                 decoded.logo.rgba.clear();
+                decoded.logoCompressed.blocks.clear();
                 m_appliedGeneration = decoded.generation;
                 m_readyArtwork.reset();
                 m_uploadStage = 0;
@@ -953,15 +966,21 @@ void SteamGridDbBackdrop::onUpdate(float dt) {
             target.portrait = decoded.portrait;
             target.logoTitleId = decoded.logoTitleId;
             target.hasHero = !decoded.hero.rgba.empty()
-                && target.hero.loadFromPixels(m_gpu, m_renderer, decoded.hero.rgba.data(),
-                                              decoded.hero.width, decoded.hero.height);
+                && steamgriddb::artwork::uploadFacePreferCompressed(
+                    target.hero, m_gpu, m_renderer, decoded.hero.rgba.data(),
+                    decoded.hero.width, decoded.hero.height,
+                    decoded.heroCompressed, "backdrop-hero", decoded.titleId);
             target.heroLuminance = target.hasHero ? decoded.heroLuminance : -1.f;
             decoded.hero.rgba.clear();
+            decoded.heroCompressed.blocks.clear();
         } else if (m_uploadStage == 1) {
             target.hasLogo = !decoded.logo.rgba.empty()
-                && target.logo.loadFromPixels(m_gpu, m_renderer, decoded.logo.rgba.data(),
-                                              decoded.logo.width, decoded.logo.height);
+                && steamgriddb::artwork::uploadFacePreferCompressed(
+                    target.logo, m_gpu, m_renderer, decoded.logo.rgba.data(),
+                    decoded.logo.width, decoded.logo.height,
+                    decoded.logoCompressed, "backdrop-logo", decoded.logoTitleId);
             decoded.logo.rgba.clear();
+            decoded.logoCompressed.blocks.clear();
         }
         ++m_uploadStage;
         if (m_uploadStage >= 2) {

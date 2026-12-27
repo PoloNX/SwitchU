@@ -4,6 +4,7 @@
 #include "launcher/AppListLoader.hpp"
 #include "steamgriddb/ArtworkCache.hpp"
 #include "steamgriddb/ArtworkSlots.hpp"
+#include "steamgriddb/BlockCompress.hpp"
 #include "steamgriddb/SteamGridDbManager.hpp"
 #include <nxui/third_party/stb/stb_image.h>
 #include <algorithm>
@@ -69,6 +70,7 @@ IconStreamer::DecodedIcon decodeSquareFace(std::uint64_t titleId, int cols, int 
     out.rgba = std::move(decoded.rgba);
     out.w = decoded.width;
     out.h = decoded.height;
+    IconStreamer::compressDecodedIcon(out, titleId, large ? "square2" : "square");
     return out;
 }
 
@@ -93,11 +95,49 @@ IconStreamer::DecodedIcon decodePosterFromCache(std::uint64_t titleId) {
     out.rgba = std::move(decoded.rgba);
     out.w = decoded.width;
     out.h = decoded.height;
+    IconStreamer::compressDecodedIcon(out, titleId, "poster");
     return out;
 }
 
 } // namespace
 
+void IconStreamer::compressDecodedIcon(DecodedIcon& icon, std::uint64_t titleId,
+                                       const char* kind) {
+    if (icon.rgba.empty() || icon.w <= 0 || icon.h <= 0 || icon.compressed)
+        return;
+    auto compressed = steamgriddb::artwork::compressRgba(
+        icon.rgba.data(), icon.w, icon.h);
+    if (compressed.blocks.empty())
+        return;
+    icon.blocks = std::move(compressed.blocks);
+    icon.gpuW = compressed.gpuWidth;
+    icon.gpuH = compressed.gpuHeight;
+    icon.blockFormat = compressed.format == steamgriddb::artwork::BlockFormat::Bc1
+        ? nxui::Texture::BlockFormat::Bc1
+        : nxui::Texture::BlockFormat::Bc7;
+    icon.compressed = true;
+    DebugLog::log("[face-bc] title=0x%016lX kind=%s format=%s %dx%d gpu=%dx%d rgba=%zu bc=%zu alpha=%d",
+                  static_cast<unsigned long>(titleId),
+                  kind ? kind : "face",
+                  compressed.format == steamgriddb::artwork::BlockFormat::Bc1 ? "bc1" : "bc7",
+                  icon.w, icon.h, icon.gpuW, icon.gpuH,
+                  icon.rgba.size(), icon.blocks.size(),
+                  steamgriddb::artwork::rgbaHasTransparency(
+                      icon.rgba.data(), icon.w, icon.h) ? 1 : 0);
+}
+
+bool IconStreamer::uploadDecodedIcon(nxui::Texture& texture, nxui::GpuDevice& gpu,
+                                     nxui::Renderer& ren, const DecodedIcon& decoded) {
+    if (decoded.compressed && !decoded.blocks.empty()) {
+        if (texture.loadFromCompressed(gpu, ren, decoded.blocks.data(), decoded.blocks.size(),
+                                       decoded.gpuW, decoded.gpuH, decoded.blockFormat))
+            return true;
+        DebugLog::log("[face-bc] compressed upload failed; falling back to RGBA");
+    }
+    if (decoded.rgba.empty())
+        return false;
+    return texture.loadFromPixels(gpu, ren, decoded.rgba.data(), decoded.w, decoded.h);
+}
 
 void IconStreamer::init(int appCount) {
     clear();
@@ -745,7 +785,7 @@ void IconStreamer::onPageChanged(int currentPage, int iconsPerPage,
 
         if (state->cancelled.load())
             return true;
-        if (state->failed || state->decoded.rgba.empty()) {
+        if (state->failed || state->decoded.empty()) {
             m_failedTitleIds.push_back(titleId);
             DebugLog::log("[streamer] decode failed title=0x%016lX",
                           static_cast<unsigned long>(titleId));
@@ -777,7 +817,7 @@ void IconStreamer::onPageChanged(int currentPage, int iconsPerPage,
                     icon->setTexture(nullptr);
             }
         }
-        if (slot.texture.loadFromPixels(gpu, ren, decoded.rgba.data(), decoded.w, decoded.h)) {
+        if (uploadDecodedIcon(slot.texture, gpu, ren, decoded)) {
             slot.appIndex = appIndex;
             m_appToSlot[(size_t)appIndex] = poolIdx;
             if (appIndex < (int)m_artStale.size())
@@ -930,20 +970,21 @@ void IconStreamer::onPageChanged(int currentPage, int iconsPerPage,
                 return;
             if (!preferPoster) {
                 state->decoded = decodeSquareFace(titleId, spanCols, spanRows);
-                if (!state->decoded.rgba.empty())
+                if (!state->decoded.empty())
                     return;
             }
             if (largeSquare) {
                 compressed = AppListLoader::loadIconData(titleId, false, 2, 2);
                 if (!compressed.empty()) {
                     state->decoded = IconStreamer::decodeIconData(compressed);
+                    IconStreamer::compressDecodedIcon(state->decoded, titleId, "icon2");
                     state->failed = state->decoded.rgba.empty();
                     return;
                 }
             }
             if (preferPoster) {
                 state->decoded = decodePosterFromCache(titleId);
-                if (!state->decoded.rgba.empty())
+                if (!state->decoded.empty())
                     return;
                 // Wrong-kind square bytes must not win over a missing poster
                 // fallback — reload via the loader (which may still prefer poster).
@@ -958,6 +999,7 @@ void IconStreamer::onPageChanged(int currentPage, int iconsPerPage,
                 return;
             }
             state->decoded = IconStreamer::decodeIconData(compressed);
+            IconStreamer::compressDecodedIcon(state->decoded, titleId, "icon");
             state->failed = state->decoded.rgba.empty();
         };
 
@@ -1056,7 +1098,7 @@ void IconStreamer::startShadowPrefetch(bool preferPoster,
             const char* source = "jpeg";
             if (titlePreferPoster) {
                 state->decoded = decodePosterFromCache(titleId);
-                if (!state->decoded.rgba.empty()) {
+                if (!state->decoded.empty()) {
                     source = SteamGridDbManager::hasPosterPresentation(titleId)
                         ? "poster-crop" : "fit-cache";
                     DebugLog::log("[layout-prefetch] shadow decode title=%016lX "
@@ -1080,6 +1122,7 @@ void IconStreamer::startShadowPrefetch(bool preferPoster,
                 return;
             }
             state->decoded = IconStreamer::decodeIconData(compressed);
+            IconStreamer::compressDecodedIcon(state->decoded, titleId, "icon");
             state->failed = state->decoded.rgba.empty();
             DebugLog::log("[layout-prefetch] shadow decode title=%016lX source=%s "
                           "%dx%d failed=%d in %ldms",
@@ -1124,7 +1167,7 @@ void IconStreamer::pumpShadowPrefetch(nxui::GpuDevice& gpu, nxui::Renderer& ren)
             entry.uploaded = true;
             continue;
         }
-        entry.failed = entry.state->failed || entry.state->decoded.rgba.empty();
+        entry.failed = entry.state->failed || entry.state->decoded.empty();
         if (!entry.failed)
             entry.decoded = std::move(entry.state->decoded);
         entry.decodedReady = true;
@@ -1143,20 +1186,21 @@ void IconStreamer::pumpShadowPrefetch(nxui::GpuDevice& gpu, nxui::Renderer& ren)
             break;
         if (!entry.decodedReady || entry.failed || entry.uploaded)
             continue;
-        if (entry.decoded.rgba.empty()) {
+        if (entry.decoded.empty()) {
             entry.failed = true;
             entry.uploaded = true;
             continue;
         }
         auto tex = std::make_unique<nxui::Texture>();
-        if (!tex->loadFromPixels(gpu, ren, entry.decoded.rgba.data(),
-                                 entry.decoded.w, entry.decoded.h)) {
+        if (!uploadDecodedIcon(*tex, gpu, ren, entry.decoded)) {
             entry.failed = true;
             entry.uploaded = true;
             continue;
         }
         entry.decoded.rgba.clear();
         entry.decoded.rgba.shrink_to_fit();
+        entry.decoded.blocks.clear();
+        entry.decoded.blocks.shrink_to_fit();
         entry.texture = std::move(tex);
         entry.uploaded = true;
         DebugLog::log("[layout-prefetch] shadow upload title=%016lX ok",

@@ -5,6 +5,7 @@
 #include "core/WidgetStore.hpp"
 #include "BatteryDrawing.hpp"
 #include "core/DebugLog.hpp"
+#include "steamgriddb/FaceUpload.hpp"
 #include "core/UiMetrics.hpp"
 #include <nxui/core/Renderer.hpp>
 #include <nxui/core/Font.hpp>
@@ -432,7 +433,8 @@ bool GlossyIcon::loadWidgetImageAsset(nxui::GpuDevice& gpu,
     }
 
     auto texture = std::make_unique<nxui::Texture>();
-    if (texture->loadFromFile(gpu, renderer, m_widgetAssetPath, 512)) {
+    if (steamgriddb::artwork::uploadFileBc7(
+            *texture, gpu, renderer, m_widgetAssetPath, 512, "widget")) {
         m_widgetTexture = std::move(texture);
         return true;
     }
@@ -552,7 +554,8 @@ void GlossyIcon::setWidgetGameAssets(std::uint64_t titleId,
     std::error_code error;
     if (!heroPath.empty() && std::filesystem::is_regular_file(heroPath, error)) {
         auto hero = std::make_unique<nxui::Texture>();
-        if (hero->loadFromFile(*gpu, *renderer, heroPath, 640)) {
+        if (steamgriddb::artwork::uploadFileBc7(
+                *hero, *gpu, *renderer, heroPath, 640, "widget-hero", titleId)) {
             m_widgetHeroTexture = std::move(hero);
             m_widgetHero = m_widgetHeroTexture.get();
         }
@@ -560,15 +563,17 @@ void GlossyIcon::setWidgetGameAssets(std::uint64_t titleId,
     error.clear();
     if (!logoPath.empty() && std::filesystem::is_regular_file(logoPath, error)) {
         auto logo = std::make_unique<nxui::Texture>();
-        if (logo->loadFromFile(*gpu, *renderer, logoPath, 384)) {
+        if (steamgriddb::artwork::uploadFileBc7(
+                *logo, *gpu, *renderer, logoPath, 384, "widget-logo", titleId)) {
             m_widgetLogoTexture = std::move(logo);
             m_widgetLogo = m_widgetLogoTexture.get();
         }
     }
     if (!iconData.empty()) {
         auto gameIcon = std::make_unique<nxui::Texture>();
-        if (gameIcon->loadFromMemory(*gpu, *renderer,
-                                     iconData.data(), iconData.size(), 192)) {
+        if (steamgriddb::artwork::uploadMemoryBc7(
+                *gameIcon, *gpu, *renderer,
+                iconData.data(), iconData.size(), 192, "widget-icon", titleId)) {
             m_widgetGameIconTexture = std::move(gameIcon);
             m_widgetGameIcon = m_widgetGameIconTexture.get();
             m_tex = m_widgetGameIcon;

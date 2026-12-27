@@ -36,6 +36,7 @@
 #include "steamgriddb/SteamGridDbManager.hpp"
 #include "steamgriddb/ArtworkCache.hpp"
 #include "steamgriddb/ArtworkSlots.hpp"
+#include "steamgriddb/BlockCompress.hpp"
 #include "settings/SettingsScreen.hpp"
 #include "settings/GameOptionsScreen.hpp"
 #include "settings/SteamGridDbPickerScreen.hpp"
@@ -1131,6 +1132,7 @@ private:
         std::uint8_t* pixels = nullptr;
         int w = 0;
         int h = 0;
+        steamgriddb::artwork::CompressedImage compressed;
         ~FolderCoverPrefetch() { if (pixels) std::free(pixels); }
     };
     std::unordered_map<std::uint64_t, std::shared_ptr<FolderCoverPrefetch>>
@@ -1167,6 +1169,8 @@ private:
         std::uint64_t titleId = 0;
         steamgriddb::artwork::DecodedImage hero;
         steamgriddb::artwork::DecodedImage logo;
+        steamgriddb::artwork::CompressedImage heroCompressed;
+        steamgriddb::artwork::CompressedImage logoCompressed;
         IconStreamer::DecodedIcon icon;
         std::atomic<bool> cancelled{false};
         std::int64_t elapsedMs = 0;
@@ -1188,6 +1192,9 @@ private:
         steamgriddb::artwork::DecodedImage hero;
         steamgriddb::artwork::DecodedImage logo;
         steamgriddb::artwork::DecodedImage poster;
+        steamgriddb::artwork::CompressedImage heroCompressed;
+        steamgriddb::artwork::CompressedImage logoCompressed;
+        steamgriddb::artwork::CompressedImage posterCompressed;
         std::atomic<bool> cancelled{false};
         std::int64_t elapsedMs = 0;
     };

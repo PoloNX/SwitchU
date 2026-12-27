@@ -34,6 +34,12 @@ public:
     bool loadFromPixels(GpuDevice& gpu, Renderer& ren,
                         const uint8_t* rgba, int w, int h);
 
+    enum class BlockFormat { Bc1, Bc7 };
+    // Upload a BC1/BC7 face. w/h must be multiples of 4.
+    bool loadFromCompressed(GpuDevice& gpu, Renderer& ren,
+                            const uint8_t* blocks, std::size_t size,
+                            int w, int h, BlockFormat format);
+
     // Load from RGBA pixel data into a shared pool MemBlock (no per-texture allocation).
     bool loadFromPixelsPooled(GpuDevice& gpu, Renderer& ren,
                               const uint8_t* rgba, int w, int h);

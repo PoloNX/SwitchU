@@ -1,6 +1,7 @@
 #include "LockScreen.hpp"
 #include "BatteryDrawing.hpp"
 #include "services/ClockService.hpp"
+#include "steamgriddb/FaceUpload.hpp"
 #include <nxui/core/GpuDevice.hpp>
 #include <nxui/core/I18n.hpp>
 #include <nxui/core/Renderer.hpp>
@@ -150,24 +151,33 @@ void LockScreen::loadPendingHero() {
         m_heroTex = nxui::Texture();
         m_hasHero = false;
     }
-    if (!m_gpu || !m_ren || m_pendingHero.empty() ||
-        m_pendingHero.size() != 1280u * 720u * 4u)
+    if (!m_gpu || !m_ren || m_pendingHero.empty()
+        || m_pendingHeroW <= 0 || m_pendingHeroH <= 0)
+        return;
+    if (m_pendingHero.size() != static_cast<size_t>(m_pendingHeroW) * m_pendingHeroH * 4u)
         return;
     constexpr std::uint64_t kTextReserve = 6u * 1024u * 1024u;
-    if (m_gpu->imageMemoryAvailable() <= kTextReserve + 640u * 360u * 4u)
+    const int gpuW = (m_pendingHeroW + 3) & ~3;
+    const int gpuH = (m_pendingHeroH + 3) & ~3;
+    const std::uint64_t bcBytes =
+        static_cast<std::uint64_t>(gpuW / 4) * static_cast<std::uint64_t>(gpuH / 4) * 16u;
+    const std::uint64_t rgbaBytes =
+        static_cast<std::uint64_t>(m_pendingHeroW) * m_pendingHeroH * 4u;
+    if (m_gpu->imageMemoryAvailable() <= kTextReserve + bcBytes)
         return;
-    std::vector<std::uint8_t> small(640u * 360u * 4u);
-    for (unsigned y = 0; y < 360u; ++y) {
-        for (unsigned x = 0; x < 640u; ++x) {
-            for (unsigned c = 0; c < 4u; ++c) {
-                const std::uint8_t* src =
-                    m_pendingHero.data() + ((y * 2u) * 1280u + x * 2u) * 4u + c;
-                small[(y * 640u + x) * 4u + c] = static_cast<std::uint8_t>(
-                    (src[0] + src[4] + src[1280u * 4u] + src[1280u * 4u + 4]) / 4u);
-            }
-        }
+    auto compressed = steamgriddb::artwork::compressRgba(
+        m_pendingHero.data(), m_pendingHeroW, m_pendingHeroH);
+    if (!compressed.blocks.empty()) {
+        m_hasHero = steamgriddb::artwork::uploadFacePreferCompressed(
+            m_heroTex, *m_gpu, *m_ren, m_pendingHero.data(),
+            m_pendingHeroW, m_pendingHeroH, compressed, "lock-hero");
+        if (m_hasHero)
+            return;
     }
-    m_hasHero = m_heroTex.loadFromPixels(*m_gpu, *m_ren, small.data(), 640, 360);
+    if (m_gpu->imageMemoryAvailable() <= kTextReserve + rgbaBytes)
+        return;
+    m_hasHero = m_heroTex.loadFromPixels(*m_gpu, *m_ren, m_pendingHero.data(),
+                                         m_pendingHeroW, m_pendingHeroH);
 }
 
 void LockScreen::loadPendingIcon() {
@@ -180,8 +190,20 @@ void LockScreen::loadPendingIcon() {
     if (m_pendingIcon.size() != static_cast<size_t>(m_pendingIconW) * m_pendingIconH * 4u)
         return;
     constexpr std::uint64_t kTextReserve = 4u * 1024u * 1024u;
-    if (m_gpu->imageMemoryAvailable() <= kTextReserve +
-        static_cast<std::uint64_t>(m_pendingIconW) * m_pendingIconH * 4u)
+    const int gpuW = (m_pendingIconW + 3) & ~3;
+    const int gpuH = (m_pendingIconH + 3) & ~3;
+    const std::uint64_t bcBytes =
+        static_cast<std::uint64_t>(gpuW / 4) * static_cast<std::uint64_t>(gpuH / 4) * 16u;
+    const std::uint64_t rgbaBytes =
+        static_cast<std::uint64_t>(m_pendingIconW) * m_pendingIconH * 4u;
+    if (m_gpu->imageMemoryAvailable() <= kTextReserve + bcBytes)
+        return;
+    m_hasIcon = steamgriddb::artwork::uploadRgbaBc7(
+        m_iconTex, *m_gpu, *m_ren, m_pendingIcon.data(),
+        m_pendingIconW, m_pendingIconH, "lock-icon");
+    if (m_hasIcon)
+        return;
+    if (m_gpu->imageMemoryAvailable() <= kTextReserve + rgbaBytes)
         return;
     m_hasIcon = m_iconTex.loadFromPixels(*m_gpu, *m_ren, m_pendingIcon.data(),
                                          m_pendingIconW, m_pendingIconH);
@@ -202,6 +224,8 @@ void LockScreen::show(bool instant) {
     loadPendingIcon();
     m_pendingHero.clear();
     m_pendingHero.shrink_to_fit();
+    m_pendingHeroW = 0;
+    m_pendingHeroH = 0;
     m_pendingIcon.clear();
     m_pendingIcon.shrink_to_fit();
     m_pendingIconW = 0;

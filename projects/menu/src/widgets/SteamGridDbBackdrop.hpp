@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/AppLayoutMode.hpp"
+#include "steamgriddb/BlockCompress.hpp"
 
 #include <nxui/core/Animation.hpp>
 #include <nxui/core/ThreadPool.hpp>
@@ -82,6 +83,8 @@ private:
     struct DecodedArtwork {
         DecodedImage hero;
         DecodedImage logo;
+        steamgriddb::artwork::CompressedImage heroCompressed;
+        steamgriddb::artwork::CompressedImage logoCompressed;
         std::uint64_t titleId = 0; // hero source id
         std::uint64_t logoTitleId = 0;
         std::uint64_t generation = 0;

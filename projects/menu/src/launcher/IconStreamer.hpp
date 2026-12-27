@@ -23,11 +23,21 @@ public:
 
     struct DecodedIcon {
         std::vector<uint8_t> rgba;
+        std::vector<uint8_t> blocks;
         int w = 0, h = 0;
+        int gpuW = 0, gpuH = 0;
+        nxui::Texture::BlockFormat blockFormat = nxui::Texture::BlockFormat::Bc1;
+        bool compressed = false;
+        bool empty() const { return rgba.empty() && blocks.empty(); }
     };
 
     // CPU-only helper. Safe on a ThreadPool worker; upload stays on the UI thread.
     static DecodedIcon decodeIconData(const std::vector<uint8_t>& data);
+    // BC7-compress a decoded HOME face. Keeps RGBA for any later fallback.
+    static void compressDecodedIcon(DecodedIcon& icon, std::uint64_t titleId,
+                                    const char* kind);
+    static bool uploadDecodedIcon(nxui::Texture& texture, nxui::GpuDevice& gpu,
+                                  nxui::Renderer& ren, const DecodedIcon& decoded);
 
     // Prepare icon metadata for all apps after the app list has been fetched.
     void init(int appCount);
