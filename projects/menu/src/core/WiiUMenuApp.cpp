@@ -11629,6 +11629,7 @@ void WiiUMenuApp::restoreFocusAfterLock() {
 
 void WiiUMenuApp::syncLockAuthToThemeShop() {
     if (!m_themeShop) return;
+    m_themeShop->setLockScreenState(m_config.lockScreenEnabled);
     m_themeShop->setLockAuthModeState(m_config.lockAuthMode);
     m_themeShop->setLockAuthGuardState(m_config.lockAuthGuardSettings);
     m_themeShop->setLockAuthEnabledState(m_lockAuthStore.isEnabled());
@@ -11828,8 +11829,10 @@ void WiiUMenuApp::beginLockAuthDisable() {
     doDisable();
 }
 
-bool WiiUMenuApp::gateLockAuthSettingsChange(std::function<void()> afterVerify) {
-    if (!m_lockAuthStore.isEnabled() || !m_config.lockAuthGuardSettings) {
+bool WiiUMenuApp::gateLockAuthSettingsChange(std::function<void()> afterVerify,
+                                            bool force) {
+    if (!m_lockAuthStore.isEnabled()
+        || (!force && !m_config.lockAuthGuardSettings)) {
         if (afterVerify) afterVerify();
         return true;
     }
