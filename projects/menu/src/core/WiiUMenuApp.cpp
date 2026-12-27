@@ -15738,6 +15738,17 @@ void WiiUMenuApp::unwrapGift(std::uint64_t titleId, GlossyIcon* icon) {
 }
 
 void WiiUMenuApp::finishUnwrapGift(std::uint64_t titleId, GlossyIcon* icon) {
+    // Side-rail unwrap passes icon=nullptr. Bind the matching HOME tile so the
+    // title pill, poster frame, and line layout still refresh in place.
+    if (!icon && m_grid) {
+        for (const auto& candidate : m_grid->allIcons()) {
+            if (candidate && candidate->titleId() == titleId) {
+                icon = candidate.get();
+                break;
+            }
+        }
+    }
+
     if (!m_giftStore.unwrap(titleId)) {
         // Already cleared (e.g. Open all raced a single unwrap) — still refresh UI.
         if (!icon)
@@ -15763,6 +15774,8 @@ void WiiUMenuApp::finishUnwrapGift(std::uint64_t titleId, GlossyIcon* icon) {
             applyDisplayModel(buildRootFolderModel(), titleId, false, {}, true);
             paceShelfAfterOverlayClose();
         }
+        if (m_titlePill && !realTitle.empty())
+            m_titlePill->setText(realTitle);
         return;
     }
 
@@ -15772,6 +15785,8 @@ void WiiUMenuApp::finishUnwrapGift(std::uint64_t titleId, GlossyIcon* icon) {
         if (!realTitle.empty()) {
             icon->setTitle(realTitle);
             icon->setAccessibilityLabel(realTitle);
+            if (m_titlePill && focusManager().current() == icon)
+                m_titlePill->setText(realTitle);
         }
         auto& i18n = nxui::I18n::instance();
         icon->setAccessibilityRole(i18n.tr("accessibility.roles.game", "game"));
@@ -15805,6 +15820,9 @@ void WiiUMenuApp::finishUnwrapGift(std::uint64_t titleId, GlossyIcon* icon) {
         }
         icon->startAppear(0.f);
         if (m_grid) {
+            // Single-row caches strip geometry; a 1×1 Gift that unwraps into a
+            // poster stayed square until focus moved.
+            m_grid->invalidateLineLayout();
             streamerReloadTitle(titleId, m_grid->currentPage(),
                                        m_grid->iconsPerPage(),
                                        app().gpu(), app().renderer(),

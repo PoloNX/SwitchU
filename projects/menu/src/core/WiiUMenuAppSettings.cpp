@@ -2149,10 +2149,21 @@ void WiiUMenuApp::clearSteamGridDbArtwork(std::uint64_t titleId, const ArtTarget
             for (const auto& icon : m_grid->allIcons()) {
                 if (!icon || icon->titleId() != titleId) continue;
                 // Folders stay tall in single-row poster mode even without art.
-                if (icon->entryKind() == GridEntryKind::Folder)
+                if (icon->entryKind() == GridEntryKind::Folder) {
                     icon->setPosterFrame(preferPoster);
-                else
-                    icon->setPosterFrame(false);
+                } else {
+                    const int cols = icon->gridSpanColumns();
+                    const int rows = icon->gridSpanRows();
+                    const bool tallPosterTile =
+                        switchu::widgets::isTallPosterGameTile(cols, rows);
+                    // Clearing Poster must not flatten a tall tile that still
+                    // has a span override / remaining face art.
+                    icon->setPosterFrame(
+                        tallPosterTile
+                            ? steamgriddb::slots::hasFaceArt(titleId, cols, rows)
+                            : (preferPoster
+                               && SteamGridDbManager::hasPoster(titleId)));
+                }
             }
             m_grid->invalidateLineLayout();
         }
