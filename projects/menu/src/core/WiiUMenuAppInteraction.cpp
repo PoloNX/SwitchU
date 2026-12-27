@@ -2445,56 +2445,122 @@ std::uint64_t WiiUMenuApp::resolveAlbumFullRamDonorTitleId() const {
             && ((app.titleId >> 48) == 0x0100u) && !app.isGameCard();
     };
 
-    // 1. Prefer an installed retail title on the current HOME page so returning
-    //    from Full-RAM homebrew keeps the user on the same HOME page.
-    if (m_openFolderId == 0 && m_grid) {
+    auto titleIdFallbackName = [](const AppEntry& app) {
+        char expected[17]{};
+        std::snprintf(expected, sizeof(expected), "%016lX",
+                      static_cast<unsigned long>(app.titleId));
+        return app.title == expected;
+    };
+
+    auto unhealthyReason = [&](const AppEntry& app) -> const char* {
+        if (app.isGameCardNotInserted())
+            return "gamecard-missing";
+        if (app.viewFlags != 0 && !app.canLaunch())
+            return "cannot-launch";
+        if (app.viewFlags != 0 && !app.hasContents())
+            return "no-contents";
+        if (titleIdFallbackName(app))
+            return "title-id-fallback";
+#ifdef SWITCHU_MENU
+        if (!switchu::control_cache::hasMeta(app.titleId))
+            return "no-control-cache";
+#endif
+        return nullptr;
+    };
+
+    int skipLogs = 0;
+    auto pickFrom = [&](const AppEntry& app, bool requireHealthy) -> bool {
+        if (!isPreferredRetail(app))
+            return false;
+        if (!requireHealthy)
+            return true;
+        if (const char* reason = unhealthyReason(app)) {
+            if (skipLogs < 8) {
+                DebugLog::log("[album] fullram skip donor=0x%016lX reason=%s",
+                              static_cast<unsigned long>(app.titleId), reason);
+                ++skipLogs;
+            }
+            return false;
+        }
+        return true;
+    };
+
+    auto finish = [](std::uint64_t titleId, const char* source, bool healthy) {
+        if (titleId != 0) {
+            DebugLog::log("[album] fullram donor=0x%016lX source=%s healthy=%d",
+                          static_cast<unsigned long>(titleId), source, healthy ? 1 : 0);
+        }
+        return titleId;
+    };
+
+    auto scanVisible = [&](bool requireHealthy) -> std::uint64_t {
+        if (m_openFolderId != 0 || !m_grid)
+            return 0;
         const int perPage = std::max(1, m_grid->iconsPerPage());
         const int start = std::max(0, m_grid->currentPage() * perPage);
         const int end = std::min(m_model.count(), start + perPage);
         for (int i = start; i < end; ++i) {
             const auto& entry = m_model.at(i);
-            if (isPreferredRetail(entry))
+            if (pickFrom(entry, requireHealthy))
                 return entry.titleId;
         }
-        // 2. Otherwise prefer any installed retail title on the active HOME screen.
         for (int i = 0; i < m_model.count(); ++i) {
             const auto& entry = m_model.at(i);
-            if (isPreferredRetail(entry))
+            if (pickFrom(entry, requireHealthy))
                 return entry.titleId;
         }
-    }
+        return 0;
+    };
 
-    // 3. Fall back to any installed retail title on HOME (when called from a folder),
-    //    then any installed retail title, then any retail/gamecard title.
-    std::uint64_t homeRetail = 0;
-    std::uint64_t anyRetail = 0;
-    std::uint64_t gameCardRetail = 0;
-    const auto surface = (m_config.separatePortraitLayout && m_homeLayout.isPortrait())
-        ? switchu::folders::FolderStore::HomeSurface::Portrait
-        : switchu::folders::FolderStore::HomeSurface::Landscape;
-    for (const auto& app : m_allApps) {
-        if (!app.isApplication() || app.titleId == 0)
-            continue;
-        const bool isRetail = ((app.titleId >> 48) == 0x0100u);
-        if (isRetail && !app.isGameCard()) {
-            if (homeRetail == 0 && m_folderStore.isOnHome(app.titleId, surface))
-                homeRetail = app.titleId;
-            if (anyRetail == 0)
-                anyRetail = app.titleId;
-        } else if (isRetail && gameCardRetail == 0) {
-            gameCardRetail = app.titleId;
+    auto scanLibrary = [&](bool requireHealthy) -> std::uint64_t {
+        std::uint64_t homeRetail = 0;
+        std::uint64_t anyRetail = 0;
+        std::uint64_t gameCardRetail = 0;
+        const auto surface = (m_config.separatePortraitLayout && m_homeLayout.isPortrait())
+            ? switchu::folders::FolderStore::HomeSurface::Portrait
+            : switchu::folders::FolderStore::HomeSurface::Landscape;
+        for (const auto& app : m_allApps) {
+            if (!app.isApplication() || app.titleId == 0)
+                continue;
+            if (requireHealthy && unhealthyReason(app))
+                continue;
+            const bool isRetail = ((app.titleId >> 48) == 0x0100u);
+            if (isRetail && !app.isGameCard()) {
+                if (homeRetail == 0 && m_folderStore.isOnHome(app.titleId, surface))
+                    homeRetail = app.titleId;
+                if (anyRetail == 0)
+                    anyRetail = app.titleId;
+            } else if (isRetail && gameCardRetail == 0
+                       && !app.isGameCardNotInserted()) {
+                gameCardRetail = app.titleId;
+            }
         }
-    }
-    if (homeRetail != 0)
-        return homeRetail;
-    if (anyRetail != 0)
-        return anyRetail;
-    if (gameCardRetail != 0)
-        return gameCardRetail;
-    for (const auto& app : m_allApps) {
-        if (app.isApplication() && app.titleId != 0)
+        if (homeRetail != 0)
+            return homeRetail;
+        if (anyRetail != 0)
+            return anyRetail;
+        if (gameCardRetail != 0)
+            return gameCardRetail;
+        for (const auto& app : m_allApps) {
+            if (!app.isApplication() || app.titleId == 0)
+                continue;
+            if (requireHealthy && unhealthyReason(app))
+                continue;
             return app.titleId;
-    }
+        }
+        return 0;
+    };
+
+    if (const std::uint64_t visible = scanVisible(true))
+        return finish(visible, "home-page", true);
+    if (const std::uint64_t library = scanLibrary(true))
+        return finish(library, "library", true);
+
+    DebugLog::log("[album] fullram no healthy donor; falling back to first retail title");
+    if (const std::uint64_t visible = scanVisible(false))
+        return finish(visible, "home-page-fallback", false);
+    if (const std::uint64_t library = scanLibrary(false))
+        return finish(library, "library-fallback", false);
     return 0;
 }
 
@@ -2611,6 +2677,8 @@ void WiiUMenuApp::launchAlbumFullRamMode() {
             {
                 {i18n.tr("button.cancel", "Cancel"), [this]() {}, true},
                 {i18n.tr("album.fullram.close_open", "Close & Open"), [this, donor]() {
+                    DebugLog::log("[album] fullram launch donor=0x%016lX after close",
+                                  static_cast<unsigned long>(donor));
                     scheduleLeaveCapture([this, donor]() {
                         m_launcher.launchHomebrewFullRam(donor);
                     });
@@ -2622,6 +2690,9 @@ void WiiUMenuApp::launchAlbumFullRamMode() {
         focusManager().setFocus(m_dialog.get());
         return;
     }
+    DebugLog::log("[album] fullram launch donor=0x%016lX suspended=0x%016lX",
+                  static_cast<unsigned long>(donor),
+                  static_cast<unsigned long>(suspended));
     scheduleLeaveCapture([this, donor]() {
         m_launcher.launchHomebrewFullRam(donor);
     });
