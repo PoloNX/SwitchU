@@ -268,6 +268,26 @@ nxui::Texture* WiiUMenuApp::adoptEditGhostTexture(GlossyIcon* sourceIcon) {
     }
     const bool preferPoster = sourceIcon->entryKind() == GridEntryKind::Application
         && preferPosterIconData(sourceIcon->titleId());
+    std::string ghostPath;
+    if (preferPoster)
+        ghostPath = SteamGridDbManager::posterPath(sourceIcon->titleId());
+    if (ghostPath.empty())
+        ghostPath = SteamGridDbManager::slotSourcePath(
+            sourceIcon->titleId(),
+            sourceIcon->gridSpanColumns(),
+            sourceIcon->gridSpanRows());
+    if (!ghostPath.empty()) {
+        auto decoded = steamgriddb::artwork::decodeFit(ghostPath, 192, 192);
+        if (!decoded.rgba.empty()) {
+            auto owned = std::make_unique<nxui::Texture>();
+            if (owned->loadFromPixels(app().gpu(), app().renderer(),
+                                      decoded.rgba.data(), decoded.width,
+                                      decoded.height)) {
+                m_editGhostTexture = std::move(owned);
+                return m_editGhostTexture.get();
+            }
+        }
+    }
     const auto bytes = AppListLoader::loadIconData(
         sourceIcon->titleId(), preferPoster,
         sourceIcon->gridSpanColumns(), sourceIcon->gridSpanRows());
