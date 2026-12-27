@@ -1,8 +1,13 @@
 #include "TitlePillWidget.hpp"
+#include "TrophyDraw.hpp"
 #include <nxui/core/Renderer.hpp>
 #include <algorithm>
 
 namespace {
+
+constexpr float kBadgeIconSize = 24.f;
+constexpr float kBadgeGapBefore = 16.f;
+constexpr float kBadgeGapAfter = 6.f;
 
 void removeLastUtf8Codepoint(std::string& text) {
     if (text.empty()) return;
@@ -47,15 +52,34 @@ void TitlePillWidget::relayoutForCanvas() {
     if (!m_layoutInitialized || m_sourceText.empty() || !isVisible())
         return;
     const std::string text = m_sourceText;
+    auto badges = m_badges;
     m_sourceText.clear();
     m_layoutInitialized = false;
-    setText(text, m_canvasWidth);
+    applyText(text, std::move(badges), m_canvasWidth);
+}
+
+float TitlePillWidget::badgesWidth() const {
+    if (!m_font) return 0.f;
+    float width = 0.f;
+    for (const auto& badge : m_badges)
+        width += kBadgeGapBefore + kBadgeIconSize + kBadgeGapAfter
+            + m_font->measure(badge.count).x;
+    return width;
 }
 
 void TitlePillWidget::setText(const std::string& text, float screenWidth) {
+    applyText(text, {}, screenWidth);
+}
+
+void TitlePillWidget::setTitle(const std::string& text, std::vector<Badge> badges) {
+    applyText(text, std::move(badges), -1.f);
+}
+
+void TitlePillWidget::applyText(const std::string& text, std::vector<Badge> badges,
+                                float screenWidth) {
     if (screenWidth < 0.f)
         screenWidth = m_canvasWidth;
-    if (m_sourceText == text && m_layoutInitialized)
+    if (m_sourceText == text && m_badges == badges && m_layoutInitialized)
         return;
 
     const bool wasVisible = isVisible();
@@ -65,7 +89,9 @@ void TitlePillWidget::setText(const std::string& text, float screenWidth) {
     const float sideInset = screenWidth >= 1000.f ? 420.f : 80.f;
     const float maxContentWidth = std::max(120.f, std::min(736.f, screenWidth - sideInset));
     m_sourceText = text;
-    m_text = ellipsize(m_font, text, maxContentWidth);
+    m_badges = std::move(badges);
+    m_text = ellipsize(m_font, text,
+                       std::max(80.f, maxContentWidth - badgesWidth()));
     sizeToFit();
     setCornerRadius(m_rect.height * 0.5f);
     float targetW = m_rect.width;
@@ -122,6 +148,7 @@ void TitlePillWidget::onContentUpdate(float dt) {
             m_hideOnCollapse = false;
             m_sourceText.clear();
             m_text.clear();
+            m_badges.clear();
             setVisible(false);
         }
     }
@@ -132,16 +159,32 @@ void TitlePillWidget::onContentRender(nxui::Renderer& ren) {
 
     nxui::Rect cr = contentRect();
     nxui::Vec2 textSz = m_font->measure(m_text);
-    float tx = cr.x + (cr.width  - textSz.x) * 0.5f;
+    const float badgeW = badgesWidth();
+    float tx = cr.x + (cr.width  - textSz.x - badgeW) * 0.5f;
     float ty = cr.y + (cr.height - textSz.y) * 0.5f;
     float reveal = std::clamp(m_textReveal.value(), 0.f, 1.f);
     ren.pushClipRect(cr);
     ren.drawText(m_text, {tx, ty + (1.f - reveal) * 3.f}, m_font,
                  m_textColor.withAlpha(m_opacity * reveal), 1.f);
+    float x = tx + textSz.x;
+    for (const auto& badge : m_badges) {
+        const nxui::Color tint = badge.complete ? kTrophyGold : m_textColor;
+        x += kBadgeGapBefore;
+        const nxui::Rect iconRect{x, cr.y + (cr.height - kBadgeIconSize) * 0.5f,
+                                  kBadgeIconSize, kBadgeIconSize};
+        const auto draw = badge.icon == Badge::Stamp ? drawStamp : drawTrophy;
+        draw(ren, iconRect, tint.withAlpha(m_opacity * reveal));
+        x += kBadgeIconSize + kBadgeGapAfter;
+        ren.drawText(badge.count, {x, ty + (1.f - reveal) * 3.f}, m_font,
+                     tint.withAlpha(0.85f * m_opacity * reveal), 1.f);
+        x += m_font->measure(badge.count).x;
+    }
     ren.popClipRect();
 }
 
 nxui::Vec2 TitlePillWidget::computeContentSize() const {
     if (!m_font || m_text.empty()) return {0.f, 0.f};
-    return m_font->measure(m_text);
+    nxui::Vec2 size = m_font->measure(m_text);
+    size.x += badgesWidth();
+    return size;
 }

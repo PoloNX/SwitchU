@@ -609,6 +609,11 @@ void GlossyIcon::copyWidgetPresentationFrom(GlossyIcon& source) {
     m_widgetPrimary = source.m_widgetPrimary;
     m_widgetSecondary = source.m_widgetSecondary;
     m_widgetHeader = source.m_widgetHeader;
+    m_widgetLines = source.m_widgetLines;
+    m_widgetTotals = source.m_widgetTotals;
+    m_widgetLatest = source.m_widgetLatest;
+    m_widgetLatestLabel = source.m_widgetLatestLabel;
+    m_widgetFooter = source.m_widgetFooter;
     m_consoleBatteryPercent = source.m_consoleBatteryPercent;
     m_consoleBatteryCharging = source.m_consoleBatteryCharging;
     m_controllerBatteries = source.m_controllerBatteries;
@@ -1248,6 +1253,11 @@ void GlossyIcon::onContentRender(nxui::Renderer& ren) {
             ren.drawText(m_widgetSecondary,
                          {textX, textTop + nameHeight + 4.f * s}, m_font,
                          nxui::Color::white().withAlpha(0.72f * m_opacity), timeScale);
+            return;
+        }
+
+        if (m_widgetType == switchu::widgets::WidgetType::Achievements) {
+            drawAchievements(ren, inner, std::max(9.f, rad - 5.f));
             return;
         }
 
