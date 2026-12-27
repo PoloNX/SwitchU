@@ -94,16 +94,25 @@ void queryApplicationViews(const std::vector<switchu::ns::ExtApplicationRecord>&
 }
 #endif
 
+unsigned long loaderElapsedMs(uint64_t startTick) {
+    return static_cast<unsigned long>(
+        armTicksToNs(armGetSystemTick() - startTick) / 1'000'000ULL);
+}
+
 bool fetchDaemonCatalog(std::vector<PendingApp>& out, bool prefetchIcons) {
 #ifdef SWITCHU_MENU
     std::vector<switchu::menu::smi_cmd::AppEntry> catalog;
-    Result rc = switchu::menu::smi_cmd::getAppList(catalog, prefetchIcons);
+    switchu::menu::smi_cmd::AppCatalogReadStats stats{};
+    Result rc = switchu::menu::smi_cmd::getAppList(catalog, prefetchIcons, &stats);
     if (R_FAILED(rc) || catalog.empty()) {
         DebugLog::log("[loader] daemon catalog unavailable rc=0x%X count=%d",
                       rc, (int)catalog.size());
         return false;
     }
+    DebugLog::log("[loader] catalog read bytes=%u count=%u read_ms=%lu parse_ms=%lu",
+                  stats.bytes, stats.count, stats.readMs, stats.parseMs);
 
+    const uint64_t convertStart = armGetSystemTick();
     char tidBuf[17];
     out.clear();
     out.reserve(catalog.size());
@@ -165,7 +174,8 @@ bool fetchDaemonCatalog(std::vector<PendingApp>& out, bool prefetchIcons) {
     if (out.empty())
         return false;
 
-    DebugLog::log("[loader] loaded %d apps from daemon catalog", (int)out.size());
+    DebugLog::log("[loader] loaded %d apps from daemon catalog convert_ms=%lu",
+                  (int)out.size(), loaderElapsedMs(convertStart));
     return true;
 #else
     (void)out;
@@ -356,6 +366,7 @@ std::vector<uint8_t> AppListLoader::loadIconData(uint64_t titleId, bool preferPo
 
 
 void AppListLoader::load(GridModel& model, IconStreamer& streamer) {
+    const uint64_t fetchStart = armGetSystemTick();
     try {
         fetchApps(m_pending, m_prefetchIcons);
     } catch (const std::exception& ex) {
@@ -365,9 +376,18 @@ void AppListLoader::load(GridModel& model, IconStreamer& streamer) {
         DebugLog::log("[loader] synchronous load failed: unknown exception");
         m_pending.clear();
     }
+    const unsigned long fetchMs = loaderElapsedMs(fetchStart);
+
+    const uint64_t layoutStart = armGetSystemTick();
     if (m_pendingTransform)
         m_pendingTransform(m_pending);
+    const unsigned long layoutMs = loaderElapsedMs(layoutStart);
+
+    const uint64_t registerStart = armGetSystemTick();
     registerEntries(m_pending, model, streamer);
+    DebugLog::log("[loader] catalog stages fetch_ms=%lu layout_ms=%lu register_ms=%lu apps=%d",
+                  fetchMs, layoutMs, loaderElapsedMs(registerStart),
+                  (int)m_pending.size());
     m_pending.clear();
 }
 
