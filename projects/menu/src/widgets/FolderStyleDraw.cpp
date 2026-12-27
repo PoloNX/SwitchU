@@ -197,7 +197,8 @@ nxui::Rect coverPhotoRect(const nxui::Rect& host, float topPad, float bottomPad,
         }
         photoW = std::max(18.f, photoW);
         photoH = std::max(18.f, photoH);
-        return {host.x + (host.width - photoW) * 0.5f, host.y + topPad, photoW, photoH};
+        return {host.x + (host.width - photoW) * 0.5f,
+                host.y + topPad + (availH - photoH) * 0.5f, photoW, photoH};
     }
     float side = std::min(host.width, host.height) * 0.62f;
     side = std::min(side, availH);

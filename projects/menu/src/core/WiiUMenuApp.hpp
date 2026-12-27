@@ -432,6 +432,7 @@ private:
     };
     std::vector<ActionHint> buildActionHints();
     std::vector<ActionHint> buildScreenActionHints();
+    const std::vector<ActionHint>& cachedActionHints();
 
     struct HintCapsule {
         std::string icon;
@@ -443,6 +444,8 @@ private:
         float swapT  = 1.f;                // 0..1
     };
     std::vector<HintCapsule> m_hintCapsules;
+    std::vector<ActionHint> m_actionHintsFrame;
+    bool m_actionHintsFrameValid = false;
     void  syncHintCapsules(float dt);
     float hintCapsuleWidth(const std::string& icon, const std::string& label);
     void renderActionHintBar(nxui::Renderer& ren);
@@ -525,6 +528,17 @@ private:
     /// Decode borrowed peeks into m_folderPeekCache (budgeted) so streamer
     /// poster swaps cannot overwrite folder stacks mid-display.
     int promoteBorrowedFolderPeeks(int maxPromotions);
+    /// Promote a few borrows, then allow streamer recycle only when none remain.
+    bool streamerMayRecycleTextures();
+    void streamerOnPageChanged(int currentPage, int iconsPerPage,
+                               nxui::GpuDevice& gpu, nxui::Renderer& ren,
+                               const std::vector<std::shared_ptr<GlossyIcon>>& allIcons);
+    void streamerForceReload(int currentPage, int iconsPerPage,
+                             nxui::GpuDevice& gpu, nxui::Renderer& ren,
+                             const std::vector<std::shared_ptr<GlossyIcon>>& allIcons);
+    void streamerReloadTitle(std::uint64_t titleId, int currentPage, int iconsPerPage,
+                             nxui::GpuDevice& gpu, nxui::Renderer& ren,
+                             const std::vector<std::shared_ptr<GlossyIcon>>& allIcons);
     std::uint64_t resolveFolderCoverTitleId(const switchu::folders::Folder& folder,
                                             bool preferPoster) const;
     bool preferSingleRowPosters() const;
@@ -625,8 +639,12 @@ private:
     void restoreFrameTapLightBrowse(const char* reason);
     void enterFrameTapLightPath(const char* reason);
     void leaveFrameTapLightPath(const char* reason);
-    // WaraWara shapes off while lite; theme wallpaper stays.
+    // WaraWara shapes off while Battery Saver / reclaim holds art down.
+    // Idle Frame Tap viewing keeps the animation.
     void applyFrameTapLiteBackground(bool lite);
+    // Folder faces + WaraWara follow frameTapArtSuppressed(), not the
+    // viewer light path itself.
+    void syncFrameTapVisualLite();
     // Persist + sync QS/Theme Shop; enter/leave lite when FT viewer is not holding it.
     void applyBatterySaver(bool enabled);
     void applyConsoleBatteryStatus(int percent, bool charging);
@@ -809,6 +827,8 @@ private:
     switchu::services::AutoThemeService m_autoTheme;
     switchu::services::FrameTapStatus m_frameTapStatus;
     bool                     m_frameTapLightActive = false;
+    // Last applied folder/WaraWara lite look. Tracks frameTapArtSuppressed().
+    bool                     m_ftVisualLite = false;
     // Focus ±4 while a viewer is connected: every card the single row shows
     // (pitch 158 px on 1280) has its art; ~8 posters of 600 KB extra.
     static constexpr int     kFrameTapLightBrowseRadius = 4;
@@ -884,6 +904,7 @@ private:
     ThemeColorSet            m_activeColors;
     nxui::ThemeMode          m_activeMode = nxui::ThemeMode::Light;
     std::vector<ThemePreset> m_allPresets;
+    std::string              m_themePresetFingerprint;
     ThemePreset              m_effectivePreset;
 
     std::shared_ptr<WaraWaraBackground> m_background;
@@ -944,7 +965,8 @@ private:
     void syncLockAuthToThemeShop();
     void beginLockAuthEnroll(int mode);
     void beginLockAuthDisable();
-    bool gateLockAuthSettingsChange(std::function<void()> afterVerify);
+    bool gateLockAuthSettingsChange(std::function<void()> afterVerify,
+                                    bool force = false);
     void handleLockAuthDone(switchu::lockauth::LockAuthOverlay::PendingAction action);
     void promptLockAuthPassword();
     void handleLockAuthPasswordAccepted(const std::string& value);
@@ -991,6 +1013,7 @@ private:
     nxui::Rect m_folderHeaderRest{410.f, 78.f, 460.f, 58.f};
 
     AudioManager m_audio;
+    std::uint64_t m_qsPlaylistRevision = 0;
     AccessibilityManager m_accessibility;
     std::future<void>    m_audioFuture;
     std::future<void>    m_configSaveFuture;
@@ -1079,6 +1102,9 @@ private:
     // Same-frame A after edit place: icon action exits edit, then bubbled root
     // A would arm Activate and open/launch the tile — suppress that press.
     bool m_editPlacementConsumedA = false;
+    // Same-frame B after folder leave: icon action closes the folder and keeps
+    // move mode, then bubbled root B would cancel the grab — suppress that press.
+    bool m_editConsumedB = false;
     // Overlay A/B hides the menu before bubbled root sees the same press.
     bool m_overlayActionConsumed = false;
     int  m_editSourceIndex   = -1;
