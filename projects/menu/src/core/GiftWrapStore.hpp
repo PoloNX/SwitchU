@@ -9,6 +9,7 @@ namespace switchu::gifts {
 // Persists which title IDs HOME has already seen, and which are still wrapped.
 // First catalog seed grandfathers the current library (seen, not gifted) so
 // enabling "Gift wrap new installs" only wraps titles that appear afterward.
+// Uninstall forgets the ID, so a later reinstall wraps again.
 class GiftWrapStore final {
 public:
     static constexpr const char* kPath = "sdmc:/config/SwitchU/gifts.json";
@@ -23,7 +24,8 @@ public:
     const std::unordered_set<std::uint64_t>& gifted() const { return m_gifted; }
 
     // Diff catalog against seen. First call seeds all as seen (no gifts).
-    // Later: brand-new IDs become gifted when wrapNew is true; always marked seen.
+    // Later: IDs not in seen become gifted when wrapNew is true; always marked seen.
+    // IDs that left the catalog are forgotten so a reinstall wraps again.
     // Returns true if the store changed.
     bool noteCatalogTitles(const std::vector<std::uint64_t>& titleIds, bool wrapNew);
 
@@ -33,6 +35,8 @@ public:
     bool wrap(std::uint64_t titleId);
     // Drop wrap state without forgetting seen (feature toggled off).
     bool clearGifts();
+    // Uninstall / catalog leave: drop seen and gifted so the next install wraps.
+    bool forget(std::uint64_t titleId);
 
 private:
     std::unordered_set<std::uint64_t> m_seen;
