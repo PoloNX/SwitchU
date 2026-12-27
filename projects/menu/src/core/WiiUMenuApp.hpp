@@ -1105,6 +1105,8 @@ private:
     // Same-frame B after folder leave: icon action closes the folder and keeps
     // move mode, then bubbled root B would cancel the grab — suppress that press.
     bool m_editConsumedB = false;
+    // Overlay A/B hides the menu before bubbled root sees the same press.
+    bool m_overlayActionConsumed = false;
     int  m_editSourceIndex   = -1;
     int  m_editTargetIndex   = -1;
     int  m_editOriginRootSlot = -1;
