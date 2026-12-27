@@ -15692,6 +15692,17 @@ void WiiUMenuApp::unwrapGift(std::uint64_t titleId, GlossyIcon* icon) {
 }
 
 void WiiUMenuApp::finishUnwrapGift(std::uint64_t titleId, GlossyIcon* icon) {
+    // Side-rail unwrap passes icon=nullptr. Bind the matching HOME tile so the
+    // title pill, poster frame, and line layout still refresh in place.
+    if (!icon && m_grid) {
+        for (const auto& candidate : m_grid->allIcons()) {
+            if (candidate && candidate->titleId() == titleId) {
+                icon = candidate.get();
+                break;
+            }
+        }
+    }
+
     if (!m_giftStore.unwrap(titleId)) {
         // Already cleared (e.g. Open all raced a single unwrap) — still refresh UI.
         if (!icon)
@@ -15699,8 +15710,48 @@ void WiiUMenuApp::finishUnwrapGift(std::uint64_t titleId, GlossyIcon* icon) {
     }
 
     const int idx = findTitleIndex(titleId);
-    const std::string realTitle = (idx >= 0 && idx < m_model.count())
+    std::string realTitle = (idx >= 0 && idx < m_model.count())
         ? m_model.at(idx).title : std::string{};
+    // Rail pins are exclusive of the HOME model, so the catalog is the fallback.
+    if (realTitle.empty()) {
+        for (const auto& app : m_allApps) {
+            if (app.titleId == titleId && !app.title.empty()) {
+                realTitle = app.title;
+                break;
+            }
+        }
+    }
+
+    auto refreshUnwrappedTitlePill = [this](std::uint64_t unwrappedId,
+                                            const std::string& title) {
+        if (!m_titlePill || title.empty() || unwrappedId == 0)
+            return;
+        auto* current = focusManager().current();
+        if (!current)
+            return;
+        // Match by title id: the wrap animation can finish after the focused
+        // widget pointer no longer equals the tile that started unwrap.
+        if (current->tag() == "glossy_icon") {
+            if (static_cast<GlossyIcon*>(current)->titleId() != unwrappedId)
+                return;
+            m_titlePill->setText(title);
+            m_titlePill->setVisible(true);
+            return;
+        }
+        if (!isRailButton(current))
+            return;
+        int side = -1, slot = -1;
+        if (!resolveFocusedRailSlot(side, slot) || slot < 0)
+            return;
+        const auto& railSide = side == 0 ? m_sideRail.left : m_sideRail.right;
+        if (static_cast<std::size_t>(slot) >= railSide.size())
+            return;
+        const auto& slotData = railSide[static_cast<std::size_t>(slot)];
+        if (!slotData.isTitle() || slotData.titleId != unwrappedId)
+            return;
+        m_titlePill->setText(title);
+        m_titlePill->setVisible(true);
+    };
 
     // Larger saved spans need a layout rebuild once the wrap lifts.
     const bool needsReflow = [&]() {
@@ -15717,6 +15768,7 @@ void WiiUMenuApp::finishUnwrapGift(std::uint64_t titleId, GlossyIcon* icon) {
             applyDisplayModel(buildRootFolderModel(), titleId, false, {}, true);
             paceShelfAfterOverlayClose();
         }
+        refreshUnwrappedTitlePill(titleId, realTitle);
         return;
     }
 
@@ -15726,6 +15778,7 @@ void WiiUMenuApp::finishUnwrapGift(std::uint64_t titleId, GlossyIcon* icon) {
         if (!realTitle.empty()) {
             icon->setTitle(realTitle);
             icon->setAccessibilityLabel(realTitle);
+            refreshUnwrappedTitlePill(titleId, realTitle);
         }
         auto& i18n = nxui::I18n::instance();
         icon->setAccessibilityRole(i18n.tr("accessibility.roles.game", "game"));
@@ -15771,6 +15824,9 @@ void WiiUMenuApp::finishUnwrapGift(std::uint64_t titleId, GlossyIcon* icon) {
         m_sideRailTitleIconKeys.erase(titleId);
         syncSideRailTitleIcons();
     }
+    // Rail unwrap binds the HOME tile (or none). Refresh after the rail label
+    // so the focused pin does not keep showing "Gift" until focus moves.
+    refreshUnwrappedTitlePill(titleId, realTitle);
 }
 
 void WiiUMenuApp::unwrapAllGifts() {
@@ -15792,6 +15848,22 @@ void WiiUMenuApp::unwrapAllGifts() {
     m_sideRailTitleContrastMasks.clear();
     m_sideRailTitleIconKeys.clear();
     syncSideRailTitleIcons();
+    if (m_titlePill) {
+        auto* current = focusManager().current();
+        if (current && current->tag() == "glossy_icon") {
+            auto* icon = static_cast<GlossyIcon*>(current);
+            if (icon->titleId() != 0 && !icon->title().empty()) {
+                m_titlePill->setText(icon->title());
+                m_titlePill->setVisible(true);
+            }
+        } else if (current && isRailButton(current)) {
+            if (AppletButton* btn = static_cast<AppletButton*>(current);
+                btn && !btn->label().empty()) {
+                m_titlePill->setText(btn->label());
+                m_titlePill->setVisible(true);
+            }
+        }
+    }
     paceShelfAfterOverlayClose();
 }
 
