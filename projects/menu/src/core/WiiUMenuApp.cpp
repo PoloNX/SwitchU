@@ -1153,12 +1153,16 @@ void WiiUMenuApp::updateLeaveSplashHandoff(float dt) {
                 m_folderCoverFillDelayFrames = 0;
                 m_pendingFolderCoverNext = 0;
                 m_pendingFolderCoverSkipRadius = -1;
-                // FT light: skip folder covers entirely (user rule + inventory).
+                // Battery Saver / reclaim: skip folder covers. Idle viewer keeps them.
                 m_frameTapStatus.probe(0.f, 0.f);
-                if (m_frameTapLightActive || m_frameTapStatus.viewerConnected())
+                if (frameTapArtSuppressed()) {
                     clearFolderCoversForFrameTapLight();
-                else
+                } else {
                     warmFolderCompositesEarly();
+                    if (m_grid && m_appLayoutMode == AppLayoutMode::Grid)
+                        warmFolderCoversOnCurrentPage(/*allowColdLoad=*/true);
+                    m_pendingFolderCoverFill = true;
+                }
             }
             // Splash is gone — stop treating later rebuilds as soft-return.
             m_fastReturnRequested = false;
@@ -8443,7 +8447,7 @@ void WiiUMenuApp::activateApplication(GlossyIcon* source, AppEntry* entry,
 nxui::Texture* WiiUMenuApp::folderCoverTexture(std::uint64_t titleId,
                                                bool preferPoster,
                                                bool allowColdLoad) {
-    if (m_frameTapLightActive)
+    if (frameTapArtSuppressed())
         return nullptr;
     if (titleId == 0)
         return nullptr;
@@ -8511,7 +8515,7 @@ nxui::Texture* WiiUMenuApp::folderCoverTexture(std::uint64_t titleId,
 }
 
 void WiiUMenuApp::prefetchFolderCoverDecodes(int focus, int maxInFlight) {
-    if (m_frameTapLightActive || !m_grid)
+    if (frameTapArtSuppressed() || !m_grid)
         return;
     // Bound work and memory: a few decoded posters at most, whether or not the
     // fill has consumed them yet.
@@ -8648,7 +8652,7 @@ nxui::Texture* WiiUMenuApp::findResidentAppTexture(std::uint64_t titleId) const 
 nxui::Texture* WiiUMenuApp::folderPeekTexture(std::uint64_t titleId,
                                               bool allowBorrow,
                                               bool allowColdLoad) {
-    if (m_frameTapLightActive)
+    if (frameTapArtSuppressed())
         return nullptr;
     if (titleId == 0)
         return nullptr;
@@ -8907,7 +8911,7 @@ void WiiUMenuApp::refreshFolderPeekComposite(std::uint32_t folderId) {
 }
 
 void WiiUMenuApp::requestFolderPeekCompositeBake(std::uint32_t folderId) {
-    if (m_frameTapLightActive)
+    if (frameTapArtSuppressed())
         return;
     if (folderId == 0)
         return;
@@ -9098,7 +9102,7 @@ void WiiUMenuApp::clearFolderCoversForFrameTapLight() {
 void WiiUMenuApp::warmFolderPeeksAroundFocus(int radius) {
     if (!m_grid || !preferSingleRowPosters())
         return;
-    if (m_frameTapLightActive)
+    if (frameTapArtSuppressed())
         return;
     if (m_grid->isLayoutMorphing() || leaveSplashActive())
         return;
@@ -9121,7 +9125,7 @@ void WiiUMenuApp::warmFolderPeeksAroundFocus(int radius) {
 }
 
 void WiiUMenuApp::warmFolderCoversOnCurrentPage(bool allowColdLoad) {
-    if (!m_grid || m_frameTapLightActive)
+    if (!m_grid || frameTapArtSuppressed())
         return;
     if (m_grid->isLayoutMorphing() || leaveSplashActive())
         return;
@@ -9182,7 +9186,7 @@ void WiiUMenuApp::warmFolderCoversOnCurrentPage(bool allowColdLoad) {
 void WiiUMenuApp::warmFolderCompositesEarly() {
     if (!m_grid || !preferSingleRowPosters())
         return;
-    if (m_frameTapLightActive)
+    if (frameTapArtSuppressed())
         return;
     ensureFolderCoverFillDoneSize();
     const int focus = m_grid->focusedGlobalIndex();
@@ -9212,7 +9216,7 @@ void WiiUMenuApp::warmFolderCompositesEarly() {
 }
 
 void WiiUMenuApp::trimFolderArtCachesDrip() {
-    if (m_frameTapLightActive || leaveSplashActive())
+    if (frameTapArtSuppressed() || leaveSplashActive())
         return;
     if (m_grid && m_grid->isLayoutMorphing())
         return;
@@ -9396,7 +9400,7 @@ void WiiUMenuApp::trimFolderArtCachesDrip() {
 
 void WiiUMenuApp::applyFolderCoversToIcons(int centerIndex, int radius,
                                            bool allowColdLoad) {
-    if (m_frameTapLightActive)
+    if (frameTapArtSuppressed())
         return;
     if (!m_grid)
         return;
@@ -10413,10 +10417,14 @@ void WiiUMenuApp::buildGrid() {
             m_pendingFolderCoverNext = 0;
             m_pendingFolderCoverSkipRadius = -1;
             m_frameTapStatus.probe(0.f, 0.f);
-            if (m_frameTapLightActive || m_frameTapStatus.viewerConnected())
+            if (frameTapArtSuppressed()) {
                 clearFolderCoversForFrameTapLight();
-            else
+            } else {
                 warmFolderCompositesEarly();
+                if (m_grid && m_appLayoutMode == AppLayoutMode::Grid)
+                    warmFolderCoversOnCurrentPage(/*allowColdLoad=*/true);
+                m_pendingFolderCoverFill = true;
+            }
         }
         DebugLog::log("[init] single-row poster sync in %ldms focus=%d peeksOwned=%u pendingFill=%d armAfterSplash=%d",
                       static_cast<long>(std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -12033,16 +12041,37 @@ void WiiUMenuApp::applyFrameTapLiteBackground(bool lite) {
     m_background->setLiteSuppressed(lite);
 }
 
-void WiiUMenuApp::enterFrameTapLightPath(const char* reason) {
-    // Re-assert every enter (incl. already-active): theme apply can rebuild
-    // WaraWara shapes while lite is held.
-    applyFrameTapLiteBackground(true);
-    if (m_frameTapLightActive)
+void WiiUMenuApp::syncFrameTapVisualLite() {
+    const bool lite = frameTapArtSuppressed();
+    applyFrameTapLiteBackground(lite);
+    if (lite == m_ftVisualLite)
         return;
+    m_ftVisualLite = lite;
+    if (lite) {
+        clearFolderCoversForFrameTapLight();
+        return;
+    }
+    if (!m_grid)
+        return;
+    m_pendingFolderCoverFill = true;
+    m_pendingFolderCoverNext = 0;
+    m_pendingFolderCoverSkipRadius = 4;
+    m_folderCoverFillDone.clear();
+    if (m_appLayoutMode == AppLayoutMode::Grid)
+        warmFolderCoversOnCurrentPage(/*allowColdLoad=*/true);
+    else if (preferSingleRowPosters())
+        warmFolderPeeksAroundFocus(1);
+}
+
+void WiiUMenuApp::enterFrameTapLightPath(const char* reason) {
+    if (m_frameTapLightActive) {
+        syncFrameTapVisualLite();
+        return;
+    }
     m_frameTapLightActive = true;
 
-    // Focus ±4; no WaraWara / folder covers / neighbour hero preload. Posters
-    // and the focused hero stay unless frameTapArtSuppressed() (Battery Saver).
+    // Focus ±4; neighbour hero preload stays paused. Posters, focused hero,
+    // folder faces, and WaraWara stay unless frameTapArtSuppressed().
     // Cap also applies to grid. Cancel prefetch so soft-land cannot refill past it.
     m_iconStreamer.setPageCacheRadiusCap(kFrameTapLightBrowseRadius);
     m_iconStreamer.cancelShadowPrefetch();
@@ -12058,7 +12087,7 @@ void WiiUMenuApp::enterFrameTapLightPath(const char* reason) {
         }
     }
 
-    clearFolderCoversForFrameTapLight();
+    syncFrameTapVisualLite();
     // Drop poster tiles → square icons while art is suppressed (soft art-kind flip).
     if (dropArt)
         syncSingleRowPosterPresentation(false);
@@ -12124,7 +12153,8 @@ void WiiUMenuApp::reclaimForFrameTapLaunch(const char* reason) {
     m_iconStreamer.setPageCacheRadiusCap(0);
     m_iconStreamer.cancelShadowPrefetch();
     m_iconStreamer.cancelPending();
-    clearFolderCoversForFrameTapLight();
+    m_frameTapLightActive = true;
+    syncFrameTapVisualLite();
     releaseLeaveSplashGpu("ft-reclaim");
 
     if (m_steamGridDbBackdrop) {
@@ -12158,7 +12188,6 @@ void WiiUMenuApp::reclaimForFrameTapLaunch(const char* reason) {
     m_fontSmall.trimCache(48, 768ull * 1024ull);
 #endif
 
-    m_frameTapLightActive = true;
     applyFrameTapLightHeadroom(true);
     // Drop poster pitch immediately — otherwise squares sit on poster spacing
     // (huge gaps) until restoreFrameTapLightBrowse runs.
@@ -12187,17 +12216,13 @@ void WiiUMenuApp::leaveFrameTapLightPath(const char* reason) {
         m_iconStreamer.startSoftLanding(2.0f, 2, 0.f, kFrameTapLightBrowseRadius);
     else
         m_iconStreamer.startSoftLanding(2.0f, 2, 1.75f, 3);
-    applyFrameTapLiteBackground(false);
+    m_ftVisualLite = true; // force refill even if Battery Saver was already off
+    syncFrameTapVisualLite();
     if (m_steamGridDbBackdrop) {
         m_steamGridDbBackdrop->setPreloadPaused(false);
         // Enter disabled heroes entirely — restore Settings preference here.
         m_steamGridDbBackdrop->setEnabled(m_config.steamGridDbEnabled);
     }
-    // Folder covers were suppressed in light — re-arm fill when viewer leaves.
-    m_pendingFolderCoverFill = true;
-    m_pendingFolderCoverNext = 0;
-    m_pendingFolderCoverSkipRadius = 4;
-    m_folderCoverFillDone.clear();
     // Restore single-row posters if Settings still wants them.
     syncSingleRowPosterPresentation(false);
     showFocusedSteamGridDbArtwork(true);
@@ -12470,7 +12495,9 @@ void WiiUMenuApp::applyBatterySaver(bool enabled) {
         m_ftHeadroomHoldActive = false;
         m_ftHeadroomHoldSec = 0.f;
         m_ftRemountBrowseRestored = false;
+        return;
     }
+    syncFrameTapVisualLite();
 }
 
 void WiiUMenuApp::tickDisplayMode() {
@@ -12516,6 +12543,7 @@ void WiiUMenuApp::restoreFrameTapLightBrowse(const char* reason) {
         syncSingleRowPosterPresentation(false);
         showFocusedSteamGridDbArtwork(true);
     }
+    syncFrameTapVisualLite();
     DebugLog::log("[ft-light] restore browse radius=%d art=%d (%s)",
                   kFrameTapLightBrowseRadius, artBack ? 1 : 0, reason ? reason : "-");
     logFrameTapLightSoak("restore");
@@ -12655,11 +12683,11 @@ void WiiUMenuApp::tickFrameTapLightPath(float dt) {
         || (m_frameTapLightActive && !batterySaver
             && m_frameTapViewerGoneSec < kFrameTapViewerGoneLeaveSec);
 
-    // QS / Theme Shop: lock Battery Saver ON and relabel while FT holds lite.
+    // Viewer no longer forces the lite look. Leave Battery Saver user-controlled.
     if (m_quickSettings)
-        m_quickSettings->setFrameTapLiteEngaged(viewer);
+        m_quickSettings->setFrameTapLiteEngaged(false);
     if (m_themeShop)
-        m_themeShop->setFrameTapLiteEngaged(viewer);
+        m_themeShop->setFrameTapLiteEngaged(false);
 
     if (wantLight && !m_frameTapLightActive) {
         const char* reason = batterySaver && !viewer ? "battery-saver"
@@ -12679,6 +12707,7 @@ void WiiUMenuApp::tickFrameTapLightPath(float dt) {
         // Launch/resume reclaim left focus-only outside a NeedHeadroom hold.
         restoreFrameTapLightBrowse("post-reclaim");
     }
+    syncFrameTapVisualLite();
 }
 
 void WiiUMenuApp::onUpdateAwake(float dt) {
@@ -12991,7 +13020,7 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
             && presentationLayoutMode() == AppLayoutMode::DynamicLine
             && !leaveSplashActive()) {
             const int focus = m_grid->focusedGlobalIndex();
-            if (!m_frameTapLightActive
+            if (!frameTapArtSuppressed()
                 && focus != m_lastFolderPeekWarmFocus
                 && focus >= 0 && focus < m_model.count()
                 && m_model.at(focus).isFolder()) {
@@ -13004,7 +13033,7 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
         if (m_grid && m_appLayoutMode == AppLayoutMode::Grid
             && !preferSingleRowPosters()
             && !leaveSplashActive()
-            && !m_frameTapLightActive) {
+            && !frameTapArtSuppressed()) {
             const int page = m_grid->currentPage();
             if (page != m_lastFolderCoverWarmPage) {
                 warmFolderCoversOnCurrentPage(/*allowColdLoad=*/true);
