@@ -13391,7 +13391,8 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
     // During Hold, drain immediately and load grid + sidebar under the opaque
     // cover so HOME/Close don't reveal empty tiles or blank side panel icons.
     if (m_deferredInitialAssetFrames > 0
-        && m_leaveSplashPhase != LeaveSplashPhase::Fade) {
+        && m_leaveSplashPhase != LeaveSplashPhase::Fade
+        && m_fastReturnStartupTick == 0) {
         if (m_leaveSplashPhase == LeaveSplashPhase::Hold)
             m_deferredInitialAssetFrames = 1;
         --m_deferredInitialAssetFrames;
