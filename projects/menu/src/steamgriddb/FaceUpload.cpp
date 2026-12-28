@@ -1,10 +1,14 @@
 #include "FaceUpload.hpp"
 
+#include "ArtworkCache.hpp"
 #include "core/DebugLog.hpp"
 
 #include <nxui/core/ImageDecode.hpp>
 
+#include <cstdio>
 #include <cstdlib>
+#include <filesystem>
+#include <system_error>
 
 namespace steamgriddb::artwork {
 namespace {
@@ -72,12 +76,41 @@ bool uploadRgbaBc7(nxui::Texture& texture, nxui::GpuDevice& gpu, nxui::Renderer&
 bool uploadFileBc7(nxui::Texture& texture, nxui::GpuDevice& gpu, nxui::Renderer& ren,
                    const std::string& path, int maxSide,
                    const char* kind, std::uint64_t id) {
+    std::error_code ec;
+    const auto sourceSize = std::filesystem::file_size(path, ec);
+    // SteamGridDB art keeps a sibling sidecar so artwork changes clear it.
+    // Wallpapers and widget images go to the shared cache folder instead of
+    // writing next to theme packages or user screenshots.
+    const std::string sizeSuffix = "." + std::to_string(maxSide) + ".bc7-cache";
+    std::string cachePath;
+    if (path.rfind("sdmc:/config/SwitchU/steamgriddb/", 0) == 0) {
+        cachePath = path + sizeSuffix;
+    } else {
+        std::uint64_t key = 14695981039346656037ull;
+        for (const char c : path) {
+            key ^= static_cast<std::uint8_t>(c);
+            key *= 1099511628211ull;
+        }
+        char hex[17];
+        std::snprintf(hex, sizeof(hex), "%016llx", static_cast<unsigned long long>(key));
+        cachePath = std::string("sdmc:/config/SwitchU/icon_bc7/file-") + hex + sizeSuffix;
+    }
+    if (!ec && sourceSize > 0) {
+        auto cached = loadCompressedFile(cachePath, sourceSize);
+        if (!cached.blocks.empty()
+            && uploadCompressedFace(texture, gpu, ren, cached))
+            return true;
+    }
     int w = 0;
     int h = 0;
     std::uint8_t* data = nxui::image::decodeFile(path.c_str(), maxSide, w, h);
     if (!data)
         return false;
-    const bool ok = uploadRgbaBc7(texture, gpu, ren, data, w, h, kind, id);
+    auto compressed = compressRgba(data, w, h);
+    if (!compressed.blocks.empty() && !ec && sourceSize > 0)
+        persistCompressedFile(cachePath, sourceSize, compressed);
+    const bool ok = uploadFacePreferCompressed(
+        texture, gpu, ren, data, w, h, compressed, kind, id);
     std::free(data);
     return ok;
 }
