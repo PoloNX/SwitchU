@@ -11,6 +11,9 @@
 #include <nxui/core/I18n.hpp>
 #include <nxui/core/SharedFonts.hpp>
 #include "DebugLog.hpp"
+#include "ReturnSnapshot.hpp"
+#include <switchu/control_cache.hpp>
+#include "widgets/AdaptiveIconLoad.hpp"
 #include "steamgriddb/ArtworkCache.hpp"
 #include "core/ChunkedIo.hpp"
 #include "steamgriddb/ArtworkLocal.hpp"
@@ -1116,7 +1119,7 @@ bool WiiUMenuApp::leaveSplashVisibleIconsReady() const {
 
     auto sidebarIconsReady = [](const auto& buttons) {
         for (const auto& btn : buttons) {
-            if (!btn)
+            if (!btn || btn->isEmptyHole())
                 continue;
             const auto* icon = btn->icon();
             if (!icon || !icon->valid())
@@ -1140,9 +1143,8 @@ bool WiiUMenuApp::leaveSplashVisibleIconsReady() const {
         page = m_grid->currentPage();
         pageSize = std::max(1, m_grid->iconsPerPage());
     }
-    if (m_iconStreamer.needsVisibleLoads(page, pageSize))
-        return false;
-
+    // Only the tiles on screen gate the reveal. Neighbouring pages keep
+    // streaming, and folder covers are filled after the handoff.
     const auto& icons = m_grid->allIcons();
     const int total = static_cast<int>(icons.size());
     int begin = page * pageSize;
@@ -1153,12 +1155,21 @@ bool WiiUMenuApp::leaveSplashVisibleIconsReady() const {
     }
     for (int i = begin; i < end; ++i) {
         const auto& icon = icons[static_cast<size_t>(i)];
-        if (!icon || icon->titleId() == 0)
+        if (!icon || icon->titleId() == 0
+            || icon->entryKind() != GridEntryKind::Application)
             continue;
+        const std::uint64_t titleId = icon->titleId();
+        const bool facePending =
+            (m_gameArtworkDecode && m_gameArtworkDecode->titleId == titleId)
+            || (m_gameArtworkReady && m_gameArtworkReady->titleId == titleId)
+            || std::find(m_gameArtworkDecodeQueue.begin(), m_gameArtworkDecodeQueue.end(),
+                         titleId) != m_gameArtworkDecodeQueue.end();
+        if (facePending)
+            return false;
         const bool hasArt =
             (icon->texture() && icon->texture()->valid())
             || (icon->tallGamePoster() && icon->tallGamePoster()->valid())
-            || (icon->giftTexture() && icon->giftTexture()->valid())
+            || (icon->isGifted() && icon->giftTexture() && icon->giftTexture()->valid())
             || (icon->wideGameHero() && icon->wideGameHero()->valid());
         if (!hasArt)
             return false;
@@ -1307,6 +1318,11 @@ bool WiiUMenuApp::onCreate() {
             armTicksToNs(armGetSystemTick() - initStartTick) / 1'000'000ULL);
     };
     DebugLog::log("[init] onCreate enter");
+#ifdef SWITCHU_MENU
+    std::future<void> snapshotPrefetch;
+    if ((m_fastReturnRequested || m_launcher.suspendedTitleId() != 0) && !m_startLocked)
+        snapshotPrefetch = m_threadPool.submit([]() { switchu::return_snapshot::prefetch(); });
+#endif
     // FT's NeedHeadroom 2s window starts as soon as 100D is up — handshake
     // here before catalog/streamer fill so cold boot / first HOME can ACK.
     m_frameTapStatus.probe(0.f, 0.f);
@@ -1401,7 +1417,8 @@ bool WiiUMenuApp::onCreate() {
         if (after.recentSeconds != before.recentSeconds
             || after.totalSeconds != before.totalSeconds
             || after.sessionMeasuredAt != before.sessionMeasuredAt) {
-            if (!m_widgetStore.save())
+            // With no widgets placed, the next launch or widget creation saves this.
+            if (!m_widgetStore.all().empty() && !m_widgetStore.save())
                 DebugLog::log("[widgets] recent activity duration could not be saved");
         }
     }
@@ -1418,6 +1435,13 @@ bool WiiUMenuApp::onCreate() {
         m_fastReturnRequested = leanBoot;
     const bool fastReturn = leanBoot;
     m_fastReturnStartupTick = fastReturn ? initStartTick : 0;
+#ifdef SWITCHU_MENU
+    if (snapshotPrefetch.valid()) {
+        try { snapshotPrefetch.get(); } catch (...) {}
+        switchu::return_snapshot::begin();
+        m_returnSnapshotSettleSec = 0.2f;
+    }
+#endif
     // Cold boot used to read every title's .meta + icon (~1.6s for 170 titles)
     // before the first frame. With the Lock view greeting boot the grid is
     // covered for a moment anyway, so stream icons in like the fast-return path
@@ -1595,6 +1619,8 @@ bool WiiUMenuApp::quiesceWritersForPowerAction() {
     }
     if (m_themeDeleteFuture.valid())
         m_themeDeleteFuture.wait();
+    if (m_returnSnapshotSaveFuture.valid())
+        m_returnSnapshotSaveFuture.wait();
     if (m_themePackageTransferFuture.valid())
         m_themePackageTransferFuture.wait();
     if (m_softwareDeleteFuture.valid())
@@ -1622,6 +1648,7 @@ void WiiUMenuApp::onDestroy() {
     if (m_gameArtworkDecode)
         m_gameArtworkDecode->cancelled.store(true);
     m_threadPool.shutdown();
+    switchu::return_snapshot::finish();
 
     if (m_accessibilityFuture.valid()) {
         try {
@@ -1722,23 +1749,23 @@ void WiiUMenuApp::loadResources() {
 
 void WiiUMenuApp::loadStaticTextures() {
     DebugLog::log("[init] loadResources: static textures");
-    std::string gameCardPath = std::string(SD_ASSETS) + "/icons/default/gamecard.png";
-    if (m_gameCardTex.loadFromFile(app().gpu(), app().renderer(), gameCardPath))
+    auto load = [this](nxui::Texture& tex, const std::string& path, int maxSide = 128) {
+        return switchu::icons::loadPlainTexture(tex, app().gpu(), app().renderer(), path, maxSide);
+    };
+    const std::string base = std::string(SD_ASSETS) + "/icons/default/";
+    std::string gameCardPath = base + "gamecard.png";
+    // On HOME return the theme has already loaded this texture.
+    if (!(switchu::return_snapshot::active() && m_gameCardTex.valid())
+        && load(m_gameCardTex, gameCardPath))
         m_loadedGameCardPath = gameCardPath;
 
-    m_arrowTexLeft.loadFromFile(app().gpu(), app().renderer(),
-                                std::string(SD_ASSETS) + "/icons/default/page_arrow_left.png");
-    m_arrowTexRight.loadFromFile(app().gpu(), app().renderer(),
-                                 std::string(SD_ASSETS) + "/icons/default/page_arrow_right.png");
+    load(m_arrowTexLeft, base + "page_arrow_left.png");
+    load(m_arrowTexRight, base + "page_arrow_right.png");
     reloadGiftTexture();
-    m_batteryConsoleTex.loadFromFile(app().gpu(), app().renderer(),
-                                     std::string(SD_ASSETS) + "/icons/default/widget_battery_switch.png", 256);
-    m_batteryJoyconLeftTex.loadFromFile(app().gpu(), app().renderer(),
-                                        std::string(SD_ASSETS) + "/icons/default/widget_battery_joycon_left.png", 256);
-    m_batteryJoyconRightTex.loadFromFile(app().gpu(), app().renderer(),
-                                         std::string(SD_ASSETS) + "/icons/default/widget_battery_joycon_right.png", 256);
-    m_batteryProTex.loadFromFile(app().gpu(), app().renderer(),
-                                 std::string(SD_ASSETS) + "/icons/default/widget_battery_pro.png", 256);
+    load(m_batteryConsoleTex, base + "widget_battery_switch.png", 256);
+    load(m_batteryJoyconLeftTex, base + "widget_battery_joycon_left.png", 256);
+    load(m_batteryJoyconRightTex, base + "widget_battery_joycon_right.png", 256);
+    load(m_batteryProTex, base + "widget_battery_pro.png", 256);
 }
 
 void WiiUMenuApp::loadProfiles(bool loadImmediately) {
@@ -3732,7 +3759,42 @@ void WiiUMenuApp::syncSideRailTitleIcons() {
             && keyIt != m_sideRailTitleIconKeys.end()
             && keyIt->second == key)
             return found->second.get();
-        auto decoded = decodeRailTitleFace(tid);
+        namespace snap = switchu::return_snapshot;
+        IconStreamer::DecodedIcon decoded;
+        std::string snapKey;
+        std::uint64_t snapStamp = 0;
+        if (snap::active()) {
+            const std::string iconPath = SteamGridDbManager::iconPath(tid);
+            const std::string dir = iconPath.substr(0, iconPath.rfind('/'));
+            const std::uint64_t art = snap::dirStamp(dir);
+            if (art != 0) {
+                snapKey = dir + "/|rail";
+                snapStamp = art ^ (snap::fileStamp(switchu::control_cache::iconPath(tid)) << 20);
+                if (snapStamp == 0)
+                    snapStamp = 1;
+            }
+        }
+        snap::Blob missing;
+        if (snapStamp != 0 && snap::get(snapKey + "|none", snapStamp, missing))
+            return nullptr;
+        snap::Rgba cached;
+        if (snapStamp != 0 && snap::getRgba(snapKey, snapStamp, cached)) {
+            decoded.rgba = std::move(cached.pixels);
+            decoded.w = cached.w;
+            decoded.h = cached.h;
+        } else {
+            decoded = decodeRailTitleFace(tid);
+            if (snapStamp != 0) {
+                if (decoded.rgba.empty() || decoded.w <= 0 || decoded.h <= 0) {
+                    snap::put(snapKey + "|none", snapStamp, snap::Blob{1});
+                } else {
+                    cached.w = decoded.w;
+                    cached.h = decoded.h;
+                    cached.pixels = decoded.rgba;
+                    snap::putRgba(snapKey, snapStamp, cached);
+                }
+            }
+        }
         if (decoded.rgba.empty() || decoded.w <= 0 || decoded.h <= 0)
             return nullptr;
         // Contrast twin from pre-shift pixels (same as pack colour glyphs).
@@ -10605,7 +10667,7 @@ std::shared_ptr<GlossyIcon> WiiUMenuApp::makeIcon(const AppEntry& entry) {
 }
 
 void WiiUMenuApp::buildGrid() {
-    reloadThemePresets();
+    loadStartupThemePresets();
     applyAutoThemeConfig();
 
     m_activePresetName = m_config.themePreset;
@@ -11282,7 +11344,9 @@ void WiiUMenuApp::buildGrid() {
     // Apply the saved per-pack tint / contrast follow to the freshly built
     // sidebar so a boot never shows chrome-tinted icons unless asked for.
     syncColourIconContrast();
-    syncSideRailTitleIcons();
+    // Fast return syncs these faces in the deferred sidebar pass.
+    if (!fastReturn)
+        syncSideRailTitleIcons();
 
     wireGlobalActions();
     applyTheme();
@@ -11772,6 +11836,9 @@ void WiiUMenuApp::resumeMenuMusicAfterReturn() {
 
 
 void WiiUMenuApp::changeSoundPreset(const std::string& preset) {
+    if (m_themePresetsPartial && isPackageSoundPreset(preset)
+        && resolveThemeSoundBase(installedThemePathFromPackagePreset(preset)).empty())
+        ensureAllThemePresets();
     const std::string effectivePreset = resolveSoundPresetId(preset);
     if (m_presetChangePending && effectivePreset == m_pendingSoundPreset) {
         DebugLog::log("[audio] Preset change skipped; '%s' is already pending",
@@ -13764,6 +13831,21 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
     pollLaunchExpandPrefetch();
     ensureLaunchExpandPrefetch();
     pollGameArtworkAssets();
+    // Under the opaque return cover, finish faces that are ready in RAM.
+    if (m_leaveSplashPhase == LeaveSplashPhase::Hold && m_deferredInitialAssetFrames == 0
+        && switchu::return_snapshot::active()) {
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(12);
+        for (int i = 0; i < 32 && std::chrono::steady_clock::now() < deadline; ++i) {
+            if (m_recentWidgetAssetReady)
+                break;
+            if (!m_gameArtworkReady) {
+                if (!m_gameArtworkFuture.valid()
+                    || m_gameArtworkFuture.wait_until(deadline) != std::future_status::ready)
+                    break;
+            }
+            pollGameArtworkAssets();
+        }
+    }
     syncFolderHeader();
 
 #ifdef NXUI_BACKEND_DEKO3D
@@ -14371,10 +14453,19 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
         --m_deferredInitialAssetFrames;
         if (m_deferredInitialAssetFrames == 0) {
             DebugLog::log("[init] deferred initial icon/sidebar uploads start");
+            auto stageStart = std::chrono::steady_clock::now();
+            auto stageMs = [&stageStart]() {
+                const auto now = std::chrono::steady_clock::now();
+                const long ms = static_cast<long>(std::chrono::duration_cast<std::chrono::milliseconds>(
+                    now - stageStart).count());
+                stageStart = now;
+                return ms;
+            };
             if (m_deferredStaticTextures) {
                 m_deferredStaticTextures = false;
                 loadStaticTextures();
             }
+            const long staticMs = stageMs();
             if (m_grid) {
                 int page = 0, pageSize = 1;
                 if (m_appLayoutMode == AppLayoutMode::DynamicLine) {
@@ -14388,11 +14479,24 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
                                              app().gpu(), app().renderer(),
                                              m_grid->allIcons());
             }
+            const long gridMs = stageMs();
             // Hitch is fine under opaque Hold; empty sidebars after fade are not.
             reloadSidebarIcons();
             m_leaveSplashPendingSidebarReload = false;
+            DebugLog::log("[return] deferred uploads static=%ldms grid=%ldms sidebar=%ldms",
+                          staticMs, gridMs, stageMs());
             DebugLog::log("[init] deferred initial icon/sidebar uploads done");
         }
+    }
+
+    if (m_returnSnapshotSettleSec > 0.f && m_deferredInitialAssetFrames == 0
+        && m_fastReturnStartupTick == 0 && !leaveSplashActive()) {
+        m_returnSnapshotSettleSec -= dt;
+        if (m_returnSnapshotSettleSec <= 0.f)
+            m_returnSnapshotSaveFuture = m_threadPool.submit([]() {
+                if (switchu::return_snapshot::finish())
+                    switchu::return_snapshot::save();
+            });
     }
 
     // Warm the poster-presence cache off-thread once the first frames are out,
@@ -14424,8 +14528,10 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
 
     // Pre-scan installed themes / icon packs off-thread once HOME has settled
     // (music restore done) so the first Theme Shop open doesn't walk the SD card.
+    pollThemePresetScan();
     if (!m_themeShopScanWarmStarted && m_posterPresenceWarmStarted
         && !m_audioPlaybackRestorePending && !m_audioSeekAfterHoldoff
+        && !m_themePresetScanFuture.valid()
         && !m_allPresets.empty()) {
         if (m_themeShopScanWarmDelay > 0)
             --m_themeShopScanWarmDelay;
@@ -14545,7 +14651,8 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
         m_audioSeekAfterHoldoff = false;
     }
 
-    if (m_audioInitPending) {
+    // Keep the SD card free for the first HOME art on a fast return.
+    if (m_audioInitPending && m_deferredInitialAssetFrames == 0) {
         if (m_launcher.appHasForeground()) {
             if (!m_audioHeldLogged) {
                 m_audioHeldLogged = true;
@@ -16454,11 +16561,11 @@ void WiiUMenuApp::reloadGiftTexture() {
                     image.rgba.data(), image.width, image.height);
         }
         if (!loaded)
-            loaded = m_giftTex.loadFromFile(
+            loaded = switchu::icons::loadPlainTexture(m_giftTex,
                 app().gpu(), app().renderer(), kGiftImagePath, 256);
     }
     if (!loaded)
-        m_giftTex.loadFromFile(app().gpu(), app().renderer(), bundled, 256);
+        switchu::icons::loadPlainTexture(m_giftTex, app().gpu(), app().renderer(), bundled, 256);
     rebindGiftTextures();
 }
 
