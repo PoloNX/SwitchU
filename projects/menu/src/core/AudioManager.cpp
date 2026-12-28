@@ -239,7 +239,10 @@ void AudioManager::shutdown() {
     m_playing.store(false);
     m_paused = false;
 
-    for (auto* m : m_tracks) Mix_FreeMusic(m);
+    for (auto* m : m_tracks) {
+        if (m)
+            Mix_FreeMusic(m);
+    }
     m_tracks.clear();
     m_trackInfos.clear();
     m_shuffleOrder.clear();
@@ -436,12 +439,6 @@ bool AudioManager::loadTrack(const std::string& path, const std::string& albumFo
         return false;
     }
 
-    Mix_Music* music = Mix_LoadMUS(path.c_str());
-    if (!music) {
-        std::fprintf(stderr, "[Audio] Failed to load %s: %s\n", path.c_str(), Mix_GetError());
-        return false;
-    }
-
     MusicTrackInfo info;
     info.path = path;
     const auto slash = path.find_last_of("/\\");
@@ -462,7 +459,7 @@ bool AudioManager::loadTrack(const std::string& path, const std::string& albumFo
     std::lock_guard<std::mutex> lk(m_trackMutex);
     if (!albumFolder.empty())
         m_hasAlbumFolders = true;
-    m_tracks.push_back(music);
+    m_tracks.push_back(nullptr);
     m_trackInfos.push_back(std::move(info));
     ++m_playlistRevision;
     if (rebuildShuffle)
@@ -484,7 +481,10 @@ void AudioManager::clearTracks() {
     m_positionSeconds = 0.f;
     m_deferredSeekSeconds = -1.f;
     m_deferredSeekWarmupFrames = 0;
-    for (auto* m : m_tracks) Mix_FreeMusic(m);
+    for (auto* m : m_tracks) {
+        if (m)
+            Mix_FreeMusic(m);
+    }
     m_tracks.clear();
     m_trackInfos.clear();
     m_folderCovers.clear();
@@ -676,10 +676,43 @@ int AudioManager::prevIndexInOrder(int from) const {
     return m_shuffleOrder[static_cast<size_t>((pos - 1 + n) % n)];
 }
 
+bool AudioManager::ensureTrackLoadedUnlocked(int index) {
+    if (index < 0 || index >= static_cast<int>(m_tracks.size()))
+        return false;
+    if (m_tracks[static_cast<size_t>(index)])
+        return true;
+    const auto& path = m_trackInfos[static_cast<size_t>(index)].path;
+    Mix_Music* music = Mix_LoadMUS(path.c_str());
+    if (!music) {
+        std::fprintf(stderr, "[Audio] Failed to load %s: %s\n", path.c_str(),
+                     Mix_GetError());
+        return false;
+    }
+    m_tracks[static_cast<size_t>(index)] = music;
+    return true;
+}
+
+void AudioManager::evictLoadedExceptUnlocked(int keepIndex) {
+    for (size_t i = 0; i < m_tracks.size(); ++i) {
+        if (static_cast<int>(i) == keepIndex)
+            continue;
+        Mix_Music*& slot = m_tracks[i];
+        if (!slot)
+            continue;
+        Mix_FreeMusic(slot);
+        slot = nullptr;
+    }
+}
+
 void AudioManager::playCurrentInternal(bool fromStart) {
     if (m_tracks.empty() || m_current < 0 ||
         m_current >= static_cast<int>(m_tracks.size()))
         return;
+    if (!ensureTrackLoadedUnlocked(m_current)) {
+        m_playing.store(false);
+        m_paused = true;
+        return;
+    }
     if (!currentTrackFileExistsUnlocked()) {
         std::fprintf(stderr,
                      "[Audio] Resume skipped: track file missing (%s)\n",
@@ -705,6 +738,7 @@ void AudioManager::playCurrentInternal(bool fromStart) {
     m_playing.store(true);
     m_paused = false;
     applyMusicVolume();
+    evictLoadedExceptUnlocked(m_current);
 }
 
 void AudioManager::play() {
@@ -873,6 +907,11 @@ void AudioManager::seekTo(float seconds) {
     const float target = sanitizeSeekSecondsUnlocked(seconds);
     m_positionSeconds = target;
     if (m_playing.load()) {
+        if (!ensureTrackLoadedUnlocked(m_current)) {
+            m_playing.store(false);
+            m_paused = true;
+            return;
+        }
         if (target > 0.25f)
             Mix_SetMusicPosition(static_cast<double>(m_positionSeconds));
         else
@@ -975,6 +1014,30 @@ void AudioManager::finishSeekWorkerIfReady() {
     m_musicFade = 1.f;
     m_restoreFadeIn = false;
     applyMusicVolume();
+    flushPendingSfx();
+}
+
+bool AudioManager::shouldDeferSfxUnlocked() const {
+    return m_deferredSeekSeconds >= 0.f || m_seekWorkerActive;
+}
+
+void AudioManager::playSfxUnlocked(Sfx id) {
+    auto it = m_sfx.find(static_cast<int>(id));
+    if (it != m_sfx.end())
+        Mix_PlayChannel(-1, it->second, 0);
+}
+
+void AudioManager::flushPendingSfx() {
+    int pending = -1;
+    {
+        std::lock_guard<std::mutex> lk(m_sfxMutex);
+        pending = m_pendingSfx;
+        m_pendingSfx = -1;
+    }
+    if (pending < 0)
+        return;
+    std::lock_guard<std::mutex> lk(m_sfxMutex);
+    playSfxUnlocked(static_cast<Sfx>(pending));
 }
 
 void AudioManager::updateDeferredSeek() {
@@ -1028,6 +1091,7 @@ void AudioManager::updateDeferredSeek() {
         m_restoreFadeIn = false;
         applyMusicVolume();
     }
+    flushPendingSfx();
 }
 
 std::string AudioManager::currentTrackKey() const {
@@ -1219,6 +1283,7 @@ void AudioManager::loadSfx(Sfx id, const std::string& path) {
 
 void AudioManager::clearSfx() {
     std::lock_guard<std::mutex> lk(m_sfxMutex);
+    m_pendingSfx = -1;
     Mix_HaltChannel(-1);
     for (auto& [id, chunk] : m_sfx) Mix_FreeChunk(chunk);
     m_sfx.clear();
@@ -1228,11 +1293,16 @@ void AudioManager::clearSfx() {
 }
 
 void AudioManager::playSfx(Sfx id) {
-    std::lock_guard<std::mutex> lk(m_sfxMutex);
-    auto it = m_sfx.find(static_cast<int>(id));
-    if (it != m_sfx.end()) {
-        Mix_PlayChannel(-1, it->second, 0);
+    {
+        std::lock_guard<std::mutex> tl(m_trackMutex);
+        if (shouldDeferSfxUnlocked()) {
+            std::lock_guard<std::mutex> sl(m_sfxMutex);
+            m_pendingSfx = static_cast<int>(id);
+            return;
+        }
     }
+    std::lock_guard<std::mutex> lk(m_sfxMutex);
+    playSfxUnlocked(id);
 }
 
 void AudioManager::loadNamedSfx(const std::string& id, const std::string& path, float volumeScale) {

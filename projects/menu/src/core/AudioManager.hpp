@@ -124,6 +124,7 @@ public:
     /// No-ops while warm-up frames remain or nothing is pending.
     void updateDeferredSeek();
     bool hasDeferredSeek() const { return m_deferredSeekSeconds >= 0.f; }
+    bool seekInProgress() const { return m_deferredSeekSeconds >= 0.f || m_seekWorkerActive; }
 
     /// Current track's playlist key, or empty if none.
     std::string currentTrackKey() const;
@@ -137,6 +138,7 @@ public:
     void loadSfx(Sfx id, const std::string& path);
     void clearSfx();
     void playSfx(Sfx id);
+    void flushPendingSfx();
     void loadNamedSfx(const std::string& id, const std::string& path, float volumeScale = 1.f);
     void playNamedSfx(const std::string& id);
     void setSfxVolume(float vol);
@@ -159,6 +161,8 @@ private:
     float sanitizeResumeSeekUnlocked(float positionSeconds) const;
     void finishSeekWorkerIfReady();
     void joinSeekWorker();
+    bool ensureTrackLoadedUnlocked(int index);
+    void evictLoadedExceptUnlocked(int keepIndex);
     bool currentTrackFileExistsUnlocked() const;
     bool currentTrackIsMp3Unlocked() const;
     static std::string cleanedFilenameTitle(const std::string& filename);
@@ -198,4 +202,7 @@ private:
     std::unordered_map<std::string, Mix_Chunk*> m_namedSfx;
     std::unordered_map<std::string, float> m_namedSfxVolumeScales;
     float m_sfxVolume = 0.7f;
+    int m_pendingSfx = -1;
+    void playSfxUnlocked(Sfx id);
+    bool shouldDeferSfxUnlocked() const;
 };
