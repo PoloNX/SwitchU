@@ -1398,6 +1398,11 @@ bool WiiUMenuApp::onCreate() {
         return preferPosterIconData(titleId);
     });
     m_config.load();
+    if (m_config.migrationSavePending) {
+        m_config.migrationSavePending = false;
+        if (!m_config.save())
+            DebugLog::log("[config] fast-close migration could not be saved");
+    }
     persistMissingIconPackHeal();
     m_appLayoutMode = m_config.appLayoutMode;
     m_iconStreamer.setCarouselWarmFloor(m_appLayoutMode == AppLayoutMode::DynamicLine);

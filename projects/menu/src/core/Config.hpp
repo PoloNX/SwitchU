@@ -247,6 +247,9 @@ struct AppConfig {
     double      autoThemeGeoLon = 0.0;       // degrees, east positive
     std::string autoThemeGeoCity;            // human-readable resolved location
 
+    int configSchemaVersion = 0;
+    bool migrationSavePending = false;
+
     bool load();
 
     bool save() const;
