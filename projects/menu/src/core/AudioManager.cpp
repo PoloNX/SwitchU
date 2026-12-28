@@ -243,6 +243,8 @@ void AudioManager::shutdown() {
     m_tracks.clear();
     m_trackInfos.clear();
     m_shuffleOrder.clear();
+    m_hasAlbumFolders = false;
+    ++m_playlistRevision;
     for (auto& [id, chunk] : m_sfx) Mix_FreeChunk(chunk);
     m_sfx.clear();
     for (auto& [id, chunk] : m_namedSfx) Mix_FreeChunk(chunk);
@@ -424,7 +426,8 @@ void AudioManager::readMp3Metadata(const std::string& path, MusicTrackInfo& info
     }
 }
 
-bool AudioManager::loadTrack(const std::string& path, const std::string& albumFolder) {
+bool AudioManager::loadTrack(const std::string& path, const std::string& albumFolder,
+                             bool rebuildShuffle) {
     if (!audioContainerLooksSafe(path)) {
         std::fprintf(stderr,
                      "[Audio] Rejected unsafe/mismatched audio container: %s "
@@ -457,10 +460,19 @@ bool AudioManager::loadTrack(const std::string& path, const std::string& albumFo
         info.title = cleanedFilenameTitle(info.filename);
 
     std::lock_guard<std::mutex> lk(m_trackMutex);
+    if (!albumFolder.empty())
+        m_hasAlbumFolders = true;
     m_tracks.push_back(music);
     m_trackInfos.push_back(std::move(info));
-    rebuildShuffleOrder(true);
+    ++m_playlistRevision;
+    if (rebuildShuffle)
+        rebuildShuffleOrder(true);
     return true;
+}
+
+void AudioManager::refreshShuffleOrder() {
+    std::lock_guard<std::mutex> lk(m_trackMutex);
+    rebuildShuffleOrder(true);
 }
 
 void AudioManager::clearTracks() {
@@ -477,6 +489,8 @@ void AudioManager::clearTracks() {
     m_trackInfos.clear();
     m_folderCovers.clear();
     m_shuffleOrder.clear();
+    m_hasAlbumFolders = false;
+    ++m_playlistRevision;
     m_current = 0;
 }
 
@@ -543,6 +557,14 @@ void AudioManager::applyPlaylistOrder(const std::vector<std::string>& orderedKey
             break;
         }
     }
+    m_hasAlbumFolders = false;
+    for (const auto& t : m_trackInfos) {
+        if (!t.albumFolder.empty()) {
+            m_hasAlbumFolders = true;
+            break;
+        }
+    }
+    ++m_playlistRevision;
     rebuildShuffleOrder(true);
 }
 
@@ -563,11 +585,12 @@ std::vector<std::string> AudioManager::playlistOrderKeys() const {
 }
 
 bool AudioManager::hasAlbumFolders() const {
-    for (const auto& t : m_trackInfos) {
-        if (!t.albumFolder.empty())
-            return true;
-    }
-    return false;
+    return m_hasAlbumFolders;
+}
+
+std::uint64_t AudioManager::playlistRevision() {
+    std::lock_guard<std::mutex> lk(m_trackMutex);
+    return m_playlistRevision;
 }
 
 const std::vector<uint8_t>* AudioManager::trackCoverArt(int index) const {
@@ -779,6 +802,7 @@ bool AudioManager::moveTrack(int from, int to) {
         --m_current;
     else if (from > m_current && to <= m_current)
         ++m_current;
+    ++m_playlistRevision;
     rebuildShuffleOrder(true);
     return true;
 }

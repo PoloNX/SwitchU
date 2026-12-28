@@ -5,6 +5,7 @@
 #include "steamgriddb/ArtworkCache.hpp"
 #include "steamgriddb/ArtworkSlots.hpp"
 #include "steamgriddb/SteamGridDbManager.hpp"
+#include <nxui/core/ImageDecode.hpp>
 #include <nxui/third_party/stb/stb_image.h>
 #include <algorithm>
 #include <chrono>
@@ -404,7 +405,10 @@ IconStreamer::DecodedIcon IconStreamer::decodeIconData(const std::vector<uint8_t
     DecodedIcon out{};
     if (data.empty()) return out;
 
-    int w, h, ch;
+    int w = 0, h = 0, ch = 0;
+    if (!nxui::image::checkSize(data.data(), data.size(), w, h))
+        return out;
+    nxui::image::BigDecode one(w, h);
     uint8_t* raw = stbi_load_from_memory(data.data(), (int)data.size(),
                                          &w, &h, &ch, 4);
     if (!raw) return out;
