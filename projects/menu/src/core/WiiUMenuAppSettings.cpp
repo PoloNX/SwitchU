@@ -11,6 +11,7 @@
 #include "DebugLog.hpp"
 #include "PerfProbe.hpp"
 #include "steamgriddb/ArtworkCache.hpp"
+#include "steamgriddb/FaceUpload.hpp"
 #ifdef SWITCHU_MENU
 #include "smi_commands.hpp"
 #endif
@@ -5870,9 +5871,10 @@ void WiiUMenuApp::syncLockCustomizeWallpaper() {
     auto tex = std::make_unique<nxui::Texture>();
     const auto decoded = steamgriddb::artwork::decodeFit(lock.path, 1280, 1280);
     if (decoded.rgba.empty()
-        || !tex->loadFromPixels(app().gpu(), app().renderer(),
-                                decoded.rgba.data(), decoded.width,
-                                decoded.height)) {
+        || !steamgriddb::artwork::uploadRgbaBc7(
+               *tex, app().gpu(), app().renderer(),
+               decoded.rgba.data(), decoded.width, decoded.height,
+               "lock-wallpaper")) {
         m_lockScreen->setCustomWallpaper(nullptr);
         return;
     }

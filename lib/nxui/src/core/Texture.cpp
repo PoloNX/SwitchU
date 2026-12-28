@@ -194,6 +194,102 @@ bool Texture::loadFromPixels(GpuDevice& gpu, Renderer& ren,
     return true;
 }
 
+bool Texture::loadFromCompressed(GpuDevice& gpu, Renderer& ren,
+                                 const uint8_t* blocks, std::size_t size,
+                                 int w, int h, BlockFormat format)
+{
+    m_gpu = &gpu;
+    m_renderer = &ren;
+    int oldSlot = m_slot;
+    uint32_t oldAllocSize = m_allocSize;
+
+    if (m_valid && (oldSlot >= 0 || m_mem))
+        gpu.waitIdle();
+
+    m_valid = false;
+    m_slot  = -1;
+    m_allocSize = 0;
+
+    constexpr int kMaxSide = 16384;
+    if (!blocks || size == 0 || w <= 0 || h <= 0 || w > kMaxSide || h > kMaxSide
+        || (w % 4) != 0 || (h % 4) != 0) {
+        std::printf("[Texture] refusing compressed %dx%d image\n", w, h);
+        m_width = m_height = 0;
+        return false;
+    }
+
+    m_width  = w;
+    m_height = h;
+
+    const uint32_t blockBytes = (format == BlockFormat::Bc1) ? 8u : 16u;
+    const uint32_t expected = static_cast<uint32_t>(w / 4) * static_cast<uint32_t>(h / 4) * blockBytes;
+    if (size < expected) {
+        std::printf("[Texture] refusing compressed %dx%d: %zu bytes < %u\n",
+                    w, h, size, expected);
+        m_width = m_height = 0;
+        return false;
+    }
+
+    const DkImageFormat gpuFormat = (format == BlockFormat::Bc1)
+        ? DkImageFormat_RGB_BC1
+        : DkImageFormat_RGBA_BC7_Unorm;
+
+    dk::ImageLayout layout;
+    dk::ImageLayoutMaker{gpu.device()}
+        .setFlags(0)
+        .setFormat(gpuFormat)
+        .setDimensions(w, h)
+        .initialize(layout);
+
+    uint32_t needed = layout.getSize();
+    uint32_t alignedNeeded = (needed + kGpuAlign - 1) & ~(kGpuAlign - 1);
+    uint32_t alignedOld    = (oldAllocSize + kGpuAlign - 1) & ~(kGpuAlign - 1);
+
+    if (m_mem && alignedOld >= alignedNeeded) {
+        m_allocSize = oldAllocSize;
+    } else {
+        if (m_mem && oldAllocSize > 0)
+            gpu.freeImageMemory(oldAllocSize);
+
+        m_mem = gpu.allocImageMemory(needed);
+        if (!m_mem) {
+            if (oldSlot >= 0)
+                ren.releaseTextureSlot(oldSlot);
+            std::printf("[Texture] allocImageMemory FAILED compressed (%dx%d)\n", w, h);
+            m_valid = false;
+            m_slot = -1;
+            m_allocSize = 0;
+            return false;
+        }
+        m_allocSize = needed;
+    }
+
+    m_image.initialize(layout, m_mem, 0);
+
+    if (!gpu.uploadCompressedTexture(m_image, blocks, expected,
+                                     static_cast<uint32_t>(w), static_cast<uint32_t>(h))) {
+        m_slot = oldSlot;
+        std::printf("[Texture] compressed upload FAILED (%dx%d)\n", w, h);
+        m_valid = false;
+        return false;
+    }
+
+    dk::ImageView view{m_image};
+    if (oldSlot >= 0) {
+        ren.updateTexture(oldSlot, view);
+        m_slot = oldSlot;
+    } else {
+        m_slot = ren.registerTexture(view);
+        if (m_slot < 0) {
+            std::printf("[Texture] registerTexture FAILED compressed (%dx%d)\n", w, h);
+            m_valid = false;
+            return false;
+        }
+    }
+    m_valid = true;
+    return true;
+}
+
 bool Texture::loadFromPixelsPooled(GpuDevice& gpu, Renderer& ren,
                                     const uint8_t* rgba, int w, int h)
 {

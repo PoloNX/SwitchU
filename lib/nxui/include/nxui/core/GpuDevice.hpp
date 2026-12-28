@@ -173,6 +173,8 @@ public:
     static void logGpu(const char* fmt, ...);
 
     bool uploadTexture(dk::Image& dst, const void* pixels, uint32_t size, uint32_t width, uint32_t height);
+    bool uploadCompressedTexture(dk::Image& dst, const void* blocks, uint32_t size,
+                                 uint32_t width, uint32_t height);
     void beginTextureUploadBatch();
     void endTextureUploadBatch();
     void waitForTextureUploads();

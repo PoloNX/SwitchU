@@ -559,6 +559,59 @@ bool GpuDevice::uploadTexture(dk::Image& dst, const void* pixels, uint32_t size,
     return true;
 }
 
+bool GpuDevice::uploadCompressedTexture(dk::Image& dst, const void* blocks, uint32_t size,
+                                        uint32_t w, uint32_t h)
+{
+    const uint32_t minBytes = (w / 4) * (h / 4) * 8;
+    if (!blocks || size == 0 || w == 0 || h == 0 || (w % 4) != 0 || (h % 4) != 0
+        || size < minBytes) {
+        std::fprintf(stderr,
+                     "[GpuDevice] refusing compressed upload %ux%u size=%u blocks=%p\n",
+                     w, h, size, blocks);
+        return false;
+    }
+
+    waitForTextureUploads();
+
+    const void* srcCpu = nullptr;
+    DkGpuAddr srcGpu = 0;
+    dk::UniqueMemBlock tempStaging;
+
+    if (size <= m_stagingPool.size) {
+        srcCpu = m_stagingPool.cpuBase;
+        srcGpu = m_stagingPool.block.getGpuAddr();
+    } else {
+        uint32_t allocSize = (size + kGpuAlign - 1) & ~(kGpuAlign - 1);
+        tempStaging = dk::MemBlockMaker{m_dev, allocSize}
+            .setFlags(DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached)
+            .create();
+        srcCpu = tempStaging.getCpuAddr();
+        srcGpu = tempStaging.getGpuAddr();
+        if (!srcCpu || !srcGpu) {
+            GpuDevice::logGpu("[GpuDevice] Failed temp staging allocation for compressed texture (%u bytes)\n", size);
+            return false;
+        }
+    }
+
+    std::memcpy(const_cast<void*>(srcCpu), blocks, size);
+
+    m_uploadCmdbuf.clear();
+    m_uploadCmdbuf.addMemory(m_uploadCmdPool.block, 0, 64 * 1024);
+
+    dk::ImageView view{dst};
+    // Packed source: rowLength/imageHeight must be 0. Passing pixel dimensions
+    // makes the GPU walk the wrong pitch and can stall waitIdle on BC faces.
+    m_uploadCmdbuf.copyBufferToImage(
+        {srcGpu, 0, 0},
+        view,
+        {0, 0, 0, w, h, 1}
+    );
+
+    m_queue.submitCommands(m_uploadCmdbuf.finishList());
+    m_queue.waitIdle();
+    return true;
+}
+
 void GpuDevice::beginTextureUploadBatch() {
     if (m_uploadBatchActive)
         return;

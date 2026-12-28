@@ -109,6 +109,13 @@ bool Texture::loadFromFile(GpuDevice& gpu, Renderer& ren, const std::string& pat
     return ok;
 }
 
+bool Texture::loadFromCompressed(GpuDevice&, Renderer&,
+                                 const uint8_t*, std::size_t,
+                                 int, int, BlockFormat)
+{
+    return false;
+}
+
 bool Texture::loadFromMemory(GpuDevice& gpu, Renderer& ren,
                              const uint8_t* data, size_t dataSize, int maxSide)
 {
