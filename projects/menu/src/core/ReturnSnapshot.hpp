@@ -24,7 +24,11 @@ void put(const std::string& key, std::uint64_t stamp, const Blob& data);
 // Stop recording and release RAM. Returns true when the recorded set differs
 // from the one on disk; save() then writes it.
 bool finish();
+// True while finish() has left a rewrite waiting for save().
+bool savePending();
 void save();
+// Abandon a waiting or running save, e.g. when the menu is exiting.
+void cancelSave();
 // Drop entries whose key starts with prefix and discard the file on disk.
 void invalidate(const std::string& prefix);
 // Same as invalidate, but only when this session has read or written the snapshot.

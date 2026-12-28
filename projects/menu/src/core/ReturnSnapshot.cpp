@@ -13,6 +13,7 @@
 #include <memory>
 #include <mutex>
 #include <system_error>
+#include <thread>
 #include <unordered_map>
 #include <zlib.h>
 
@@ -25,6 +26,8 @@ constexpr std::uint32_t kVersion = 4;
 constexpr std::size_t kMaxBytes = 8u * 1024u * 1024u;
 constexpr std::size_t kMaxEntryBytes = 2u * 1024u * 1024u;
 constexpr std::uint32_t kMaxEntries = 512;
+constexpr std::size_t kWriteChunkBytes = 256u * 1024u;
+constexpr int kWriteGapMs = 20;
 
 struct FileHeader {
     std::uint32_t magic = kMagic;
@@ -44,6 +47,8 @@ struct EntryHeader {
 struct Entry {
     std::uint64_t stamp = 0;
     std::shared_ptr<const Blob> data;
+    // zlib form read from disk, reused when the snapshot is rewritten.
+    std::shared_ptr<const Blob> packed;
 };
 
 struct DirListing {
@@ -79,6 +84,7 @@ State& state() {
 }
 
 std::atomic<bool> g_active{false};
+std::atomic<bool> g_cancelSave{false};
 
 void readFile(std::map<std::string, Entry>& out) {
     std::ifstream in(kPath, std::ios::binary | std::ios::ate);
@@ -123,6 +129,8 @@ void readFile(std::map<std::string, Entry>& out) {
                 || rawSize != e.rawSize)
                 return;
             entry.data = std::move(raw);
+            entry.packed = std::make_shared<const Blob>(bytes.begin() + offset,
+                                                        bytes.begin() + offset + e.dataSize);
         } else {
             entry.data = std::make_shared<const Blob>(bytes.begin() + offset,
                                                       bytes.begin() + offset + e.dataSize);
@@ -133,7 +141,8 @@ void readFile(std::map<std::string, Entry>& out) {
     out = std::move(parsed);
 }
 
-void record(State& s, const std::string& key, std::uint64_t stamp, std::shared_ptr<const Blob> data) {
+void record(State& s, const std::string& key, std::uint64_t stamp, std::shared_ptr<const Blob> data,
+            std::shared_ptr<const Blob> packed = {}) {
     const std::size_t n = data->size();
     if (n == 0 || n > kMaxEntryBytes || key.empty() || key.size() > 1024)
         return;
@@ -145,7 +154,7 @@ void record(State& s, const std::string& key, std::uint64_t stamp, std::shared_p
     if (s.recorded.size() >= kMaxEntries || s.recordedBytes + n > kMaxBytes)
         return;
     s.recordedBytes += n;
-    s.recorded[key] = Entry{stamp, std::move(data)};
+    s.recorded[key] = Entry{stamp, std::move(data), std::move(packed)};
 }
 
 } // namespace
@@ -195,7 +204,7 @@ bool get(const std::string& key, std::uint64_t stamp, Blob& out) {
         return false;
     out = *it->second.data;
     ++s.hits;
-    record(s, key, stamp, it->second.data);
+    record(s, key, stamp, it->second.data, it->second.packed);
     return true;
 }
 
@@ -226,17 +235,19 @@ bool finish() {
     bool changed = s.invalidated || s.loaded.empty();
     if (!changed) {
         int added = 0;
+        std::size_t addedBytes = 0;
         for (const auto& [key, entry] : s.recorded) {
             auto it = s.loaded.find(key);
             if (it == s.loaded.end()) {
                 ++added;
+                addedBytes += entry.data->size();
             } else if (it->second.stamp != entry.stamp
                        || it->second.data->size() != entry.data->size()) {
                 changed = true;
                 break;
             }
         }
-        if (added > 3 || s.loaded.size() > s.recorded.size() + 8)
+        if (added > 6 || addedBytes > 512u * 1024u || s.loaded.size() > s.recorded.size() + 12)
             changed = true;
     }
     DebugLog::log("[return] snapshot done hits=%d recorded=%zu kb=%zu rewrite=%d",
@@ -248,6 +259,62 @@ bool finish() {
     s.recordedBytes = 0;
     return !s.pending.empty();
 }
+
+bool savePending() {
+    State& s = state();
+    std::lock_guard<std::mutex> lock(s.mutex);
+    return !s.pending.empty();
+}
+
+void cancelSave() {
+    g_cancelSave.store(true);
+    std::map<std::string, Entry> dropped;
+    State& s = state();
+    std::lock_guard<std::mutex> lock(s.mutex);
+    dropped.swap(s.pending);
+}
+
+namespace {
+// Write in large direct pieces and leave gaps so music and icon reads get through.
+bool writePaced(const std::string& path, const Blob& bytes) {
+#ifdef SWITCHU_MENU
+    FsFileSystem* fs = nullptr;
+    char translated[FS_MAX_PATH] = {};
+    if (fsdevTranslatePath(path.c_str(), &fs, translated) != 0 || !fs)
+        return false;
+    fsFsDeleteFile(fs, translated);
+    if (R_FAILED(fsFsCreateFile(fs, translated, static_cast<s64>(bytes.size()), 0)))
+        return false;
+    FsFile file;
+    if (R_FAILED(fsFsOpenFile(fs, translated, FsOpenMode_Write, &file)))
+        return false;
+    bool ok = true;
+    for (std::size_t offset = 0; offset < bytes.size(); offset += kWriteChunkBytes) {
+        if (g_cancelSave.load()) {
+            ok = false;
+            break;
+        }
+        const std::size_t n = std::min(kWriteChunkBytes, bytes.size() - offset);
+        if (R_FAILED(fsFileWrite(&file, static_cast<s64>(offset), bytes.data() + offset, n,
+                                 FsWriteOption_None))) {
+            ok = false;
+            break;
+        }
+        if (offset + n < bytes.size())
+            std::this_thread::sleep_for(std::chrono::milliseconds(kWriteGapMs));
+    }
+    fsFileClose(&file);
+    return ok;
+#else
+    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+    if (!out)
+        return false;
+    switchu::io::writeChunked(out, bytes.data(), bytes.size());
+    out.close();
+    return static_cast<bool>(out);
+#endif
+}
+} // namespace
 
 void save() {
     State& s = state();
@@ -267,6 +334,10 @@ void save() {
         return;
     const auto started = std::chrono::steady_clock::now();
     Blob bytes;
+    std::size_t bound = sizeof(FileHeader);
+    for (const auto& [key, entry] : entries)
+        bound += sizeof(EntryHeader) + key.size() + (entry.packed ? entry.packed->size() : entry.data->size());
+    bytes.reserve(bound);
     auto append = [&](const void* p, std::size_t n) {
         const auto* b = static_cast<const std::uint8_t*>(p);
         bytes.insert(bytes.end(), b, b + n);
@@ -276,6 +347,8 @@ void save() {
     append(&header, sizeof(header));
     Blob packed;
     for (const auto& [key, entry] : entries) {
+        if (g_cancelSave.load())
+            return;
         const Blob& raw = *entry.data;
         EntryHeader e;
         e.stamp = entry.stamp;
@@ -284,7 +357,11 @@ void save() {
         const Blob* body = &raw;
         // GPU blocks barely shrink, so only compress raw pixels.
         const bool gpuBlocks = key.size() > 10 && key.compare(key.size() - 10, 10, ".bc7-cache") == 0;
-        if (!gpuBlocks && raw.size() > 4096) {
+        if (entry.packed) {
+            e.rawSize = static_cast<std::uint32_t>(raw.size());
+            e.dataSize = static_cast<std::uint32_t>(entry.packed->size());
+            body = entry.packed.get();
+        } else if (!gpuBlocks && raw.size() > 4096) {
             uLongf packedSize = compressBound(static_cast<uLong>(raw.size()));
             packed.resize(packedSize);
             if (compress2(packed.data(), &packedSize, raw.data(), static_cast<uLong>(raw.size()),
@@ -302,13 +379,8 @@ void save() {
     entries.clear();
 
     const std::string tmp = std::string(kPath) + ".tmp";
-    std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-    if (!out)
-        return;
-    switchu::io::writeChunked(out, bytes.data(), bytes.size());
-    out.close();
     std::error_code ec;
-    if (!out) {
+    if (!writePaced(tmp, bytes)) {
         std::filesystem::remove(tmp, ec);
         return;
     }

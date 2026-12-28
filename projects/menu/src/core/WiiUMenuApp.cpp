@@ -1647,6 +1647,7 @@ void WiiUMenuApp::onDestroy() {
         m_launchExpandPrefetch->cancelled.store(true);
     if (m_gameArtworkDecode)
         m_gameArtworkDecode->cancelled.store(true);
+    switchu::return_snapshot::cancelSave();
     m_threadPool.shutdown();
     switchu::return_snapshot::finish();
 
@@ -14492,11 +14493,39 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
     if (m_returnSnapshotSettleSec > 0.f && m_deferredInitialAssetFrames == 0
         && m_fastReturnStartupTick == 0 && !leaveSplashActive()) {
         m_returnSnapshotSettleSec -= dt;
-        if (m_returnSnapshotSettleSec <= 0.f)
+        if (m_returnSnapshotSettleSec <= 0.f) {
+            m_returnSnapshotSaveWaiting = true;
             m_returnSnapshotSaveFuture = m_threadPool.submit([]() {
-                if (switchu::return_snapshot::finish())
-                    switchu::return_snapshot::save();
+                switchu::return_snapshot::finish();
             });
+        }
+    }
+    // Rewrite the snapshot only once music has resumed and close-return has
+    // settled, so the write doesn't compete with them for the SD card.
+    if (m_returnSnapshotSaveWaiting
+        && (!m_returnSnapshotSaveFuture.valid()
+            || m_returnSnapshotSaveFuture.wait_for(std::chrono::seconds(0)) == std::future_status::ready)) {
+        if (!switchu::return_snapshot::savePending()) {
+            m_returnSnapshotSaveWaiting = false;
+        } else {
+            const bool audioBusy = (m_audioInitPending && !m_launcher.appHasForeground())
+                || m_audioFuture.valid() || m_audioPlaybackRestorePending
+                || m_audioSeekAfterHoldoff || m_wakeMusicResumeFrames > 0
+                || (m_audioStarted && m_audio.seekInProgress());
+            const bool busy = audioBusy || m_themePresetScanFuture.valid() || m_heavyAppExitReturn
+                || m_returnPreloadPaceSec > 0.f || leaveSplashActive();
+            m_returnSnapshotWaitSec += dt;
+            m_returnSnapshotQuietSec = busy ? 0.f : m_returnSnapshotQuietSec + dt;
+            if (m_returnSnapshotQuietSec >= 1.f || m_returnSnapshotWaitSec >= 30.f) {
+                m_returnSnapshotSaveWaiting = false;
+                if (audioBusy)
+                    switchu::return_snapshot::cancelSave();
+                else
+                    m_returnSnapshotSaveFuture = m_threadPool.submit([]() {
+                        switchu::return_snapshot::save();
+                    });
+            }
+        }
     }
 
     // Warm the poster-presence cache off-thread once the first frames are out,

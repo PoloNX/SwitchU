@@ -1449,6 +1449,9 @@ private:
     bool m_deferredStaticTextures = false;
     float m_returnSnapshotSettleSec = 0.f;
     std::future<void> m_returnSnapshotSaveFuture;
+    bool  m_returnSnapshotSaveWaiting = false;
+    float m_returnSnapshotQuietSec = 0.f;
+    float m_returnSnapshotWaitSec = 0.f;
     int  m_deferredProfileFrames = 0;
     struct DeferredProfileList {
         std::vector<AccountUid> uids;
