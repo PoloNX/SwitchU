@@ -6621,6 +6621,15 @@ void WiiUMenuApp::forgetUninstalledTitle(std::uint64_t titleId) {
     m_folderStore.clearHomeOverrides(titleId);
     m_folderStore.save();
 
+    // Rail pins are exclusive of HOME/folders, so uninstall has to drop them
+    // here or the title ghosts on the siderail until the next move.
+    if (switchu::siderail::clearTitle(m_sideRail, titleId)) {
+        m_sideRailTitleIcons.erase(titleId);
+        m_sideRailTitleContrastMasks.erase(titleId);
+        m_sideRailTitleIconKeys.erase(titleId);
+        m_sideRailNeedsRemount = true;
+    }
+
     m_gameSizes.erase(titleId);
     m_gameArtwork.erase(titleId);
     m_layoutDirty = true;
@@ -6679,6 +6688,8 @@ void WiiUMenuApp::forgetUninstalledTitle(std::uint64_t titleId) {
             updateCursor();
         }
     }
+
+    refreshSideRailAfterCatalog();
 
     if (m_layoutDirty)
         saveMenuLayout();

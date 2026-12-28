@@ -3759,6 +3759,62 @@ void WiiUMenuApp::syncSideRailTitleIcons() {
     setSuspendedIconVisuals(m_launcher.suspendedTitleId());
 }
 
+bool WiiUMenuApp::pruneMissingSideRailTitles() {
+    // A failed catalog read can compose an empty list. Do not treat that as
+    // "every pin was uninstalled" and wipe the rails.
+    if (m_allApps.empty())
+        return false;
+
+    std::unordered_set<std::uint64_t> live;
+    live.reserve(m_allApps.size());
+    for (const auto& app : m_allApps) {
+        if (app.titleId != 0)
+            live.insert(app.titleId);
+    }
+
+    std::vector<std::uint64_t> missing;
+    for (const switchu::siderail::Side* side : {&m_sideRail.left, &m_sideRail.right}) {
+        for (const auto& slot : *side) {
+            if (slot.isTitle() && slot.titleId != 0
+                && live.find(slot.titleId) == live.end())
+                missing.push_back(slot.titleId);
+        }
+    }
+
+    bool changed = false;
+    for (const std::uint64_t titleId : missing) {
+        if (!switchu::siderail::clearTitle(m_sideRail, titleId))
+            continue;
+        m_sideRailTitleIcons.erase(titleId);
+        m_sideRailTitleContrastMasks.erase(titleId);
+        m_sideRailTitleIconKeys.erase(titleId);
+        changed = true;
+        DebugLog::log("[siderail] dropped missing title %016llX",
+                      static_cast<unsigned long long>(titleId));
+    }
+    if (changed)
+        m_layoutDirty = true;
+    return changed;
+}
+
+void WiiUMenuApp::refreshSideRailAfterCatalog() {
+    const bool sidebarReady = !m_sidebar.leftButtons().empty()
+        || !m_sidebar.rightButtons().empty();
+    if (!sidebarReady) {
+        m_sideRailNeedsRemount = false;
+        return;
+    }
+    if (m_sideRailNeedsRemount) {
+        m_sideRailNeedsRemount = false;
+        applySideRailState(false);
+        if (!isCurrentFocusableWidget(focusManager().current()))
+            ensureHomeTitleFocus();
+        return;
+    }
+    // Gift wrap / unwrap lives in the store; rail faces only restyle on sync.
+    syncSideRailTitleIcons();
+}
+
 void WiiUMenuApp::applySideRailState(bool rebuildGrid) {
     // Do not compact here — holes keep stock seats free so Show can restore
     // Album/Mii/Settings (L) and Controllers/Themes/Sleep (R). Move still packs.
@@ -3929,6 +3985,10 @@ void WiiUMenuApp::composeRootPending(std::vector<PendingApp>& apps) {
         entry.widgetRows = gameSize.rows;
         m_allApps.push_back(std::move(entry));
     }
+    // Catalog compose runs on the UI thread. Drop leftover rail pins now so
+    // boot and refresh cannot keep a ghost of an uninstalled title.
+    if (pruneMissingSideRailTitles())
+        m_sideRailNeedsRemount = true;
     normalizeWidgetPlacements();
     ensureAllTitlesHaveMembership();
 
@@ -11338,6 +11398,9 @@ void WiiUMenuApp::finalizeRefresh() {
     if (gridModelsRefreshEquivalent(m_model, refreshedModel)) {
         DebugLog::log("[refresh] unchanged, keeping existing grid");
         m_refreshCooldownFrames = 20;
+        // Rail-only installs never change the HOME model, so gift faces still
+        // need a sync even when the grid is kept.
+        refreshSideRailAfterCatalog();
         if (m_layoutDirty)
             saveMenuLayout();
         return;
@@ -11388,6 +11451,7 @@ void WiiUMenuApp::finalizeRefresh() {
         applyDisplayModel(buildOpenFolderModel(m_openFolderId), focusId, false,
                           {}, true);
         m_refreshCooldownFrames = 20;
+        refreshSideRailAfterCatalog();
         if (m_layoutDirty) saveMenuLayout();
         DebugLog::log("[refresh] folder view restored folder=%u", m_openFolderId);
         return;
@@ -11422,6 +11486,7 @@ void WiiUMenuApp::finalizeRefresh() {
 
     m_refreshCooldownFrames = 20;
     applyTheme();
+    refreshSideRailAfterCatalog();
     if (m_layoutDirty)
         saveMenuLayout();
     DebugLog::log("[refresh] done, %d icons page=%d layout=%d",

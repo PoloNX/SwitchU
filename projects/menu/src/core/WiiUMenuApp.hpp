@@ -719,6 +719,10 @@ private:
     void applySideRailState(bool rebuildGrid = false);
     void remountSidebarButtons();
     void syncSideRailTitleIcons();
+    // Drop rail pins whose titles left the catalog (uninstall / ejected card).
+    bool pruneMissingSideRailTitles();
+    // Remount after a pin drop, otherwise just restyle gift faces.
+    void refreshSideRailAfterCatalog();
     IconStreamer::DecodedIcon decodeRailTitleFace(std::uint64_t titleId) const;
     void setEditRailSlotsVisible(bool show);
     bool setEditTargetRail(int side, int slotIndex);
@@ -1062,6 +1066,7 @@ private:
     nxui::ThreadPool m_threadPool{2};
     SidebarManager  m_sidebar;
     switchu::siderail::State m_sideRail = switchu::siderail::makeDefaultState();
+    bool m_sideRailNeedsRemount = false;
     /// Owned GPU faces for title pins (AppletButton holds raw pointers).
     std::unordered_map<std::uint64_t, std::unique_ptr<nxui::Texture>> m_sideRailTitleIcons;
     /// Adaptive-contrast twins for colour rail title/system override faces.
