@@ -2,6 +2,7 @@
 
 #include "ThemeHttp.hpp"
 
+#include "core/ChunkedIo.hpp"
 #include "core/DebugLog.hpp"
 
 #include <fstream>
@@ -475,9 +476,16 @@ ThemeCatalogClient::Snapshot ThemeCatalogClient::loadCatalog(const std::string& 
     constexpr const char* kCatalogDiskPath = "sdmc:/config/SwitchU/community_preview_cache/catalog_index.json";
     std::string diskBody;
     {
-        std::ifstream in(kCatalogDiskPath, std::ios::binary);
+        std::ifstream in(kCatalogDiskPath, std::ios::binary | std::ios::ate);
         if (in) {
-            diskBody.assign((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            const std::streamoff n = in.tellg();
+            constexpr std::streamoff kMaxCatalogBytes = 8ll * 1024 * 1024;
+            if (n > 0 && n <= kMaxCatalogBytes) {
+                in.seekg(0);
+                diskBody.resize(static_cast<std::size_t>(n));
+                if (!switchu::io::readChunked(in, diskBody.data(), diskBody.size()))
+                    diskBody.clear();
+            }
         }
     }
 
