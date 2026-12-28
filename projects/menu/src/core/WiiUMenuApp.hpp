@@ -297,6 +297,8 @@ private:
     void syncGameArtworkTextures(std::uint64_t titleId);
     switchu::widgets::WidgetSize gameGridSize(std::uint64_t titleId,
                                                AppLayoutMode mode) const;
+    // Preferred tile footprint saved in layout.json (before view demotion).
+    switchu::widgets::WidgetSize layoutStorageSpan(std::uint64_t titleId) const;
     // Footprint a title occupies in the grid layout. Widgets carry their own
     // size; games may be configured as 2x1, 4x2, 2x2, or 2x3 tiles.
     switchu::widgets::WidgetSize layoutSlotSpan(std::uint64_t titleId) const;
