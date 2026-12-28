@@ -165,10 +165,12 @@ bool GiftWrapStore::noteCatalogTitles(const std::vector<std::uint64_t>& titleIds
         }
     }
 
-    // Drop wrap flags for titles that left the catalog (uninstalled).
-    for (auto it = m_gifted.begin(); it != m_gifted.end();) {
+    // Titles that left the catalog are uninstalled or an ejected game card.
+    // Forget seen as well as gifted so the next install wraps again.
+    for (auto it = m_seen.begin(); it != m_seen.end();) {
         if (live.find(*it) == live.end()) {
-            it = m_gifted.erase(it);
+            m_gifted.erase(*it);
+            it = m_seen.erase(it);
             changed = true;
         } else {
             ++it;
@@ -222,6 +224,18 @@ bool GiftWrapStore::clearGifts() {
     m_gifted.clear();
     save();
     DebugLog::log("[gifts] cleared wraps (feature off)");
+    return true;
+}
+
+bool GiftWrapStore::forget(std::uint64_t titleId) {
+    if (titleId == 0)
+        return false;
+    const bool forgotSeen = m_seen.erase(titleId) > 0;
+    const bool forgotGift = m_gifted.erase(titleId) > 0;
+    if (!forgotSeen && !forgotGift)
+        return false;
+    save();
+    DebugLog::log("[gifts] forget %016lX", static_cast<unsigned long>(titleId));
     return true;
 }
 

@@ -192,6 +192,7 @@ public:
     }
     void onBackgroundShapesChange(BoolCb cb) { m_backgroundShapesCb = std::move(cb); }
     void onPageTransitionModeChange(IntCb cb) { m_pageTransitionModeCb = std::move(cb); }
+    void onLaunchAnimationStyleChange(IntCb cb) { m_launchAnimationStyleCb = std::move(cb); }
     void onNextTrack(VoidCb cb)          { m_nextTrackCb = std::move(cb); }
     void onThemeShopApply(StringCb cb)   { m_themeShopApplyCb = std::move(cb); }
     void onIconPackApply(StringCb cb)    { m_iconPackApplyCb = std::move(cb); }
@@ -306,6 +307,9 @@ public:
     }
     void setPageTransitionModeState(int mode) {
         m_pageTransitionMode = std::clamp(mode, 0, 1);
+    }
+    void setLaunchAnimationStyleState(int style) {
+        m_launchAnimationStyle = std::clamp(style, 0, 1);
     }
 
     void setThreadPool(nxui::ThreadPool* pool);
@@ -645,6 +649,7 @@ private:
     BoolCb m_rememberMenuPositionCb;
     BoolCb m_backgroundShapesCb;
     IntCb m_pageTransitionModeCb;
+    IntCb m_launchAnimationStyleCb;
     VoidCb m_nextTrackCb;
     StringCb m_themeShopApplyCb;
     StringCb m_iconPackApplyCb;
@@ -724,6 +729,7 @@ private:
     bool m_rememberMenuPosition = false;
     bool m_backgroundShapesEnabled = true;
     int m_pageTransitionMode = 0;
+    int m_launchAnimationStyle = 0;
     std::string m_searchQuery;
     CatalogSortMode m_catalogSortMode = CatalogSortMode::Newest;
     std::vector<ThemeShopEntry> m_allThemeShopEntries;
