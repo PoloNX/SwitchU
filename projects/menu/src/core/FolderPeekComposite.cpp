@@ -5,11 +5,11 @@
 #include "core/DebugLog.hpp"
 
 #include <nxui/core/ImageDecode.hpp>
-#include <nxui/third_party/stb/stb_image.h>
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -372,23 +372,21 @@ BakedImage bake(const Folder& folder) {
         if (i < peekCount) {
             const std::uint64_t titleId = titles[static_cast<std::size_t>(i)];
             const auto data = AppListLoader::loadIconData(titleId, false);
-            int w = 0, h = 0, ch = 0;
+            int w = 0, h = 0;
             std::uint8_t* raw = nullptr;
-            if (!data.empty()
-                && stbi_info_from_memory(data.data(), static_cast<int>(data.size()),
-                                         &w, &h, &ch)
-                && nxui::image::sizeAllowed(w, h, "(folder peek)")) {
-                nxui::image::BigDecode one(w, h);
-                raw = stbi_load_from_memory(data.data(), static_cast<int>(data.size()),
-                                            &w, &h, &ch, 4);
+            if (!data.empty()) {
+                // Cells are ~100 px; shrink during decode instead of holding a
+                // full NACP/SGDB face just to blit it into the mosaic.
+                raw = nxui::image::decodeMemory(
+                    data.data(), data.size(), std::max(cell * 2, 64), w, h);
             }
             if (raw && w > 0 && h > 0) {
                 blitScaledRounded(raw, w, h, out.rgba.data(), kWidth, kHeight,
                                   dx, dy, cell, cell, rad);
-                stbi_image_free(raw);
+                std::free(raw);
             } else {
                 if (raw)
-                    stbi_image_free(raw);
+                    std::free(raw);
                 fillRounded(out.rgba.data(), kWidth, kHeight, dx, dy, cell, cell, rad,
                             accentR, accentG, accentB, 128);
             }

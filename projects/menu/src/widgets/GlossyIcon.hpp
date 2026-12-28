@@ -18,6 +18,7 @@
 
 namespace nxui { class Font; class ThreadPool; }
 struct WidgetGifDecodeState;
+struct WidgetStillDecodeState;
 
 
 
@@ -296,6 +297,8 @@ private:
     std::shared_ptr<WidgetGifDecodeState> m_widgetGifDecode;
     std::future<void> m_widgetGifDecodeFuture;
     std::size_t m_widgetGifUploadIndex = 0;
+    std::shared_ptr<WidgetStillDecodeState> m_widgetStillDecode;
+    std::future<void> m_widgetStillDecodeFuture;
     std::unique_ptr<nxui::Texture> m_widgetTexture;
     nxui::Texture* m_widgetExternalTexture = nullptr;
     std::unique_ptr<nxui::Texture> m_widgetHeroTexture;
