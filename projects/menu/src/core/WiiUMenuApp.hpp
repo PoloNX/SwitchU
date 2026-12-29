@@ -682,6 +682,9 @@ private:
     void pushGeoDisplayToScreen();
     void createControllerTest();
     void reloadThemePresets();
+    void loadStartupThemePresets();
+    void ensureAllThemePresets();
+    void pollThemePresetScan();
     // rebuildTab=false: update selection/tints without rebuildCurrentTab (Apply path).
     // forceEntries=false (Theme Shop open path) skips the SD-heavy theme / icon-pack
     // entry scans when nothing they depend on has changed since the last build.
@@ -918,6 +921,15 @@ private:
     nxui::ThemeMode          m_activeMode = nxui::ThemeMode::Light;
     std::vector<ThemePreset> m_allPresets;
     std::string              m_themePresetFingerprint;
+    // True while m_allPresets only holds the themes HOME needs at startup.
+    bool                     m_themePresetsPartial = false;
+    struct ThemePresetScan {
+        std::string fingerprint;
+        std::vector<ThemePreset> presets;
+        std::vector<switchu::lockfonts::Entry> themeFonts;
+    };
+    std::shared_ptr<ThemePresetScan> m_themePresetScan;
+    std::future<void>        m_themePresetScanFuture;
     ThemePreset              m_effectivePreset;
 
     std::shared_ptr<WaraWaraBackground> m_background;
@@ -1435,6 +1447,11 @@ private:
     int  m_updateBootCheckDelayFrames = 0;
     int  m_updateBootInternetChecks = 0;
     bool m_deferredStaticTextures = false;
+    float m_returnSnapshotSettleSec = 0.f;
+    std::future<void> m_returnSnapshotSaveFuture;
+    bool  m_returnSnapshotSaveWaiting = false;
+    float m_returnSnapshotQuietSec = 0.f;
+    float m_returnSnapshotWaitSec = 0.f;
     int  m_deferredProfileFrames = 0;
     struct DeferredProfileList {
         std::vector<AccountUid> uids;

@@ -5,6 +5,7 @@
 #include "ArtworkSlots.hpp"
 #include "core/ChunkedIo.hpp"
 #include "core/DebugLog.hpp"
+#include "core/ReturnSnapshot.hpp"
 #include <mutex>
 #include <unordered_map>
 #include "themeshop/ThemeHttp.hpp"
@@ -419,7 +420,10 @@ nlohmann::json readMetadata(std::uint64_t titleId) {
         gen = g_metadataCacheGen;
     }
     nlohmann::json metadata = nlohmann::json::object();
-    std::ifstream input(titleDirectory(titleId) + "/metadata.json");
+    const std::string metaPath = titleDirectory(titleId) + "/metadata.json";
+    std::ifstream input;
+    if (!switchu::return_snapshot::active() || switchu::return_snapshot::fileStamp(metaPath) != 0)
+        input.open(metaPath);
     if (input.is_open()) {
         try {
             nlohmann::json parsed;
@@ -442,11 +446,15 @@ void writeMetadata(std::uint64_t titleId, const nlohmann::json& metadata) {
     if (titleId == 0) return;
     // hasArtwork() depends on metadata.json (matcher version / manual picks).
     invalidatePosterPresence();
+    switchu::return_snapshot::invalidate(titleDirectory(titleId) + "/|rail");
     std::error_code ec;
     std::filesystem::create_directories(titleDirectory(titleId), ec);
     std::ofstream output(titleDirectory(titleId) + "/metadata.json", std::ios::trunc);
-    if (output.is_open())
+    if (output.is_open()) {
         output << metadata.dump(2);
+        output.close();
+    }
+    switchu::return_snapshot::forgetDirs();
     // Drop the RAM copy after the file is on disk so a concurrent reader
     // cannot re-cache the previous parse between invalidate and write.
     invalidateMetadataCache(titleId);
@@ -470,6 +478,7 @@ std::unordered_map<std::uint64_t, PresenceBits> g_posterPresence;
 std::uint64_t g_posterPresenceGen = 0;
 
 void invalidatePosterPresence() {
+    switchu::return_snapshot::forgetDirs();
     {
         std::lock_guard<std::mutex> lock(g_posterPresenceMutex);
         g_posterPresence.clear();
@@ -504,8 +513,11 @@ bool cachedPresence(std::uint64_t titleId, std::uint8_t bit, Probe probe) {
 template <typename PathFn>
 bool cachedArtPresent(std::uint64_t titleId, std::uint8_t bit, PathFn pathFn) {
     return cachedPresence(titleId, bit, [&pathFn](std::uint64_t id) {
+        const std::string path = pathFn(id);
+        if (switchu::return_snapshot::active())
+            return switchu::return_snapshot::fileStamp(path) != 0;
         std::error_code ec;
-        return std::filesystem::exists(pathFn(id), ec);
+        return std::filesystem::exists(path, ec);
     });
 }
 

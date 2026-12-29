@@ -151,6 +151,7 @@ SwitchU turns on **Battery Saver** automatically while the Viewer needs memory, 
 - Heavy sysmodule stacks can run HOME short of memory, causing failed boots, black screens or a stopped clock. Trim your stack, or try [Born to Honk's Atmosphère fork](https://github.com/borntohonk/Atmosphere/releases/tag/1.12.1+), which can reclaim more memory on firmware 20+ and doesn't need sys-patch.
 - Some sysmodules are known to cause failed boots, black screens, or a stopped clock with SwitchU, including [nx-discord-rpc](https://github.com/0xsharkboy/nx-discord-rpc), nxfancontrol, and hoc-clk (also bundled in [Nexus USB HATS NX5](https://github.com/TR4UNEXUS/Nexus-USB-HATS/releases/tag/vNX5)). If HOME misbehaves, disable those first, then trim the rest of the stack.
 - **Frame Tap v0.7.27-beta:** title launch can hang/blackscreen while SwitchU is fine — stay on **v0.7.26** (or disable FT `boot2.flag`) until a fixed release; details in [switch-frame-tap#155](https://github.com/TomasUribe/switch-frame-tap/issues/155).
+- **Fast Close Software** is on by default (including one-time enablement when you update). If closing a game freezes the console, turn it off in **Settings → System → Fast Close Software** to use the safer close.
 - Screenshots may lag the newest UI; see the [release notes](https://github.com/PoloNX/SwitchU/releases) for the latest visuals.
 
 ## 🤝 Contributing

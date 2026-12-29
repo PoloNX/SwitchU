@@ -2,6 +2,7 @@
 
 #include "core/ChunkedIo.hpp"
 #include "core/DebugLog.hpp"
+#include "core/ReturnSnapshot.hpp"
 #include "steamgriddb/BlockCompress.hpp"
 
 #include <nxui/core/ImageDecode.hpp>
@@ -12,6 +13,7 @@
 #include <chrono>
 #include <cmath>
 #include <condition_variable>
+#include <cstring>
 #include <deque>
 #include <filesystem>
 #include <fstream>
@@ -113,6 +115,14 @@ SourceStamp sourceStamp(const std::string& path) {
     noteCacheActivity();
     std::error_code ec;
     SourceStamp stamp;
+    if (switchu::return_snapshot::active()) {
+        const std::uint64_t size = switchu::return_snapshot::fileStamp(path);
+        if (size != 0) {
+            stamp.size = size;
+            stamp.valid = true;
+            return stamp;
+        }
+    }
     stamp.size = std::filesystem::file_size(path, ec);
     if (ec) return stamp;
     // Size only. last_write_time read differently on a HOME return before
@@ -416,6 +426,50 @@ void save(const std::string& source, int width, int height,
                   cachePath.c_str(), static_cast<unsigned long long>(expected), elapsed);
 }
 
+void snapshotBc7(const std::string& cachePath, const Bc7CacheHeader& header,
+                 const std::vector<std::uint8_t>& blocks) {
+    // Full-screen art reads about as fast from its own file as from the bundle.
+    if (!switchu::return_snapshot::active() || blocks.size() > 300u * 1024u)
+        return;
+    switchu::return_snapshot::Blob blob(sizeof(header) + blocks.size());
+    std::memcpy(blob.data(), &header, sizeof(header));
+    std::memcpy(blob.data() + sizeof(header), blocks.data(), blocks.size());
+    switchu::return_snapshot::put(cachePath, header.sourceSize, blob);
+}
+
+bool loadBc7FromSnapshot(const std::string& cachePath, std::uint64_t sourceSize,
+                         std::uint32_t sourceHash, steamgriddb::artwork::CompressedImage& out,
+                         float* luminance) {
+    switchu::return_snapshot::Blob blob;
+    if (!switchu::return_snapshot::get(cachePath, sourceSize, blob)
+        || blob.size() <= sizeof(Bc7CacheHeader))
+        return false;
+    Bc7CacheHeader header;
+    std::memcpy(&header, blob.data(), sizeof(header));
+    const auto format = static_cast<steamgriddb::artwork::BlockFormat>(header.format);
+    const std::uint64_t expected = bc7PayloadBytes(
+        static_cast<int>(header.gpuWidth), static_cast<int>(header.gpuHeight), format);
+    if (header.magic != kBc7CacheMagic || header.version != kBc7CacheVersion
+        || header.width == 0 || header.height == 0
+        || header.gpuWidth != static_cast<std::uint32_t>(align4(static_cast<int>(header.width)))
+        || header.gpuHeight != static_cast<std::uint32_t>(align4(static_cast<int>(header.height)))
+        || (format != steamgriddb::artwork::BlockFormat::Bc7
+            && format != steamgriddb::artwork::BlockFormat::Bc1)
+        || expected == 0 || header.payloadSize != expected
+        || blob.size() - sizeof(header) != expected
+        || (sourceHash != 0 && header.sourceHash != sourceHash))
+        return false;
+    out.blocks.assign(blob.begin() + sizeof(header), blob.end());
+    out.format = format;
+    out.width = static_cast<int>(header.width);
+    out.height = static_cast<int>(header.height);
+    out.gpuWidth = static_cast<int>(header.gpuWidth);
+    out.gpuHeight = static_cast<int>(header.gpuHeight);
+    if (luminance)
+        *luminance = header.luminance;
+    return true;
+}
+
 bool loadBc7FileFromDisk(const std::string& cachePath, std::uint64_t sourceSize,
                          std::uint32_t sourceHash, steamgriddb::artwork::CompressedImage& out,
                          float* luminance) {
@@ -455,6 +509,8 @@ bool loadBc7FileFromDisk(const std::string& cachePath, std::uint64_t sourceSize,
     out.gpuHeight = static_cast<int>(header.gpuHeight);
     if (luminance)
         *luminance = header.luminance;
+    if (sourceSize != 0)
+        snapshotBc7(cachePath, header, out.blocks);
     const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::steady_clock::now() - started).count();
     DebugLog::log("[steamgriddb-ui] bc7 cache hit path=%s %dx%d bytes=%llu read=%ldms",
@@ -548,6 +604,19 @@ public:
             compressed.gpuWidth, compressed.gpuHeight, compressed.format);
         if (expected == 0 || compressed.blocks.size() != expected)
             return;
+        if (sourceSize != 0 && switchu::return_snapshot::active()) {
+            Bc7CacheHeader header;
+            header.width = static_cast<std::uint32_t>(compressed.width);
+            header.height = static_cast<std::uint32_t>(compressed.height);
+            header.gpuWidth = static_cast<std::uint32_t>(compressed.gpuWidth);
+            header.gpuHeight = static_cast<std::uint32_t>(compressed.gpuHeight);
+            header.format = static_cast<std::uint32_t>(compressed.format);
+            header.sourceHash = sourceHash;
+            header.sourceSize = sourceSize;
+            header.payloadSize = expected;
+            header.luminance = luminance;
+            snapshotBc7(cachePath, header, compressed.blocks);
+        }
 
         std::lock_guard<std::mutex> lock(m_mutex);
         if (m_stop)
@@ -574,6 +643,8 @@ public:
             return;
         if (m_bytes + compressed.blocks.size() > kBc7QueueMaxBytes)
             return; // Rebuilt on a later visit.
+        if (!switchu::return_snapshot::active())
+            switchu::return_snapshot::invalidateKnown(cachePath);
 
         auto write = std::make_shared<Bc7Write>();
         write->cachePath = cachePath;
@@ -620,6 +691,7 @@ public:
     }
 
     void drop(const std::string& prefix) {
+        switchu::return_snapshot::invalidate(prefix);
         std::lock_guard<std::mutex> lock(m_mutex);
         for (auto it = m_queue.begin(); it != m_queue.end();) {
             if (startsWith((*it)->cachePath, prefix)) {
@@ -733,6 +805,8 @@ bool loadBc7File(const std::string& cachePath, std::uint64_t sourceSize,
                  float* luminance) {
     noteCacheActivity();
     if (bc7Writer().tryGet(cachePath, sourceSize, sourceHash, out, luminance))
+        return true;
+    if (sourceSize != 0 && loadBc7FromSnapshot(cachePath, sourceSize, sourceHash, out, luminance))
         return true;
     if (loadBc7FileFromDisk(cachePath, sourceSize, sourceHash, out, luminance))
         return true;

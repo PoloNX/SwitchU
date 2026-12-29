@@ -24,6 +24,8 @@ std::vector<Entry> themePackageEntries(const std::vector<ThemePreset>& presets);
 
 /// Built-ins first, then theme fonts sorted by label.
 std::vector<Entry> buildEntries(const std::vector<ThemePreset>& presets);
+// Seed the theme-font cache with a scan done on a worker thread.
+void primeThemeFonts(const std::vector<ThemePreset>& presets, std::vector<Entry> themeFonts);
 
 int indexForId(const std::vector<Entry>& entries, const std::string& id);
 
