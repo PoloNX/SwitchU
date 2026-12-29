@@ -1838,13 +1838,13 @@ void WiiUMenuApp::fillFolderOptionsInfo(FolderOptionsScreen::FolderInfo& info,
     info.styleIndex = switchu::folders::normalizeFolderStyle(m_config.folderStyle);
     info.defaultViewIndex = std::clamp(m_config.folderDefaultView, 0, 2);
     info.showCover = m_config.folderShowCover;
+    info.cover = nullptr;
     const auto tile = gameGridSize(pseudo, AppLayoutMode::Grid);
     info.tileSizeIndex = steamgriddb::slots::sizeIndexForSpan(tile.columns, tile.rows);
     info.art = buildArtworkState(pseudo, info.tileSizeIndex);
     info.overrideTitleHeroes = folder.overrideTitleHeroes && info.art.hasHero;
-    const std::uint64_t coverTitleId = resolveFolderCoverTitleId(
+    m_folderOptionsCoverTitleId = resolveFolderCoverTitleId(
         folder, preferSingleRowPosters());
-    info.cover = folderCoverTexture(coverTitleId, preferSingleRowPosters());
 }
 
 void WiiUMenuApp::refreshGameOptionsHeaderIcon(std::uint64_t titleId) {
@@ -1926,7 +1926,10 @@ void WiiUMenuApp::refreshArtworkOptions(std::uint64_t titleId) {
             if (const auto* folder = m_folderStore.find(m_folderOptionsId)) {
                 FolderOptionsScreen::FolderInfo info;
                 fillFolderOptionsInfo(info, *folder, titleId);
+                refreshFolderOptionsHeaderIcon();
+                info.cover = m_folderOptionsHeaderIcon.get();
                 m_folderOptions->setFolder(info);
+                m_folderOptions->setCoverTexture(m_folderOptionsHeaderIcon.get());
             }
         }
         return;
@@ -3142,6 +3145,7 @@ void WiiUMenuApp::createAutoThemeScreen() {
 }
 
 void WiiUMenuApp::openAutoThemeSettings() {
+    ensureAllThemePresets();
     createAutoThemeScreen();
     if (!m_autoThemeScreen) return;
 
@@ -3413,7 +3417,9 @@ void WiiUMenuApp::createThemeShop() {
     m_themeShop->setCustomizeBackgroundOverrideState(m_config.customizeBackgroundOverride);
     m_themeShop->setCustomizePaletteOverrideState(m_config.customizePaletteOverride);
     m_themeShop->setCustomizePageState(m_config.rememberedCustomizePage);
-    refreshCustomizeThemeShopState();
+    // Opening the shop refreshes this, so keep it off the HOME return path.
+    if (m_deferredInitialAssetFrames == 0)
+        refreshCustomizeThemeShopState();
     m_themeShop->setThemeMusicOverrideState(m_config.themeMusicOverride);
     m_themeShop->setThemeMusicAddToPlaylistState(m_config.themeMusicAddToPlaylist);
     m_themeShop->setThemeMusicPlayOnApplyState(m_config.themeMusicPlayOnApply);
@@ -4066,7 +4072,99 @@ std::string themePresetFingerprint() {
 
 } // namespace
 
+void WiiUMenuApp::loadStartupThemePresets() {
+    const auto started = std::chrono::steady_clock::now();
+    std::vector<ThemePreset> presets = ThemePreset::builtInPresets();
+    auto userPresets = ThemePreset::loadUserPresets();
+    presets.insert(presets.end(), userPresets.begin(), userPresets.end());
+
+    std::vector<std::string> wanted{m_config.themePreset};
+    if (m_config.autoThemeMode == "manual" || m_config.autoThemeMode == "geo") {
+        wanted.push_back(m_config.autoThemeDayPreset);
+        wanted.push_back(m_config.autoThemeNightPreset);
+    }
+    bool complete = true;
+    for (const std::string& id : wanted) {
+        if (id.empty())
+            continue;
+        const bool known = std::any_of(presets.begin(), presets.end(),
+            [&](const ThemePreset& p) { return p.id == id || p.name == id; });
+        if (known)
+            continue;
+        ThemePreset preset;
+        if (!ThemePreset::loadInstalledPackage(id, preset)) {
+            complete = false;
+            break;
+        }
+        presets.push_back(std::move(preset));
+    }
+
+    // A font picked from another theme needs that theme's package.
+    auto fontKnown = [&](const std::string& fontId) {
+        if (fontId.empty())
+            return true;
+        const auto entries = switchu::lockfonts::buildEntries(presets);
+        return std::any_of(entries.begin(), entries.end(),
+            [&](const switchu::lockfonts::Entry& e) { return e.id == fontId; });
+    };
+    if (complete && !fontKnown(m_config.lockScreenClockFont))
+        complete = false;
+    if (complete && m_config.customizeBackgroundOverride
+        && !fontKnown(themeshop::customize::loadUiFontId()))
+        complete = false;
+    // The audio worker only consults the preset list for package sound that
+    // is not found in its own install folder.
+    if (complete && m_config.soundPreset.rfind("package:", 0) == 0
+        && resolveThemeSoundBase(ThemePreset::resolveInstalledThemePath(m_config.soundPreset)).empty())
+        complete = false;
+
+    if (!complete) {
+        reloadThemePresets();
+        return;
+    }
+    m_allPresets = std::move(presets);
+    m_themePresetFingerprint.clear();
+    m_themePresetsPartial = true;
+    refreshLockClockFontEntries();
+    DebugLog::log("[return] startup themes count=%zu in %ldms", m_allPresets.size(),
+                  static_cast<long>(std::chrono::duration_cast<std::chrono::milliseconds>(
+                      std::chrono::steady_clock::now() - started).count()));
+}
+
+void WiiUMenuApp::pollThemePresetScan() {
+    if (!m_themePresetScanFuture.valid()
+        || m_themePresetScanFuture.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+        return;
+    ensureAllThemePresets();
+}
+
+void WiiUMenuApp::ensureAllThemePresets() {
+    if (!m_themePresetsPartial)
+        return;
+    if (!m_themePresetScanFuture.valid() || !m_themePresetScan) {
+        reloadThemePresets();
+        return;
+    }
+    try {
+        m_themePresetScanFuture.get();
+    } catch (...) {
+        reloadThemePresets();
+        return;
+    }
+    auto scan = std::move(m_themePresetScan);
+    m_allPresets = std::move(scan->presets);
+    m_themePresetFingerprint = std::move(scan->fingerprint);
+    m_themePresetsPartial = false;
+    switchu::lockfonts::primeThemeFonts(m_allPresets, std::move(scan->themeFonts));
+    refreshLockClockFontEntries();
+    DebugLog::log("[return] all themes ready count=%zu", m_allPresets.size());
+}
+
 void WiiUMenuApp::reloadThemePresets() {
+    m_themePresetsPartial = false;
+    m_themePresetScan.reset();
+    if (m_themePresetScanFuture.valid())
+        m_themePresetScanFuture = {};
     const std::string fingerprint = themePresetFingerprint();
     if (!m_allPresets.empty() && fingerprint == m_themePresetFingerprint)
         return;
@@ -4620,6 +4718,23 @@ void WiiUMenuApp::warmThemeShopScan() {
     if (m_themeShopScanWarmStarted)
         return;
     m_themeShopScanWarmStarted = true;
+    if (m_themePresetsPartial) {
+        m_themePresetScan = std::make_shared<ThemePresetScan>();
+        m_themePresetScanFuture = m_threadPool.submit(
+            [state = m_themePresetScan, builtIns = ThemePreset::builtInPresets()]() {
+            ThemePresetScan& scan = *state;
+            scan.fingerprint = themePresetFingerprint();
+            scan.presets = builtIns;
+            auto userPresets = ThemePreset::loadUserPresets();
+            auto installed = ThemePreset::loadInstalledPackages();
+            scan.presets.insert(scan.presets.end(), userPresets.begin(), userPresets.end());
+            scan.presets.insert(scan.presets.end(), installed.begin(), installed.end());
+            scan.themeFonts = switchu::lockfonts::themePackageEntries(scan.presets);
+        });
+        // Warm the shop scan on a later tick, once the full list is in.
+        m_themeShopScanWarmStarted = false;
+        return;
+    }
     (void)m_threadPool.submit([presets = m_allPresets]() {
         const auto t0 = std::chrono::steady_clock::now();
         for (const auto& preset : presets)
@@ -4972,6 +5087,7 @@ void WiiUMenuApp::refreshThemeShopIconPackEntries() {
 
 void WiiUMenuApp::refreshThemeShopState(bool rebuildTab, bool forceEntries) {
     if (!m_themeShop) return;
+    ensureAllThemePresets();
     PerfProbe probeTotal("themeshop.refreshState total", 15);
 
     ThemePreset* activePreset = findPresetPtr(m_activePresetName);
@@ -5104,6 +5220,11 @@ void WiiUMenuApp::activateThemePreset(ThemePreset* preset, bool applyBundledSoun
     if (!preset) return;
 
     const std::string presetRef = preset->id.empty() ? preset->name : preset->id;
+    if (m_themePresetsPartial) {
+        ensureAllThemePresets();
+        preset = findPresetPtr(presetRef);
+        if (!preset) return;
+    }
     DebugLog::log("[theme-apply] begin preset=%s name=%s source=%s installPath=%s applyBundledSound=%d soundPreset=%s",
                   presetRef.c_str(),
                   preset->name.c_str(),
@@ -5315,6 +5436,7 @@ void WiiUMenuApp::evaluateAutoTheme(bool force) {
     if (*desired == m_activePresetName)
         return;
 
+    ensureAllThemePresets();
     ThemePreset* preset = findPresetPtr(*desired);
     if (!preset) {
         DebugLog::log("[auto-theme] target preset not found: %s", desired->c_str());
@@ -6103,14 +6225,16 @@ void WiiUMenuApp::applyThemeResources(const ThemePreset& preset) {
     }
 
     if (gameCardNeedsReload) {
-        bool gameCardLoaded = gameCardExists && m_gameCardTex.loadFromFile(gpu, ren, gameCardPath);
+        bool gameCardLoaded = gameCardExists
+            && switchu::icons::loadPlainTexture(m_gameCardTex, gpu, ren, gameCardPath);
         DebugLog::log("[theme-apply] gamecard icon: path=%s exists=%d reloaded=%d loaded=%d",
                       safeLogPath(gameCardPath),
                       gameCardExists ? 1 : 0,
                       1,
                       gameCardLoaded ? 1 : 0);
         if (!gameCardLoaded) {
-            gameCardLoaded = m_gameCardTex.loadFromFile(gpu, ren, defaultGameCardPath);
+            gameCardLoaded = switchu::icons::loadPlainTexture(m_gameCardTex, gpu, ren,
+                                                              defaultGameCardPath);
             DebugLog::log("[theme-apply] gamecard fallback: path=%s loaded=%d",
                           defaultGameCardPath.c_str(),
                           gameCardLoaded ? 1 : 0);
@@ -6492,6 +6616,7 @@ ThemePreset* WiiUMenuApp::findPresetPtr(const std::string& name) {
 }
 
 void WiiUMenuApp::deletePreset(const std::string& presetId) {
+    ensureAllThemePresets();
     ThemePreset* preset = findPresetPtr(presetId);
     if (!preset) return;
 
@@ -6943,8 +7068,6 @@ void WiiUMenuApp::syncColourIconContrast() {
         }
         if (m_deferredInitialAssetFrames == 0)
             reloadSidebarIcons();
-        else
-            syncSideRailTitleIcons();
         m_sidebar.setColourIconContrast(adaptColour);
         if (m_layoutFlip)
             m_layoutFlip->setColourIconContrast(adaptColour);

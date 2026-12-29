@@ -1,5 +1,7 @@
 #include "IconPackManager.hpp"
 #include "widgets/AdaptiveIconLoad.hpp"
+#include "core/ReturnSnapshot.hpp"
+#include <unordered_map>
 
 #include <nxui/core/ImageDecode.hpp>
 #include <nxui/third_party/stb/stb_image.h>
@@ -181,30 +183,57 @@ std::string packDirectory(const std::string& assetsBase, const std::string& pack
     return join(iconsRoot(assetsBase), id);
 }
 
+namespace {
+std::string resolveGlyphPathUncached(const std::string& assetsBase,
+                                     const std::string& packId,
+                                     const std::string& fileName);
+std::mutex g_glyphMemoMutex;
+std::unordered_map<std::string, std::string> g_glyphMemo;
+}
+
 std::string resolveGlyphPath(const std::string& assetsBase,
                              const std::string& packId,
                              const std::string& fileName) {
+    if (!switchu::return_snapshot::active())
+        return resolveGlyphPathUncached(assetsBase, packId, fileName);
+    const std::string key = assetsBase + "|" + packId + "|" + fileName;
+    {
+        std::lock_guard<std::mutex> lock(g_glyphMemoMutex);
+        auto it = g_glyphMemo.find(key);
+        if (it != g_glyphMemo.end())
+            return it->second;
+    }
+    std::string path = resolveGlyphPathUncached(assetsBase, packId, fileName);
+    std::lock_guard<std::mutex> lock(g_glyphMemoMutex);
+    g_glyphMemo[key] = path;
+    return path;
+}
+
+namespace {
+bool glyphExists(const std::string& dir, const std::string& fileName) {
+    const std::string path = join(dir, fileName);
+    if (switchu::return_snapshot::active())
+        return switchu::return_snapshot::fileStamp(path) != 0;
+    return pathExists(path);
+}
+
+std::string resolveGlyphPathUncached(const std::string& assetsBase,
+                                     const std::string& packId,
+                                     const std::string& fileName) {
     const std::string dir = resolvePackIconsDirectory(assetsBase, packId);
-    if (!dir.empty()) {
-        const std::string packPath = join(dir, fileName);
-        if (pathExists(packPath))
-            return packPath;
+    if (!dir.empty() && glyphExists(dir, fileName))
+        return join(dir, fileName);
+    if (packId != kDefaultPackId || isThemePackId(packId)) {
+        const std::string fallbackDir = packDirectory(assetsBase, kDefaultPackId);
+        if (glyphExists(fallbackDir, fileName))
+            return join(fallbackDir, fileName);
     }
-    if (packId != kDefaultPackId && !isThemePackId(packId)) {
-        const std::string fallback = join(packDirectory(assetsBase, kDefaultPackId), fileName);
-        if (pathExists(fallback))
-            return fallback;
-    }
-    if (isThemePackId(packId)) {
-        const std::string fallback = join(packDirectory(assetsBase, kDefaultPackId), fileName);
-        if (pathExists(fallback))
-            return fallback;
-    }
-    const std::string legacy = join(iconsRoot(assetsBase), fileName);
-    if (pathExists(legacy))
-        return legacy;
+    const std::string root = iconsRoot(assetsBase);
+    if (glyphExists(root, fileName))
+        return join(root, fileName);
     return {};
 }
+} // namespace
 
 std::string displayNameForPack(const std::string& packId) {
     if (packId.empty() || packId == kDefaultPackId)
@@ -394,7 +423,28 @@ void invalidateThemePackDiscovery() {
 }
 
 
+namespace {
+std::string resolvePackIconsDirectoryUncached(const std::string& assetsBase, const std::string& packId);
+}
+
 std::string resolvePackIconsDirectory(const std::string& assetsBase, const std::string& packId) {
+    if (!switchu::return_snapshot::active())
+        return resolvePackIconsDirectoryUncached(assetsBase, packId);
+    const std::string key = "dir|" + assetsBase + "|" + packId;
+    {
+        std::lock_guard<std::mutex> lock(g_glyphMemoMutex);
+        auto it = g_glyphMemo.find(key);
+        if (it != g_glyphMemo.end())
+            return it->second;
+    }
+    std::string dir = resolvePackIconsDirectoryUncached(assetsBase, packId);
+    std::lock_guard<std::mutex> lock(g_glyphMemoMutex);
+    g_glyphMemo[key] = dir;
+    return dir;
+}
+
+namespace {
+std::string resolvePackIconsDirectoryUncached(const std::string& assetsBase, const std::string& packId) {
     const std::string id = packId.empty() ? kDefaultPackId : packId;
     if (isThemePackId(id)) {
         const std::string folder = themeFolderFromPackId(id);
@@ -423,6 +473,7 @@ std::string resolvePackIconsDirectory(const std::string& assetsBase, const std::
     const std::string sdDir = join(kInstalledPacksDir, id);
     return pathExists(sdDir) ? sdDir : std::string{};
 }
+} // namespace
 
 std::string ensurePackPreview(const std::string& packDir, const std::string& packId) {
     if (packDir.empty())

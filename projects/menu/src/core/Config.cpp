@@ -96,7 +96,14 @@ bool AppConfig::load() {
     readJsonOpt(j, "separatePortraitLayout", separatePortraitLayout);
     readJsonOpt(j, "albumAction", albumAction);
     albumAction = std::clamp(albumAction, 0, 3);
+    readJsonOpt(j, "configSchemaVersion", configSchemaVersion);
     readJsonOpt(j, "fastCloseSoftware", fastCloseSoftware);
+    constexpr int kConfigSchemaCurrent = 2;
+    if (configSchemaVersion < kConfigSchemaCurrent) {
+        fastCloseSoftware = true;
+        configSchemaVersion = kConfigSchemaCurrent;
+        migrationSavePending = true;
+    }
     readJsonOpt(j, "launchAnimationStyle", launchAnimationStyle);
     launchAnimationStyle = std::clamp(launchAnimationStyle, 0, 1);
     readJsonOpt(j, "folderListSort", folderListSort);
@@ -365,6 +372,7 @@ bool AppConfig::save() const {
         homeOrientationCycle, homeOrientation, homeOrientationButton));
     j["separatePortraitLayout"] = separatePortraitLayout;
     j["albumAction"] = std::clamp(albumAction, 0, 3);
+    j["configSchemaVersion"] = configSchemaVersion;
     j["fastCloseSoftware"] = fastCloseSoftware;
     j["launchAnimationStyle"] = std::clamp(launchAnimationStyle, 0, 1);
     j["folderListSort"] = std::clamp(folderListSort, 0, 5);

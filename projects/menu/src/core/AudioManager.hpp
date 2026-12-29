@@ -124,6 +124,7 @@ public:
     /// No-ops while warm-up frames remain or nothing is pending.
     void updateDeferredSeek();
     bool hasDeferredSeek() const { return m_deferredSeekSeconds >= 0.f; }
+    bool seekInProgress() const { return m_deferredSeekSeconds >= 0.f || m_seekWorkerActive; }
 
     /// Current track's playlist key, or empty if none.
     std::string currentTrackKey() const;

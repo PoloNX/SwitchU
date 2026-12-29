@@ -865,6 +865,31 @@ std::vector<ThemePreset> ThemePreset::loadInstalledPackages() {
     return result;
 }
 
+bool ThemePreset::loadInstalledPackage(const std::string& id, ThemePreset& out) {
+    constexpr const char* kPrefix = "package:";
+    if (id.rfind(kPrefix, 0) != 0)
+        return false;
+    const std::string dirName = id.substr(std::strlen(kPrefix));
+    if (dirName.empty() || dirName == "." || dirName == ".."
+        || dirName.find_first_of("/\\:") != std::string::npos
+        || isReservedBuiltInThemeFolder(dirName))
+        return false;
+    for (const char* root : {kShopThemesDir, kManualThemesDir}) {
+        const std::string installDir = std::string(root) + "/" + dirName;
+        ThemePreset preset;
+        if (!loadThemePresetFromManifest(installDir + "/theme.json",
+                                         ThemePresetSource::InstalledPackage,
+                                         dirName, nxui::ThemeMode::Dark,
+                                         installDir, preset))
+            continue;
+        if (preset.id != id)
+            return false;
+        out = std::move(preset);
+        return true;
+    }
+    return false;
+}
+
 std::string ThemePreset::resolveInstalledThemePath(const std::string& packageOrSlug) {
     std::string slug = packageOrSlug;
     constexpr const char* kPrefix = "package:";

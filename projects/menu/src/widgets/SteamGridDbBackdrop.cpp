@@ -729,27 +729,79 @@ void SteamGridDbBackdrop::startPendingDecode(std::uint64_t heroTitleId,
             // Fixed canvases let both double-buffer slots reuse their existing
             // MemBlocks. Per-title fill/focus come from metadata.json
             // (Customize Hero); default is center fill.
-            state->artwork.hero = decodeImage(
-                SteamGridDbManager::heroPath(heroTitleId), heroW, heroH,
-                presentation.fill, presentation.focusX, presentation.focusY,
-                presentation.activeZoom());
-            if (blur > 0 && !state->cancelled.load())
-                blurHero(state->artwork.hero, blur);
-            if (!state->cancelled.load())
-                state->artwork.heroLuminance = sampleLuminance(state->artwork.hero);
-            if (!state->cancelled.load() && !state->artwork.hero.rgba.empty()) {
-                state->artwork.heroCompressed = steamgriddb::artwork::compressRgba(
-                    state->artwork.hero.rgba.data(),
-                    state->artwork.hero.width, state->artwork.hero.height);
+            const std::string heroPath = SteamGridDbManager::heroPath(heroTitleId);
+            bool heroReady = false;
+            if (blur <= 0) {
+                float luminance = -1.f;
+                state->artwork.heroCompressed = steamgriddb::artwork::loadCompressed(
+                    heroPath, heroW, heroH, presentation.fill, presentation.focusX,
+                    presentation.focusY, presentation.activeZoom(), &luminance);
+                if (!state->artwork.heroCompressed.blocks.empty() && luminance >= 0.f) {
+                    state->artwork.hero.width = state->artwork.heroCompressed.width;
+                    state->artwork.hero.height = state->artwork.heroCompressed.height;
+                    state->artwork.heroLuminance = luminance;
+                    heroReady = true;
+                } else if (!state->artwork.heroCompressed.blocks.empty()) {
+                    // Sidecar predates luminance; sample from RGBA then restamp.
+                    state->artwork.hero = decodeImage(
+                        heroPath, heroW, heroH,
+                        presentation.fill, presentation.focusX, presentation.focusY,
+                        presentation.activeZoom());
+                    if (!state->artwork.hero.rgba.empty()) {
+                        state->artwork.heroLuminance = sampleLuminance(state->artwork.hero);
+                        steamgriddb::artwork::persistCompressed(
+                            heroPath, heroW, heroH, presentation.fill,
+                            presentation.focusX, presentation.focusY,
+                            presentation.activeZoom(),
+                            state->artwork.heroCompressed,
+                            state->artwork.heroLuminance);
+                        heroReady = true;
+                    }
+                }
+            }
+            if (!heroReady) {
+                state->artwork.hero = decodeImage(
+                    heroPath, heroW, heroH,
+                    presentation.fill, presentation.focusX, presentation.focusY,
+                    presentation.activeZoom());
+                if (blur > 0 && !state->cancelled.load())
+                    blurHero(state->artwork.hero, blur);
+                if (!state->cancelled.load())
+                    state->artwork.heroLuminance = sampleLuminance(state->artwork.hero);
+                if (!state->cancelled.load() && !state->artwork.hero.rgba.empty()) {
+                    state->artwork.heroCompressed = steamgriddb::artwork::compressRgba(
+                        state->artwork.hero.rgba.data(),
+                        state->artwork.hero.width, state->artwork.hero.height);
+                    if (blur <= 0 && !state->artwork.heroCompressed.blocks.empty()) {
+                        steamgriddb::artwork::persistCompressed(
+                            heroPath, heroW, heroH, presentation.fill,
+                            presentation.focusX, presentation.focusY,
+                            presentation.activeZoom(),
+                            state->artwork.heroCompressed,
+                            state->artwork.heroLuminance);
+                    }
+                }
             }
         }
         if (!state->cancelled.load() && logoTitleId != 0) {
-            state->artwork.logo = decodeImage(
-                SteamGridDbManager::logoPath(logoTitleId), 384, 192, false);
-            if (!state->cancelled.load() && !state->artwork.logo.rgba.empty()) {
-                state->artwork.logoCompressed = steamgriddb::artwork::compressRgba(
-                    state->artwork.logo.rgba.data(),
-                    state->artwork.logo.width, state->artwork.logo.height);
+            const std::string logoPath = SteamGridDbManager::logoPath(logoTitleId);
+            state->artwork.logoCompressed = steamgriddb::artwork::loadCompressed(
+                logoPath, 384, 192, false);
+            if (!state->artwork.logoCompressed.blocks.empty()) {
+                state->artwork.logo.width = state->artwork.logoCompressed.width;
+                state->artwork.logo.height = state->artwork.logoCompressed.height;
+            } else {
+                state->artwork.logo = decodeImage(logoPath, 384, 192, false);
+                if (!state->cancelled.load() && !state->artwork.logo.rgba.empty()) {
+                    state->artwork.logoCompressed = steamgriddb::artwork::compressRgba(
+                        state->artwork.logo.rgba.data(),
+                        state->artwork.logo.width, state->artwork.logo.height);
+                    if (!state->artwork.logoCompressed.blocks.empty()) {
+                        steamgriddb::artwork::persistCompressed(
+                            logoPath, 384, 192, false, 0.5f, 0.5f, 1.f,
+                            state->artwork.logoCompressed);
+                    }
+                }
             }
         }
         state->artwork.decodeMilliseconds = std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -852,14 +904,18 @@ void SteamGridDbBackdrop::onUpdate(float dt) {
                           static_cast<unsigned long long>(state->artwork.titleId),
                           static_cast<unsigned long long>(state->artwork.logoTitleId),
                           state->artwork.decodeMilliseconds,
-                          state->artwork.hero.rgba.empty() ? 0 : 1,
+                          (state->artwork.hero.rgba.empty()
+                           && state->artwork.heroCompressed.blocks.empty()) ? 0 : 1,
                           state->artwork.hero.width, state->artwork.hero.height,
                           m_heroBlur,
-                          state->artwork.logo.rgba.empty() ? 0 : 1,
+                          (state->artwork.logo.rgba.empty()
+                           && state->artwork.logoCompressed.blocks.empty()) ? 0 : 1,
                           state->artwork.portrait ? 1 : 0);
             const bool hasArtwork = state->artwork.logoOnly
                                  || !state->artwork.hero.rgba.empty()
-                                 || !state->artwork.logo.rgba.empty();
+                                 || !state->artwork.heroCompressed.blocks.empty()
+                                 || !state->artwork.logo.rgba.empty()
+                                 || !state->artwork.logoCompressed.blocks.empty();
             if (hasArtwork) {
                 m_readyArtwork = std::move(state->artwork);
                 m_uploadStage = 0;
@@ -873,7 +929,9 @@ void SteamGridDbBackdrop::onUpdate(float dt) {
         } else if (state && !state->cancelled.load()
                    && !state->artwork.logoOnly
                    && (!state->artwork.hero.rgba.empty()
-                       || !state->artwork.logo.rgba.empty())
+                       || !state->artwork.heroCompressed.blocks.empty()
+                       || !state->artwork.logo.rgba.empty()
+                       || !state->artwork.logoCompressed.blocks.empty())
                    && (std::find(m_preloadTitleIds.begin(), m_preloadTitleIds.end(),
                                  state->artwork.titleId) != m_preloadTitleIds.end()
                        // Opposite-orientation warm for the focused title.
@@ -882,10 +940,12 @@ void SteamGridDbBackdrop::onUpdate(float dt) {
             DebugLog::log("[steamgriddb-ui] prefetched title=%016llX in %ldms hero=%d %dx%d blur=%d logo=%d portrait=%d",
                           static_cast<unsigned long long>(state->artwork.titleId),
                           state->artwork.decodeMilliseconds,
-                          state->artwork.hero.rgba.empty() ? 0 : 1,
+                          (state->artwork.hero.rgba.empty()
+                           && state->artwork.heroCompressed.blocks.empty()) ? 0 : 1,
                           state->artwork.hero.width, state->artwork.hero.height,
                           m_heroBlur,
-                          state->artwork.logo.rgba.empty() ? 0 : 1,
+                          (state->artwork.logo.rgba.empty()
+                           && state->artwork.logoCompressed.blocks.empty()) ? 0 : 1,
                           state->artwork.portrait ? 1 : 0);
             m_decodedCache.erase(
                 std::remove_if(m_decodedCache.begin(), m_decodedCache.end(),
@@ -902,7 +962,9 @@ void SteamGridDbBackdrop::onUpdate(float dt) {
                    && std::find(m_preloadTitleIds.begin(), m_preloadTitleIds.end(),
                                 state->artwork.titleId) != m_preloadTitleIds.end()
                    && state->artwork.hero.rgba.empty()
-                   && state->artwork.logo.rgba.empty()) {
+                   && state->artwork.heroCompressed.blocks.empty()
+                   && state->artwork.logo.rgba.empty()
+                   && state->artwork.logoCompressed.blocks.empty()) {
             if (std::find(m_missingArtworkTitleIds.begin(),
                           m_missingArtworkTitleIds.end(), state->artwork.titleId)
                 == m_missingArtworkTitleIds.end()) {
@@ -926,9 +988,11 @@ void SteamGridDbBackdrop::onUpdate(float dt) {
             // scrubbing flash the shared folder hero.
             auto& target = m_sets[m_current];
             if (m_uploadStage == 0) {
-                if (!decoded.logo.rgba.empty()) {
+                if (!decoded.logo.rgba.empty()
+                    || !decoded.logoCompressed.blocks.empty()) {
                     target.hasLogo = steamgriddb::artwork::uploadFacePreferCompressed(
-                        target.logo, m_gpu, m_renderer, decoded.logo.rgba.data(),
+                        target.logo, m_gpu, m_renderer,
+                        decoded.logo.rgba.empty() ? nullptr : decoded.logo.rgba.data(),
                         decoded.logo.width, decoded.logo.height,
                         decoded.logoCompressed, "backdrop-logo", decoded.logoTitleId);
                 } else {
@@ -965,18 +1029,22 @@ void SteamGridDbBackdrop::onUpdate(float dt) {
             }
             target.portrait = decoded.portrait;
             target.logoTitleId = decoded.logoTitleId;
-            target.hasHero = !decoded.hero.rgba.empty()
+            target.hasHero = (!decoded.hero.rgba.empty()
+                || !decoded.heroCompressed.blocks.empty())
                 && steamgriddb::artwork::uploadFacePreferCompressed(
-                    target.hero, m_gpu, m_renderer, decoded.hero.rgba.data(),
+                    target.hero, m_gpu, m_renderer,
+                    decoded.hero.rgba.empty() ? nullptr : decoded.hero.rgba.data(),
                     decoded.hero.width, decoded.hero.height,
                     decoded.heroCompressed, "backdrop-hero", decoded.titleId);
             target.heroLuminance = target.hasHero ? decoded.heroLuminance : -1.f;
             decoded.hero.rgba.clear();
             decoded.heroCompressed.blocks.clear();
         } else if (m_uploadStage == 1) {
-            target.hasLogo = !decoded.logo.rgba.empty()
+            target.hasLogo = (!decoded.logo.rgba.empty()
+                || !decoded.logoCompressed.blocks.empty())
                 && steamgriddb::artwork::uploadFacePreferCompressed(
-                    target.logo, m_gpu, m_renderer, decoded.logo.rgba.data(),
+                    target.logo, m_gpu, m_renderer,
+                    decoded.logo.rgba.empty() ? nullptr : decoded.logo.rgba.data(),
                     decoded.logo.width, decoded.logo.height,
                     decoded.logoCompressed, "backdrop-logo", decoded.logoTitleId);
             decoded.logo.rgba.clear();

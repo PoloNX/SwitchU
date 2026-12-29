@@ -1827,7 +1827,10 @@ void ThemeShopScreen::updateCustomContent(float dt) {
     // off the Community tab (on-tab priming owns the visible shelf).
     ensureCommunityCatalogWarm();
     (void)pollCommunityCatalog();
-    if (!isCommunityTab())
+    // Icon Shop shares the Community preview cache. Warming theme covers
+    // while that shelf is up pushed ready entries over budget and trimmed
+    // the visible pack art every frame.
+    if (!isCommunityTab() && !isIconsTab())
         prefetchCommunityShelfNeighborhood();
 
     if (isCommunityTab()) {

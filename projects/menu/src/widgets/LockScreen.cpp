@@ -151,10 +151,20 @@ void LockScreen::loadPendingHero() {
         m_heroTex = nxui::Texture();
         m_hasHero = false;
     }
-    if (!m_gpu || !m_ren || m_pendingHero.empty()
-        || m_pendingHeroW <= 0 || m_pendingHeroH <= 0)
+    if (!m_gpu || !m_ren || m_pendingHeroW <= 0 || m_pendingHeroH <= 0)
         return;
-    if (m_pendingHero.size() != static_cast<size_t>(m_pendingHeroW) * m_pendingHeroH * 4u)
+    if (!m_pendingHeroCompressed.blocks.empty()) {
+        constexpr std::uint64_t kTextReserve = 6u * 1024u * 1024u;
+        if (m_gpu->imageMemoryAvailable()
+            <= kTextReserve + m_pendingHeroCompressed.blocks.size())
+            return;
+        m_hasHero = steamgriddb::artwork::uploadCompressedFace(
+            m_heroTex, *m_gpu, *m_ren, m_pendingHeroCompressed);
+        if (m_hasHero)
+            return;
+    }
+    if (m_pendingHero.empty()
+        || m_pendingHero.size() != static_cast<size_t>(m_pendingHeroW) * m_pendingHeroH * 4u)
         return;
     constexpr std::uint64_t kTextReserve = 6u * 1024u * 1024u;
     const int gpuW = (m_pendingHeroW + 3) & ~3;
@@ -224,6 +234,7 @@ void LockScreen::show(bool instant) {
     loadPendingIcon();
     m_pendingHero.clear();
     m_pendingHero.shrink_to_fit();
+    m_pendingHeroCompressed = {};
     m_pendingHeroW = 0;
     m_pendingHeroH = 0;
     m_pendingIcon.clear();

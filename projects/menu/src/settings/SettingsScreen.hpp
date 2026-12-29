@@ -279,7 +279,7 @@ private:
     int m_gridRows = 3;
     std::string m_uiLanguageOverride = "auto";
     bool m_clockUse12Hour = false;
-    bool m_fastCloseSoftware = false;
+    bool m_fastCloseSoftware = true;
     bool m_webClockSyncEnabled = false;
     bool m_checkForUpdatesEnabled = true;
     std::string m_dismissedUpdateVersion;

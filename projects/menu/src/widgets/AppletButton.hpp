@@ -61,6 +61,7 @@ public:
 
     /// Dim drop-target chrome for empty side-rail holes (no icon).
     void setEmptyHoleStyle(bool on);
+    bool isEmptyHole() const { return m_emptyHole; }
 
     /// Match GlossyIcon: green breathing ring + play badge while suspended.
     void setSuspended(bool suspended) { m_suspended = suspended; }

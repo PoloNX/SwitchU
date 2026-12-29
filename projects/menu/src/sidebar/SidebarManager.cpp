@@ -1046,6 +1046,8 @@ void SidebarManager::tryLoadAnimation(nxui::GpuDevice& gpu, nxui::Renderer& ren,
                                       const std::string& webpPath,
                                       AppletButton* button,
                                       nxui::Texture* staticIcon) {
+    if (webpPath.empty())
+        return;
     AnimEntry entry;
     entry.button    = button;
     entry.staticTex = staticIcon;
