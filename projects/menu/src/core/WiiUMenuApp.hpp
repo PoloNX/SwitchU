@@ -287,6 +287,11 @@ private:
     void refreshRecentActivityDuration();
     void ensureRecentWidgetAssets(std::uint64_t titleId);
     void pollRecentWidgetAssets();
+    void ensureLockArtPrefetch();
+    void pollLockArtPrefetch();
+    void ensureLaunchExpandPrefetch();
+    void pollLaunchExpandPrefetch();
+    bool consumeLaunchExpandPrefetch(std::uint64_t titleId, const std::string& path);
     void syncRecentWidgetTextures();
     /// Queue tall/wide face decode. `forceReload` re-decodes even when a face
     /// is already resident (Tile Size change) without dropping the old GPU
@@ -386,6 +391,7 @@ private:
     // Re-push artwork rows to whichever options screen shows this title / folder.
     void refreshArtworkOptions(std::uint64_t titleId);
     void refreshGameOptionsHeaderIcon(std::uint64_t titleId);
+    void refreshFolderOptionsHeaderIcon();
     void onArtworkCropSaved(std::uint64_t titleId, bool posterPresentation = false,
                             bool railPresentation = false);
     void showArtworkToast(const std::string& msg, float seconds = 2.6f);
@@ -554,7 +560,7 @@ private:
     // one-folder-per-frame fill instead of stalling the view toggle.
     void applyFolderCoversToIcons(int centerIndex = -1, int radius = -1,
                                   bool allowColdLoad = true);
-    // FT light / Battery Saver: drop peeks/composites/covers on folder tiles.
+    // Battery Saver / Frame Tap reclaim: drop peeks/composites/covers.
     void clearFolderCoversForFrameTapLight();
     bool folderTileNeedsArt(int index) const;
     void markFolderCoverFilled(int index);
@@ -676,6 +682,9 @@ private:
     void pushGeoDisplayToScreen();
     void createControllerTest();
     void reloadThemePresets();
+    void loadStartupThemePresets();
+    void ensureAllThemePresets();
+    void pollThemePresetScan();
     // rebuildTab=false: update selection/tints without rebuildCurrentTab (Apply path).
     // forceEntries=false (Theme Shop open path) skips the SD-heavy theme / icon-pack
     // entry scans when nothing they depend on has changed since the last build.
@@ -912,6 +921,15 @@ private:
     nxui::ThemeMode          m_activeMode = nxui::ThemeMode::Light;
     std::vector<ThemePreset> m_allPresets;
     std::string              m_themePresetFingerprint;
+    // True while m_allPresets only holds the themes HOME needs at startup.
+    bool                     m_themePresetsPartial = false;
+    struct ThemePresetScan {
+        std::string fingerprint;
+        std::vector<ThemePreset> presets;
+        std::vector<switchu::lockfonts::Entry> themeFonts;
+    };
+    std::shared_ptr<ThemePresetScan> m_themePresetScan;
+    std::future<void>        m_themePresetScanFuture;
     ThemePreset              m_effectivePreset;
 
     std::shared_ptr<WaraWaraBackground> m_background;
@@ -938,6 +956,10 @@ private:
     /// Options header 1x1 face. Owned here so artwork-thumb rebuilds and
     /// streamer reloads cannot leave the chip pointing at a freed texture.
     std::unique_ptr<nxui::Texture> m_gameOptionsHeaderIcon;
+    /// Folder-options header cover. Owned here so folder-cover cache clears
+    /// cannot leave the preview pointing at a freed texture.
+    std::unique_ptr<nxui::Texture> m_folderOptionsHeaderIcon;
+    std::uint64_t m_folderOptionsCoverTitleId = 0;
     std::unique_ptr<nxui::Texture> m_customizeThumbs[4];
     std::string m_customizeThumbPaths[4];
     /// path + mtime/size fingerprint — same path with new bytes must reload.
@@ -1179,6 +1201,7 @@ private:
         std::uint32_t folderId = 0;
         switchu::folders::Folder folderSnapshot{};
         switchu::folders::peek_composite::BakedImage image;
+        steamgriddb::artwork::CompressedImage compressed;
         std::atomic<bool> cancelled{false};
         bool failed = false;
         long elapsedMs = 0;
@@ -1214,6 +1237,32 @@ private:
     std::shared_ptr<RecentWidgetAssetDecodeState> m_recentWidgetAssetReady;
     std::future<void> m_recentWidgetAssetFuture;
     int m_recentWidgetAssetUploadStage = 0;
+    struct LockArtPrefetchState {
+        std::uint64_t titleId = 0;
+        std::vector<std::uint8_t> hero;
+        steamgriddb::artwork::CompressedImage heroCompressed;
+        int heroW = 0;
+        int heroH = 0;
+        std::vector<std::uint8_t> icon;
+        int iconW = 0;
+        int iconH = 0;
+        std::atomic<bool> cancelled{false};
+        std::atomic<bool> done{false};
+    };
+    std::shared_ptr<LockArtPrefetchState> m_lockArtPrefetch;
+    std::future<void> m_lockArtPrefetchFuture;
+    struct LaunchExpandPrefetchState {
+        std::uint64_t titleId = 0;
+        std::string path;
+        std::vector<std::uint8_t> rgba;
+        steamgriddb::artwork::CompressedImage compressed;
+        int w = 0;
+        int h = 0;
+        std::atomic<bool> cancelled{false};
+        std::atomic<bool> done{false};
+    };
+    std::shared_ptr<LaunchExpandPrefetchState> m_launchExpandPrefetch;
+    std::future<void> m_launchExpandPrefetchFuture;
     struct GameArtworkTextures {
         std::unique_ptr<nxui::Texture> hero;
         std::unique_ptr<nxui::Texture> logo;
@@ -1245,6 +1294,9 @@ private:
         std::shared_ptr<GlossyIcon> icon;
     };
     std::unordered_map<std::uint64_t, RetainedImagePin> m_retainedImagePins;
+    // HOME tiles kept alive while a folder is open so close can put the same
+    // textured icons back instead of flashing an empty grid.
+    std::unordered_map<std::uint64_t, std::shared_ptr<GlossyIcon>> m_parkedHomeIcons;
     int m_widgetAssetPage = -1;
     bool m_widgetAssetsWereSliding = false;
     std::vector<std::uint8_t> m_widgetAssetCurrentScratch;
@@ -1395,6 +1447,11 @@ private:
     int  m_updateBootCheckDelayFrames = 0;
     int  m_updateBootInternetChecks = 0;
     bool m_deferredStaticTextures = false;
+    float m_returnSnapshotSettleSec = 0.f;
+    std::future<void> m_returnSnapshotSaveFuture;
+    bool  m_returnSnapshotSaveWaiting = false;
+    float m_returnSnapshotQuietSec = 0.f;
+    float m_returnSnapshotWaitSec = 0.f;
     int  m_deferredProfileFrames = 0;
     struct DeferredProfileList {
         std::vector<AccountUid> uids;

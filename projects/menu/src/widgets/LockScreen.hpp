@@ -6,6 +6,7 @@
 #include <nxui/core/Input.hpp>
 #include <nxui/Theme.hpp>
 #include <nxui/core/Texture.hpp>
+#include "steamgriddb/BlockCompress.hpp"
 #include <algorithm>
 #include <cstdint>
 #include <functional>
@@ -91,6 +92,14 @@ public:
         m_pendingHero = std::move(heroRgba);
         m_pendingHeroW = width;
         m_pendingHeroH = height;
+        m_pendingHeroCompressed = {};
+    }
+    void setGameArtCompressed(steamgriddb::artwork::CompressedImage compressed,
+                              int width, int height) {
+        m_pendingHeroCompressed = std::move(compressed);
+        m_pendingHero.clear();
+        m_pendingHeroW = width;
+        m_pendingHeroH = height;
     }
     /// Square title icon (decoded RGBA). Empty clears.
     void setGameIcon(std::vector<std::uint8_t> rgba, int width, int height) {
@@ -157,6 +166,7 @@ private:
 
     nxui::Texture m_heroTex;
     std::vector<std::uint8_t> m_pendingHero;
+    steamgriddb::artwork::CompressedImage m_pendingHeroCompressed;
     int m_pendingHeroW = 0;
     int m_pendingHeroH = 0;
     bool m_hasHero = false;

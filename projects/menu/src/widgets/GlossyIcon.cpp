@@ -632,8 +632,9 @@ bool GlossyIcon::pollWidgetImageAssetLoad(nxui::GpuDevice& gpu,
             return false;
         }
         auto texture = std::make_unique<nxui::Texture>();
-        if (!texture->loadFromPixels(gpu, renderer, state->rgba.data(),
-                                     state->width, state->height)
+        if (!steamgriddb::artwork::uploadRgbaBc7(
+                *texture, gpu, renderer, state->rgba.data(),
+                state->width, state->height, "widget")
             || !texture->valid())
             return false;
         m_widgetTexture = std::move(texture);

@@ -109,6 +109,9 @@ struct ThemePreset {
     static std::vector<ThemePreset> loadUserPresets();
 
     static std::vector<ThemePreset> loadInstalledPackages();
+    // Load one package whose folder matches its id. False means the caller
+    // should fall back to the full scan.
+    static bool loadInstalledPackage(const std::string& id, ThemePreset& out);
 
     // Resolve package:<slug> to an on-disk folder (config first, then switch).
     static std::string resolveInstalledThemePath(const std::string& packageOrSlug);

@@ -199,16 +199,12 @@ std::vector<Entry> themePackageEntries(const std::vector<ThemePreset>& presets) 
     return out;
 }
 
-std::vector<Entry> buildEntries(const std::vector<ThemePreset>& presets) {
-    std::vector<Entry> entries = builtinEntries();
-    // themePackageEntries walks every installed theme folder recursively
-    // looking for font files (140-190 ms on a stocked SD card, once at boot and
-    // again on every Theme Shop refresh). The result only depends on which
-    // themes are installed and which fonts they declare, so reuse it while that
-    // set is unchanged. The menu restarts on every HOME press, which also picks
-    // up fonts dropped into a theme folder by hand.
-    static std::string s_cacheKey;
-    static std::vector<Entry> s_cachedThemeFonts;
+namespace {
+std::string s_cacheKey;
+std::vector<Entry> s_cachedThemeFonts;
+bool s_cacheValid = false;
+
+std::string themeFontCacheKey(const std::vector<ThemePreset>& presets) {
     std::string key;
     for (const ThemePreset& preset : presets) {
         key += static_cast<char>('0' + static_cast<int>(preset.source));
@@ -219,7 +215,25 @@ std::vector<Entry> buildEntries(const std::vector<ThemePreset>& presets) {
         key += preset.fonts.smallPath;
         key += '\n';
     }
-    static bool s_cacheValid = false;
+    return key;
+}
+} // namespace
+
+void primeThemeFonts(const std::vector<ThemePreset>& presets, std::vector<Entry> themeFonts) {
+    s_cacheKey = themeFontCacheKey(presets);
+    s_cachedThemeFonts = std::move(themeFonts);
+    s_cacheValid = true;
+}
+
+std::vector<Entry> buildEntries(const std::vector<ThemePreset>& presets) {
+    std::vector<Entry> entries = builtinEntries();
+    // themePackageEntries walks every installed theme folder recursively
+    // looking for font files (140-190 ms on a stocked SD card, once at boot and
+    // again on every Theme Shop refresh). The result only depends on which
+    // themes are installed and which fonts they declare, so reuse it while that
+    // set is unchanged. The menu restarts on every HOME press, which also picks
+    // up fonts dropped into a theme folder by hand.
+    std::string key = themeFontCacheKey(presets);
     if (!s_cacheValid || s_cacheKey != key) {
         s_cachedThemeFonts = themePackageEntries(presets);
         s_cacheKey = std::move(key);

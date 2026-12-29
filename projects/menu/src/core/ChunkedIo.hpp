@@ -5,12 +5,10 @@
 #include <istream>
 #include <ostream>
 
-// The menu runs on a single fs session (__nx_fs_num_sessions = 1 in main.cpp),
-// so one large read or write on a worker holds the SD card for its whole
-// length and every UI-thread file access queues behind it: saving a 4.4 MB
-// SteamGridDB logo in one write froze the HOME menu for ~575 ms. Splitting
-// bulk transfers into chunks lets other requests in between, so the UI waits
-// for at most one chunk (a few ms).
+// Chunked SD transfers keep any one worker from holding a session for the
+// whole length of a multi-megabyte file. The menu opens 3 fs sessions
+// (__nx_fs_num_sessions in main.cpp, matching the libnx default); chunks
+// still help when all three are busy.
 namespace switchu::io {
 
 constexpr std::size_t kChunkBytes = 128 * 1024;

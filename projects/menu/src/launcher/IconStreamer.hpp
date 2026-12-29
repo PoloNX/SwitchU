@@ -11,6 +11,7 @@
 #include <functional>
 #include <future>
 #include <atomic>
+#include <unordered_map>
 
 class GlossyIcon;
 
@@ -33,6 +34,10 @@ public:
 
     // CPU-only helper. Safe on a ThreadPool worker; upload stays on the UI thread.
     static DecodedIcon decodeIconData(const std::vector<uint8_t>& data);
+    // Catalog JPEG/PNG face: prefer a BC7 sidecar, else decode + compress + persist.
+    static DecodedIcon decodeIconDataCached(std::uint64_t titleId,
+                                            const std::vector<uint8_t>& data,
+                                            const char* kind);
     // BC7-compress a decoded HOME face. Keeps RGBA for any later fallback.
     static void compressDecodedIcon(DecodedIcon& icon, std::uint64_t titleId,
                                     const char* kind);
@@ -156,6 +161,13 @@ public:
     // titles that still exist. This avoids tearing down the complete GPU icon
     // cache just because one application was installed or removed.
     void reconcileTitleIds(const std::vector<uint64_t>& titleIds);
+
+    // Folder open rebuilds the streamer onto folder titles and used to drop
+    // every HOME GPU face. Park those slots so close can restore them without
+    // a blank page while icons re-upload.
+    void parkBoundTextures();
+    void clearParkedTextures();
+    bool hasParkedTextures() const { return !m_parkedSlots.empty(); }
     void reconcileCatalog(IconStreamer&& catalog);
 
     int  iconCount()         const { return (int)m_appToSlot.size(); }
@@ -177,6 +189,8 @@ private:
     struct DecodeState {
         DecodedIcon decoded;
         bool failed = false;
+        bool poster = false;
+        bool largeSquare = false;
         std::atomic<bool> cancelled{false};
     };
 
@@ -201,6 +215,7 @@ private:
 
     struct ShadowPrefetchEntry {
         std::uint64_t titleId = 0;
+        bool poster = false;
         DecodedIcon decoded;
         std::unique_ptr<nxui::Texture> texture;
         bool failed = false;
@@ -215,13 +230,25 @@ private:
 
     void softInvalidateArt();
     bool isArtStale(int appIndex) const;
+    bool wantsPoster(uint64_t titleId) const;
 
     // Pool of reusable GPU textures.
     struct TexSlot {
         nxui::Texture texture;
         int appIndex = -1;   // which app currently occupies this slot (-1 = free)
+        // Art kind actually held by texture, so a model rebuild cannot keep a
+        // single-row poster inside a square grid cell.
+        bool poster = false;
+        bool largeSquare = false;
     };
     std::vector<std::unique_ptr<TexSlot>> m_pool;
+    struct ParkedSlot {
+        std::unique_ptr<TexSlot> slot;
+        std::vector<std::uint8_t> compressed;
+        bool stale = false;
+    };
+    std::unordered_map<std::uint64_t, ParkedSlot> m_parkedSlots;
+    bool m_parkedPreferPoster = false;
 
     // Maps app index → pool slot index (-1 = not loaded).
     std::vector<int> m_appToSlot;

@@ -73,6 +73,10 @@ bool loadMaybeAdaptiveIcon(nxui::Texture& out,
                            nxui::Texture* outContrastMask = nullptr,
                            const HslAdjust* hslAdjust = nullptr);
 
+// Same as Texture::loadFromFile, served from the HOME return snapshot when available.
+bool loadPlainTexture(nxui::Texture& out, nxui::GpuDevice& gpu, nxui::Renderer& ren,
+                      const std::string& path, int maxSide = 128);
+
 // Decide whether a colour icon should keep authored colours or force a
 // black/white silhouette against the current backdrop luminance.
 enum class ColourIconForce : std::uint8_t { None = 0, White, Black };

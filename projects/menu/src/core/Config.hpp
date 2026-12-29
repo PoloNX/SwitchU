@@ -81,9 +81,9 @@ struct AppConfig {
     // Album sidebar button default: 0 = Applet Mode, 1 = Full RAM, 2 = Show menu,
     // 3 = Nintendo Album.
     int   albumAction = 2;
-    // Close Software without leaving HOME. Off by default: the safe path exits
-    // the menu first. Fast close can freeze on some setups.
-    bool  fastCloseSoftware = false;
+    // Close Software without leaving HOME. On by default. Turn off for the
+    // safer path that exits the menu first, if fast close freezes on a setup.
+    bool  fastCloseSoftware = true;
     // 0 = current tile zoom, 1 = expand: fade the tile border and open the crop
     // into the source image. Default keeps the current launch.
     int   launchAnimationStyle = 0;
@@ -246,6 +246,9 @@ struct AppConfig {
     double      autoThemeGeoLat = 0.0;       // degrees, north positive
     double      autoThemeGeoLon = 0.0;       // degrees, east positive
     std::string autoThemeGeoCity;            // human-readable resolved location
+
+    int configSchemaVersion = 0;
+    bool migrationSavePending = false;
 
     bool load();
 

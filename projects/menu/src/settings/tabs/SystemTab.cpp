@@ -520,7 +520,7 @@ SettingsScreen::Tab settings::tabs::SystemTab::build(SettingsScreen& screen) {
         it.label = i18n.tr("settings.system.fast_close", "Fast Close Software");
         it.description = i18n.tr(
             "settings.system.fast_close_desc",
-            "Close the suspended title without leaving HOME. Faster, but can freeze on some setups. Leave off for the safer close.");
+            "Close the suspended title without leaving HOME. On by default for faster HOME return. Turn off if closing a game freezes.");
         it.type = ItemType::Toggle;
         it.boolVal = screen.m_fastCloseSoftware;
         it.anim01 = it.boolVal ? 1.f : 0.f;
