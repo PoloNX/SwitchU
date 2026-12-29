@@ -4,6 +4,8 @@
 #include "widgets/FolderPalette.hpp"
 #include "widgets/FolderStyleDraw.hpp"
 
+#include "steamgriddb/BlockCompress.hpp"
+
 #include <array>
 #include <cstdint>
 #include <string>
@@ -31,8 +33,14 @@ BakedImage bake(const Folder& folder);
 /// Load disk cache if membership + icon stamps + color still match.
 bool load(const Folder& folder, BakedImage& out);
 
+/// GPU-ready mosaic. Valid only when the RGBA sidecar still matches.
+bool loadCompressed(const Folder& folder, steamgriddb::artwork::CompressedImage& out);
+
 /// Write disk cache for a successful bake.
 bool save(const Folder& folder, const BakedImage& image);
+
+void saveCompressed(const Folder& folder,
+                    const steamgriddb::artwork::CompressedImage& compressed);
 
 void remove(std::uint32_t folderId);
 

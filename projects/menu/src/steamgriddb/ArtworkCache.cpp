@@ -2,18 +2,24 @@
 
 #include "core/ChunkedIo.hpp"
 #include "core/DebugLog.hpp"
+#include "steamgriddb/BlockCompress.hpp"
 
 #include <nxui/core/ImageDecode.hpp>
 #include <nxui/third_party/stb/stb_image.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
+#include <condition_variable>
+#include <deque>
 #include <filesystem>
 #include <fstream>
 #include <list>
+#include <memory>
 #include <mutex>
 #include <system_error>
+#include <thread>
 #include <unordered_map>
 #include <vector>
 
@@ -21,6 +27,8 @@ namespace {
 
 constexpr std::uint32_t kArtworkCacheMagic = 0x43415553; // "SUAC"
 constexpr std::uint32_t kArtworkCacheVersion = 1;
+constexpr std::uint32_t kBc7CacheMagic = 0x43425553; // "SUBC"
+constexpr std::uint32_t kBc7CacheVersion = 1;
 
 // Decoded fit RGBA in RAM so neighbour poster warm after layout morph / folder
 // close skips repeated SD .fit320x480.rgba-cache reads (~10–30ms; can spike
@@ -40,6 +48,24 @@ struct ArtworkCacheHeader {
     std::uint64_t payloadSize = 0;
 };
 static_assert(sizeof(ArtworkCacheHeader) == 40);
+
+struct Bc7CacheHeader {
+    std::uint32_t magic = kBc7CacheMagic;
+    std::uint32_t version = kBc7CacheVersion;
+    std::uint32_t width = 0;
+    std::uint32_t height = 0;
+    std::uint32_t gpuWidth = 0;
+    std::uint32_t gpuHeight = 0;
+    std::uint32_t format = 0;
+    std::uint32_t sourceHash = 0;
+    std::uint64_t sourceSize = 0;
+    std::uint64_t payloadSize = 0;
+    float luminance = -1.f;
+    std::uint32_t reserved = 0;
+    std::uint32_t reserved1 = 0;
+    std::uint32_t reserved2 = 0;
+};
+static_assert(sizeof(Bc7CacheHeader) == 64);
 
 // stbi_load reads through stdio about a kilobyte at a time, so a multi-MB
 // SteamGridDB PNG cost thousands of SD round trips (load=561ms for a 4.4 MB
@@ -70,7 +96,21 @@ struct SourceStamp {
     bool valid = false;
 };
 
+// Last time a caller touched the artwork cache. Background BC7 writes wait
+// for a quiet gap so they do not compete with the reads filling the screen.
+std::atomic<std::int64_t> g_lastCacheActivityMs{0};
+
+std::int64_t nowMs() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+void noteCacheActivity() {
+    g_lastCacheActivityMs.store(nowMs(), std::memory_order_relaxed);
+}
+
 SourceStamp sourceStamp(const std::string& path) {
+    noteCacheActivity();
     std::error_code ec;
     SourceStamp stamp;
     stamp.size = std::filesystem::file_size(path, ec);
@@ -104,6 +144,28 @@ std::string cachePathFor(const std::string& source, int width, int height,
 std::string fitCachePathFor(const std::string& source, int maxWidth, int maxHeight) {
     return source + ".fit" + std::to_string(maxWidth) + "x" + std::to_string(maxHeight)
         + ".rgba-cache";
+}
+
+std::string bc7PathFromRgba(const std::string& rgbaPath) {
+    constexpr const char* kSuffix = ".rgba-cache";
+    constexpr std::size_t kSuffixLen = 11;
+    if (rgbaPath.size() >= kSuffixLen
+        && rgbaPath.compare(rgbaPath.size() - kSuffixLen, kSuffixLen, kSuffix) == 0) {
+        return rgbaPath.substr(0, rgbaPath.size() - kSuffixLen) + ".bc7-cache";
+    }
+    return rgbaPath + ".bc7-cache";
+}
+
+int align4(int value) {
+    return (value + 3) & ~3;
+}
+
+std::uint64_t bc7PayloadBytes(int gpuWidth, int gpuHeight, steamgriddb::artwork::BlockFormat format) {
+    if (gpuWidth <= 0 || gpuHeight <= 0 || (gpuWidth % 4) != 0 || (gpuHeight % 4) != 0)
+        return 0;
+    const std::uint64_t blocks =
+        static_cast<std::uint64_t>(gpuWidth / 4) * static_cast<std::uint64_t>(gpuHeight / 4);
+    return blocks * (format == steamgriddb::artwork::BlockFormat::Bc1 ? 8u : 16u);
 }
 
 std::string fitRamKey(const std::string& source, int maxWidth, int maxHeight) {
@@ -354,6 +416,330 @@ void save(const std::string& source, int width, int height,
                   cachePath.c_str(), static_cast<unsigned long long>(expected), elapsed);
 }
 
+bool loadBc7FileFromDisk(const std::string& cachePath, std::uint64_t sourceSize,
+                         std::uint32_t sourceHash, steamgriddb::artwork::CompressedImage& out,
+                         float* luminance) {
+    out = {};
+    const auto started = std::chrono::steady_clock::now();
+    std::ifstream input(cachePath, std::ios::binary);
+    if (!input)
+        return false;
+
+    Bc7CacheHeader header{};
+    input.read(reinterpret_cast<char*>(&header), sizeof(header));
+    const auto format = static_cast<steamgriddb::artwork::BlockFormat>(header.format);
+    const std::uint64_t expected = bc7PayloadBytes(
+        static_cast<int>(header.gpuWidth), static_cast<int>(header.gpuHeight), format);
+    if (!input || header.magic != kBc7CacheMagic
+        || header.version != kBc7CacheVersion
+        || header.width == 0 || header.height == 0
+        || header.gpuWidth != static_cast<std::uint32_t>(align4(static_cast<int>(header.width)))
+        || header.gpuHeight != static_cast<std::uint32_t>(align4(static_cast<int>(header.height)))
+        || (format != steamgriddb::artwork::BlockFormat::Bc7
+            && format != steamgriddb::artwork::BlockFormat::Bc1)
+        || expected == 0 || header.payloadSize != expected
+        || (sourceSize != 0 && header.sourceSize != sourceSize)
+        || (sourceHash != 0 && header.sourceHash != sourceHash)) {
+        return false;
+    }
+
+    out.blocks.resize(static_cast<std::size_t>(header.payloadSize));
+    if (!switchu::io::readChunked(input, out.blocks.data(), out.blocks.size())) {
+        out = {};
+        return false;
+    }
+    out.format = format;
+    out.width = static_cast<int>(header.width);
+    out.height = static_cast<int>(header.height);
+    out.gpuWidth = static_cast<int>(header.gpuWidth);
+    out.gpuHeight = static_cast<int>(header.gpuHeight);
+    if (luminance)
+        *luminance = header.luminance;
+    const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - started).count();
+    DebugLog::log("[steamgriddb-ui] bc7 cache hit path=%s %dx%d bytes=%llu read=%ldms",
+                  cachePath.c_str(), out.width, out.height,
+                  static_cast<unsigned long long>(header.payloadSize), elapsed);
+    return true;
+}
+
+bool writeBc7File(const std::string& cachePath, std::uint64_t sourceSize,
+                  std::uint32_t sourceHash,
+                  const steamgriddb::artwork::CompressedImage& compressed,
+                  float luminance) {
+    const std::uint64_t expected = compressed.blocks.size();
+
+    Bc7CacheHeader header;
+    header.width = static_cast<std::uint32_t>(compressed.width);
+    header.height = static_cast<std::uint32_t>(compressed.height);
+    header.gpuWidth = static_cast<std::uint32_t>(compressed.gpuWidth);
+    header.gpuHeight = static_cast<std::uint32_t>(compressed.gpuHeight);
+    header.format = static_cast<std::uint32_t>(compressed.format);
+    header.sourceHash = sourceHash;
+    header.sourceSize = sourceSize;
+    header.payloadSize = expected;
+    header.luminance = luminance;
+
+    const std::string temporaryPath = cachePath + ".tmp";
+    const auto started = std::chrono::steady_clock::now();
+    std::ofstream output(temporaryPath, std::ios::binary | std::ios::trunc);
+    if (!output)
+        return false;
+    output.write(reinterpret_cast<const char*>(&header), sizeof(header));
+    switchu::io::writeChunked(output, compressed.blocks.data(), compressed.blocks.size());
+    output.close();
+    if (!output) {
+        std::error_code cleanupEc;
+        std::filesystem::remove(temporaryPath, cleanupEc);
+        return false;
+    }
+    std::error_code ec;
+    std::filesystem::remove(cachePath, ec);
+    ec.clear();
+    std::filesystem::rename(temporaryPath, cachePath, ec);
+    if (ec) {
+        std::filesystem::remove(temporaryPath, ec);
+        return false;
+    }
+    const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - started).count();
+    DebugLog::log("[steamgriddb-ui] bc7 cache saved path=%s %dx%d bytes=%llu write=%ldms",
+                  cachePath.c_str(), compressed.width, compressed.height,
+                  static_cast<unsigned long long>(expected), elapsed);
+    return true;
+}
+
+constexpr std::size_t kBc7QueueMaxBytes = 12ull * 1024ull * 1024ull;
+constexpr std::int64_t kBc7QuietMs = 600;
+constexpr std::int64_t kBc7MaxDeferMs = 4000;
+constexpr std::int64_t kBc7WriteGapMs = 120;
+
+struct Bc7Write {
+    std::string cachePath;
+    std::string sourcePath; // empty for path-keyed files
+    std::uint64_t sourceSize = 0;
+    std::uint32_t sourceHash = 0;
+    float luminance = -1.f;
+    steamgriddb::artwork::CompressedImage image;
+    std::int64_t queuedAt = 0;
+    bool cancelled = false;
+};
+
+struct Bc7Written {
+    std::uint64_t sourceSize = 0;
+    std::uint32_t sourceHash = 0;
+    bool hasLuminance = false;
+};
+
+bool startsWith(const std::string& value, const std::string& prefix) {
+    return value.size() >= prefix.size() && value.compare(0, prefix.size(), prefix) == 0;
+}
+
+// One background writer for every BC7 sidecar. Callers return immediately and
+// loads of a queued sidecar are served from RAM.
+class Bc7Writer {
+public:
+    void enqueue(const std::string& cachePath, const std::string& sourcePath,
+                 std::uint64_t sourceSize, std::uint32_t sourceHash,
+                 const steamgriddb::artwork::CompressedImage& compressed, float luminance) {
+        if (compressed.blocks.empty() || compressed.width <= 0 || compressed.height <= 0)
+            return;
+        const std::uint64_t expected = bc7PayloadBytes(
+            compressed.gpuWidth, compressed.gpuHeight, compressed.format);
+        if (expected == 0 || compressed.blocks.size() != expected)
+            return;
+
+        std::lock_guard<std::mutex> lock(m_mutex);
+        if (m_stop)
+            return;
+        const auto same = [&](const Bc7Write& w) {
+            return !w.cancelled && w.sourceSize == sourceSize && w.sourceHash == sourceHash
+                && (luminance < 0.f || w.luminance >= 0.f);
+        };
+        if (m_active && m_active->cachePath == cachePath && same(*m_active))
+            return;
+        for (auto it = m_queue.begin(); it != m_queue.end(); ++it) {
+            if ((*it)->cachePath != cachePath)
+                continue;
+            if (same(**it))
+                return;
+            m_bytes -= (*it)->image.blocks.size();
+            m_queue.erase(it);
+            break;
+        }
+        const auto done = m_written.find(cachePath);
+        if (done != m_written.end() && done->second.sourceSize == sourceSize
+            && done->second.sourceHash == sourceHash
+            && (luminance < 0.f || done->second.hasLuminance))
+            return;
+        if (m_bytes + compressed.blocks.size() > kBc7QueueMaxBytes)
+            return; // Rebuilt on a later visit.
+
+        auto write = std::make_shared<Bc7Write>();
+        write->cachePath = cachePath;
+        write->sourcePath = sourcePath;
+        write->sourceSize = sourceSize;
+        write->sourceHash = sourceHash;
+        write->luminance = luminance;
+        write->image = compressed;
+        write->queuedAt = nowMs();
+        m_bytes += compressed.blocks.size();
+        m_queue.push_back(std::move(write));
+        if (!m_thread.joinable())
+            m_thread = std::thread([this]() { run(); });
+        m_cv.notify_one();
+    }
+
+    bool tryGet(const std::string& cachePath, std::uint64_t sourceSize,
+                std::uint32_t sourceHash, steamgriddb::artwork::CompressedImage& out,
+                float* luminance) {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        const Bc7Write* found = nullptr;
+        for (const auto& w : m_queue) {
+            if (w->cachePath == cachePath) {
+                found = w.get();
+                break;
+            }
+        }
+        if (!found && m_active && !m_active->cancelled && m_active->cachePath == cachePath)
+            found = m_active.get();
+        if (!found)
+            return false;
+        if ((sourceSize != 0 && found->sourceSize != sourceSize)
+            || (sourceHash != 0 && found->sourceHash != sourceHash))
+            return false;
+        out = found->image;
+        if (luminance)
+            *luminance = found->luminance;
+        return true;
+    }
+
+    void forgetWritten(const std::string& cachePath) {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        m_written.erase(cachePath);
+    }
+
+    void drop(const std::string& prefix) {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        for (auto it = m_queue.begin(); it != m_queue.end();) {
+            if (startsWith((*it)->cachePath, prefix)) {
+                m_bytes -= (*it)->image.blocks.size();
+                it = m_queue.erase(it);
+            } else {
+                ++it;
+            }
+        }
+        if (m_active && startsWith(m_active->cachePath, prefix))
+            m_active->cancelled = true;
+        for (auto it = m_written.begin(); it != m_written.end();) {
+            if (startsWith(it->first, prefix))
+                it = m_written.erase(it);
+            else
+                ++it;
+        }
+    }
+
+    void stop() {
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            m_stop = true;
+            m_queue.clear();
+            m_bytes = 0;
+        }
+        m_cv.notify_all();
+        if (m_thread.joinable())
+            m_thread.join();
+    }
+
+private:
+    void run() {
+        bool iconDirReady = false;
+        std::unique_lock<std::mutex> lock(m_mutex);
+        while (!m_stop) {
+            if (m_queue.empty()) {
+                m_cv.wait(lock, [this]() { return m_stop || !m_queue.empty(); });
+                continue;
+            }
+            const std::int64_t now = nowMs();
+            const std::int64_t quiet = now - g_lastCacheActivityMs.load(std::memory_order_relaxed);
+            const std::int64_t waited = now - m_queue.front()->queuedAt;
+            if (quiet < kBc7QuietMs && waited < kBc7MaxDeferMs) {
+                m_cv.wait_for(lock, std::chrono::milliseconds(
+                    std::min(kBc7QuietMs - quiet, kBc7MaxDeferMs - waited)),
+                    [this]() { return m_stop; });
+                continue;
+            }
+
+            m_active = std::move(m_queue.front());
+            m_queue.pop_front();
+            m_bytes -= m_active->image.blocks.size();
+            const std::shared_ptr<Bc7Write> write = m_active;
+            lock.unlock();
+
+            bool ok = false;
+            std::error_code ec;
+            bool sourceMatches = true;
+            if (!write->sourcePath.empty()) {
+                const auto size = std::filesystem::file_size(write->sourcePath, ec);
+                sourceMatches = !ec && size == write->sourceSize;
+            }
+            if (sourceMatches) {
+                constexpr const char* kIconDir = "sdmc:/config/SwitchU/icon_bc7";
+                if (!iconDirReady && startsWith(write->cachePath, kIconDir)) {
+                    ec.clear();
+                    std::filesystem::create_directories(kIconDir, ec);
+                    iconDirReady = !ec;
+                }
+                ok = writeBc7File(write->cachePath, write->sourceSize, write->sourceHash,
+                                  write->image, write->luminance);
+            }
+
+            lock.lock();
+            if (write->cancelled) {
+                lock.unlock();
+                ec.clear();
+                std::filesystem::remove(write->cachePath, ec);
+                lock.lock();
+            } else if (ok) {
+                m_written[write->cachePath] = Bc7Written{
+                    write->sourceSize, write->sourceHash, write->luminance >= 0.f};
+            }
+            m_active.reset();
+            if (!m_stop && !m_queue.empty()) {
+                m_cv.wait_for(lock, std::chrono::milliseconds(kBc7WriteGapMs),
+                              [this]() { return m_stop; });
+            }
+        }
+    }
+
+    std::mutex m_mutex;
+    std::condition_variable m_cv;
+    std::deque<std::shared_ptr<Bc7Write>> m_queue;
+    std::shared_ptr<Bc7Write> m_active;
+    std::unordered_map<std::string, Bc7Written> m_written;
+    std::size_t m_bytes = 0;
+    std::thread m_thread;
+    bool m_stop = false;
+};
+
+Bc7Writer& bc7Writer() {
+    // Intentionally leaked: stopCompressedWriter() joins the thread at exit.
+    static Bc7Writer* writer = new Bc7Writer();
+    return *writer;
+}
+
+bool loadBc7File(const std::string& cachePath, std::uint64_t sourceSize,
+                 std::uint32_t sourceHash, steamgriddb::artwork::CompressedImage& out,
+                 float* luminance) {
+    noteCacheActivity();
+    if (bc7Writer().tryGet(cachePath, sourceSize, sourceHash, out, luminance))
+        return true;
+    if (loadBc7FileFromDisk(cachePath, sourceSize, sourceHash, out, luminance))
+        return true;
+    bc7Writer().forgetWritten(cachePath);
+    return false;
+}
+
 } // namespace
 
 namespace steamgriddb::artwork {
@@ -442,12 +828,21 @@ DecodedImage decode(const std::string& source, int outputWidth, int outputHeight
 
 bool prepare(const std::string& source, int outputWidth, int outputHeight, bool fill,
              float focusX, float focusY, float zoom) {
-    return !decode(source, outputWidth, outputHeight, fill, focusX, focusY, zoom).rgba.empty();
+    if (!loadCompressed(source, outputWidth, outputHeight, fill, focusX, focusY, zoom).blocks.empty())
+        return true;
+    const auto decoded = decode(source, outputWidth, outputHeight, fill, focusX, focusY, zoom,
+                                /*writeCache=*/false);
+    if (decoded.rgba.empty())
+        return false;
+    persistCompressed(source, decoded.width, decoded.height, fill, focusX, focusY, zoom,
+                      compressRgba(decoded.rgba.data(), decoded.width, decoded.height));
+    return true;
 }
 
 void remove(const std::string& source, int outputWidth, int outputHeight) {
     std::error_code ec;
     std::filesystem::remove(cachePathFor(source, outputWidth, outputHeight), ec);
+    removeCompressed(source, outputWidth, outputHeight);
 }
 
 DecodedImage decodeFit(const std::string& source, int maxWidth, int maxHeight,
@@ -539,13 +934,123 @@ DecodedImage decodeFit(const std::string& source, int maxWidth, int maxHeight,
 }
 
 bool prepareFit(const std::string& source, int maxWidth, int maxHeight) {
-    return !decodeFit(source, maxWidth, maxHeight).rgba.empty();
+    if (!loadCompressedFit(source, maxWidth, maxHeight).blocks.empty())
+        return true;
+    const auto decoded = decodeFit(source, maxWidth, maxHeight, /*writeCache=*/false);
+    if (decoded.rgba.empty())
+        return false;
+    persistCompressedFit(source, maxWidth, maxHeight,
+                         compressRgba(decoded.rgba.data(), decoded.width, decoded.height));
+    return true;
 }
 
 void removeFit(const std::string& source, int maxWidth, int maxHeight) {
     fitRamCache().erase(fitRamKey(source, maxWidth, maxHeight));
     std::error_code ec;
     std::filesystem::remove(fitCachePathFor(source, maxWidth, maxHeight), ec);
+    removeCompressedFit(source, maxWidth, maxHeight);
+}
+
+CompressedImage loadCompressed(const std::string& source, int width, int height,
+                               bool fill, float focusX, float focusY, float zoom,
+                               float* luminance) {
+    const SourceStamp stamp = sourceStamp(source);
+    if (!stamp.valid)
+        return {};
+    CompressedImage out;
+    if (!loadBc7File(bc7PathFromRgba(cachePathFor(source, width, height, focusX, focusY, fill, zoom)),
+                     stamp.size, 0, out, luminance))
+        return {};
+    if (out.width != width || out.height != height)
+        return {};
+    return out;
+}
+
+CompressedImage loadCompressedFit(const std::string& source, int maxWidth, int maxHeight) {
+    const SourceStamp stamp = sourceStamp(source);
+    if (!stamp.valid)
+        return {};
+    CompressedImage out;
+    if (!loadBc7File(bc7PathFromRgba(fitCachePathFor(source, maxWidth, maxHeight)),
+                     stamp.size, 0, out, nullptr))
+        return {};
+    if (out.width <= 0 || out.height <= 0
+        || out.width > maxWidth || out.height > maxHeight)
+        return {};
+    return out;
+}
+
+void persistCompressed(const std::string& source, int width, int height,
+                       bool fill, float focusX, float focusY, float zoom,
+                       const CompressedImage& compressed, float luminance) {
+    const SourceStamp stamp = sourceStamp(source);
+    if (!stamp.valid || compressed.blocks.empty())
+        return;
+    if (compressed.width != width || compressed.height != height)
+        return;
+    bc7Writer().enqueue(
+        bc7PathFromRgba(cachePathFor(source, width, height, focusX, focusY, fill, zoom)),
+        source, stamp.size, 0, compressed, luminance);
+}
+
+void persistCompressedFit(const std::string& source, int maxWidth, int maxHeight,
+                          const CompressedImage& compressed) {
+    const SourceStamp stamp = sourceStamp(source);
+    if (!stamp.valid || compressed.blocks.empty())
+        return;
+    if (compressed.width <= 0 || compressed.height <= 0
+        || compressed.width > maxWidth || compressed.height > maxHeight)
+        return;
+    bc7Writer().enqueue(bc7PathFromRgba(fitCachePathFor(source, maxWidth, maxHeight)),
+                        source, stamp.size, 0, compressed, -1.f);
+}
+
+CompressedImage loadCompressedFile(const std::string& cachePath,
+                                   std::uint64_t sourceSize,
+                                   std::uint32_t sourceHash) {
+    CompressedImage out;
+    if (!loadBc7File(cachePath, sourceSize, sourceHash, out, nullptr))
+        return {};
+    return out;
+}
+
+void persistCompressedFile(const std::string& cachePath, std::uint64_t sourceSize,
+                           const CompressedImage& compressed,
+                           std::uint32_t sourceHash, float luminance) {
+    bc7Writer().enqueue(cachePath, {}, sourceSize, sourceHash, compressed, luminance);
+}
+
+void dropPendingCompressedWrites(const std::string& pathPrefix) {
+    bc7Writer().drop(pathPrefix);
+}
+
+void stopCompressedWriter() {
+    bc7Writer().stop();
+}
+
+std::uint32_t hashBytes(const std::uint8_t* data, std::size_t size) {
+    std::uint32_t hash = 2166136261u;
+    if (!data)
+        return hash;
+    for (std::size_t i = 0; i < size; ++i) {
+        hash ^= data[i];
+        hash *= 16777619u;
+    }
+    return hash;
+}
+
+void removeCompressed(const std::string& source, int outputWidth, int outputHeight) {
+    const std::string path = bc7PathFromRgba(cachePathFor(source, outputWidth, outputHeight));
+    bc7Writer().drop(path);
+    std::error_code ec;
+    std::filesystem::remove(path, ec);
+}
+
+void removeCompressedFit(const std::string& source, int maxWidth, int maxHeight) {
+    const std::string path = bc7PathFromRgba(fitCachePathFor(source, maxWidth, maxHeight));
+    bc7Writer().drop(path);
+    std::error_code ec;
+    std::filesystem::remove(path, ec);
 }
 
 } // namespace steamgriddb::artwork

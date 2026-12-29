@@ -79,7 +79,7 @@ ArtworkKindInfo kindInfo(SteamGridDbManager::ArtworkKind kind) {
         // Drop 660x930; 600x900 / 342x482 cover the 320x480 fit target.
         return {"/grids", "Poster", "poster", "selectedPosterId", "selectedPosterIndex",
                 "&mimes=image/png,image/jpeg&dimensions=600x900,342x482",
-                true, false, true, true, 320, 480};
+                true, false, true, true, 320, 490};
     case Kind::GridWide:
         // Landscape SGDB grids for wide HOME tiles (separate from Hero+Logo).
         return {"/grids", "Wide Poster", "gridWide", "selectedGridWideId",
@@ -308,6 +308,7 @@ bool cacheUsesCurrentMatcher(std::uint64_t titleId) {
 }
 
 void removeCachedArtwork(std::uint64_t titleId) {
+    steamgriddb::artwork::dropPendingCompressedWrites(titleDirectory(titleId) + "/");
     std::error_code ec;
     const std::string hero = SteamGridDbManager::heroPath(titleId);
     const std::string logo = SteamGridDbManager::logoPath(titleId);
@@ -320,15 +321,25 @@ void removeCachedArtwork(std::uint64_t titleId) {
     ec.clear();
     std::filesystem::remove(hero + ".320x180.rgba-cache", ec);
     ec.clear();
+    std::filesystem::remove(hero + ".320x180.bc7-cache", ec);
+    ec.clear();
     std::filesystem::remove(hero + ".640x360.rgba-cache", ec);
+    ec.clear();
+    std::filesystem::remove(hero + ".640x360.bc7-cache", ec);
     ec.clear();
     std::filesystem::remove(hero + ".1280x720.rgba-cache", ec);
     ec.clear();
+    std::filesystem::remove(hero + ".1280x720.bc7-cache", ec);
+    ec.clear();
     std::filesystem::remove(logo + ".384x192.rgba-cache", ec);
+    ec.clear();
+    std::filesystem::remove(logo + ".384x192.bc7-cache", ec);
     ec.clear();
     std::filesystem::remove(logo + ".640x180.rgba-cache", ec); // legacy prep size
     ec.clear();
     std::filesystem::remove(gridWide + ".460x215.rgba-cache", ec);
+    ec.clear();
+    std::filesystem::remove(gridWide + ".460x215.bc7-cache", ec);
     ec.clear();
     std::filesystem::remove(titleDirectory(titleId) + "/metadata.json", ec);
     invalidateMetadataCache(titleId);
@@ -500,6 +511,7 @@ bool cachedArtPresent(std::uint64_t titleId, std::uint8_t bit, PathFn pathFn) {
 
 bool saveBytes(const std::string& path, const std::vector<std::uint8_t>& bytes) {
     if (bytes.empty()) return false;
+    steamgriddb::artwork::dropPendingCompressedWrites(path + ".");
     const std::string tmp = path + ".tmp";
     {
         std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
@@ -559,6 +571,7 @@ int removeDecodeCachesForFile(std::uint64_t titleId, const std::string& fileName
     if (titleId == 0 || fileName.empty()) return 0;
     std::error_code ec;
     const std::string dir = titleDirectory(titleId);
+    steamgriddb::artwork::dropPendingCompressedWrites(dir + "/" + fileName);
     if (!std::filesystem::exists(dir, ec)) return 0;
     int removed = 0;
     for (std::filesystem::directory_iterator it(dir, ec), end; !ec && it != end;
@@ -566,7 +579,9 @@ int removeDecodeCachesForFile(std::uint64_t titleId, const std::string& fileName
         std::error_code entryEc;
         if (!it->is_regular_file(entryEc)) continue;
         const std::string name = it->path().filename().string();
-        if (name.rfind(fileName, 0) != 0 || name.find(".rgba-cache") == std::string::npos)
+        if (name.rfind(fileName, 0) != 0
+            || (name.find(".rgba-cache") == std::string::npos
+                && name.find(".bc7-cache") == std::string::npos))
             continue;
         if (std::filesystem::remove(it->path(), entryEc))
             ++removed;
@@ -1241,6 +1256,7 @@ int SteamGridDbManager::clearFileDecodeCaches(std::uint64_t titleId, const char*
 
 int SteamGridDbManager::clearHeroDecodeCaches(std::uint64_t titleId) {
     if (titleId == 0) return 0;
+    steamgriddb::artwork::dropPendingCompressedWrites(heroPath(titleId) + ".");
     std::error_code ec;
     const std::string dir = titleDirectory(titleId);
     if (!std::filesystem::exists(dir, ec))
@@ -1256,11 +1272,12 @@ int SteamGridDbManager::clearHeroDecodeCaches(std::uint64_t titleId) {
             continue;
         }
         const std::string name = it->path().filename().string();
-        if (name.find(".rgba-cache") == std::string::npos) {
+        if (name.find(".rgba-cache") == std::string::npos
+            && name.find(".bc7-cache") == std::string::npos) {
             ec.clear();
             continue;
         }
-        // hero.img.…rgba-cache (any size / focus / contain variant)
+        // hero.img.…rgba-cache / .bc7-cache (any size / focus / contain variant)
         if (name.rfind(heroName, 0) != 0) {
             ec.clear();
             continue;
@@ -1534,6 +1551,7 @@ bool SteamGridDbManager::clearArtwork(std::uint64_t titleId, ArtworkKind kind) {
     std::error_code ec;
     bool removed = false;
     auto removeFile = [&](const std::string& path) {
+        steamgriddb::artwork::dropPendingCompressedWrites(path);
         if (std::filesystem::remove(path, ec))
             removed = true;
         ec.clear();
@@ -1554,6 +1572,7 @@ bool SteamGridDbManager::clearArtwork(std::uint64_t titleId, ArtworkKind kind) {
     if (clearLogo) {
         removeFile(logoPath(titleId));
         removeFile(logoPath(titleId) + ".384x192.rgba-cache");
+        removeFile(logoPath(titleId) + ".384x192.bc7-cache");
         removeFile(logoPath(titleId) + ".640x180.rgba-cache"); // legacy
     }
     if (clearIcon)
@@ -1561,17 +1580,23 @@ bool SteamGridDbManager::clearArtwork(std::uint64_t titleId, ArtworkKind kind) {
     if (clearPoster) {
         removeFile(posterPath(titleId));
         removeFile(posterPath(titleId) + ".fit320x480.rgba-cache");
+        removeFile(posterPath(titleId) + ".fit320x480.bc7-cache");
+        removeFile(posterPath(titleId) + ".fit320x490.rgba-cache");
+        removeFile(posterPath(titleId) + ".fit320x490.bc7-cache");
         removeFile(posterPath(titleId) + ".600x900.rgba-cache");
+        removeFile(posterPath(titleId) + ".600x900.bc7-cache");
         removeDecodeCachesForFile(titleId, "poster.img");
     }
     if (clearGridWide) {
         removeFile(gridWidePath(titleId));
         removeFile(gridWidePath(titleId) + ".460x215.rgba-cache");
+        removeFile(gridWidePath(titleId) + ".460x215.bc7-cache");
         removeDecodeCachesForFile(titleId, "gridwide.img");
     }
     if (clearGridSquare) {
         removeFile(gridSquarePath(titleId));
         removeFile(gridSquarePath(titleId) + ".512x512.rgba-cache");
+        removeFile(gridSquarePath(titleId) + ".512x512.bc7-cache");
         removeDecodeCachesForFile(titleId, "gridsquare.img");
     }
     if (clearRail) {
@@ -1711,6 +1736,7 @@ bool SteamGridDbManager::clearArtwork(std::uint64_t titleId, ArtworkKind kind) {
 }
 
 int SteamGridDbManager::clearDecodeCaches() {
+    steamgriddb::artwork::dropPendingCompressedWrites("");
     std::error_code ec;
     if (!std::filesystem::exists(kCacheRoot, ec))
         return 0;
@@ -1723,11 +1749,28 @@ int SteamGridDbManager::clearDecodeCaches() {
             continue;
         }
         const std::string name = it->path().filename().string();
-        if (name.find(".rgba-cache") == std::string::npos)
+        if (name.find(".rgba-cache") == std::string::npos
+            && name.find(".bc7-cache") == std::string::npos)
             continue;
         if (std::filesystem::remove(it->path(), ec))
             ++removed;
         ec.clear();
+    }
+    const std::string iconBc7 = "sdmc:/config/SwitchU/icon_bc7";
+    if (std::filesystem::exists(iconBc7, ec)) {
+        for (std::filesystem::directory_iterator it(iconBc7, ec), end;
+             !ec && it != end; it.increment(ec)) {
+            if (ec) break;
+            if (!it->is_regular_file(ec)) {
+                ec.clear();
+                continue;
+            }
+            if (it->path().filename().string().find(".bc7-cache") == std::string::npos)
+                continue;
+            if (std::filesystem::remove(it->path(), ec))
+                ++removed;
+            ec.clear();
+        }
     }
     return removed;
 }
