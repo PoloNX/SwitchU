@@ -1414,7 +1414,6 @@ bool WiiUMenuApp::onCreate() {
         DebugLog::log("[gifts] store unavailable; continuing with an empty gift list");
     if (!m_widgetStore.load())
         DebugLog::log("[widgets] store unavailable; continuing with an empty widget list");
-    normalizeWidgetPlacements();
     if (m_widgetStore.recentActivity().titleId != 0) {
         const auto before = m_widgetStore.recentActivity();
         refreshRecentActivityDuration();
@@ -5802,6 +5801,17 @@ bool WiiUMenuApp::canPlaceWidget(int targetSlot,
             switchu::widgets::widgetTitleId(ignoringWidgetId));
 }
 
+switchu::widgets::WidgetSize WiiUMenuApp::layoutStorageSpan(
+    std::uint64_t titleId) const {
+    if (titleId == 0)
+        return {1, 1};
+    const std::uint32_t widgetId = switchu::widgets::widgetIdFromTitleId(titleId);
+    if (const auto* widget = widgetId != 0 ? m_widgetStore.find(widgetId) : nullptr)
+        return switchu::widgets::validatedSize(
+            widget->type, widget->size, AppLayoutMode::Grid);
+    return gameGridSize(titleId, AppLayoutMode::Grid);
+}
+
 switchu::widgets::WidgetSize WiiUMenuApp::layoutSlotSpan(
     std::uint64_t titleId) const {
     if (titleId == 0)
@@ -5993,7 +6003,8 @@ void WiiUMenuApp::normalizeWidgetPlacements() {
         (m_homeLayout.isPortrait() && m_config.separatePortraitLayout)
             ? m_portraitLayoutSlots
             : m_layoutSlots;
-    if (slots.empty()) return;
+    if (slots.empty())
+        return;
 
     // Landscape canonical layout always normalizes against Interface dims so a
     // portrait session cannot rewrite it. Separate portrait uses active dims.
@@ -6003,80 +6014,44 @@ void WiiUMenuApp::normalizeWidgetPlacements() {
         ? activeGridRows() : landscapeGridRows();
     const int perPage = std::max(1, columns * rows);
 
-    struct Placement {
-        std::uint64_t titleId = 0;
-        int anchor = -1;
-        switchu::widgets::WidgetSize size;
-    };
-    std::vector<Placement> placements;
-    for (int index = 0; index < static_cast<int>(slots.size()); ++index) {
-        const std::uint64_t titleId = slots[static_cast<std::size_t>(index)];
-        const auto* widget = m_widgetStore.find(
-            switchu::widgets::widgetIdFromTitleId(titleId));
-        switchu::widgets::WidgetSize size{1, 1};
-        if (widget) {
-            const auto sizes = switchu::widgets::supportedSizes(
-                widget->type, AppLayoutMode::Grid);
-            if (sizes.empty()) continue;
-            size = switchu::widgets::demoteWidgetTileToFit(
-                widget->type, widget->size, AppLayoutMode::Grid, columns, rows);
-        } else {
-            const bool isGame = std::any_of(m_allApps.begin(), m_allApps.end(),
-                [titleId](const AppEntry& app) { return app.titleId == titleId; });
-            const bool isFolder = isFolderTitleId(titleId);
-            if (!isGame && !isFolder) continue;
-            size = switchu::widgets::demoteGameTileToFit(
-                gameGridSize(titleId, AppLayoutMode::Grid), columns, rows);
-        }
-        if (size.columns > 1 || size.rows > 1)
-            placements.push_back({titleId, index, size});
-    }
-    if (placements.empty()) return;
-
-    // Re-seat every anchor in its current order. Searching from slot 0 for the
-    // first fit moved a multi-cell tile to the front after a single-row reorder
-    // parked it where the span no longer fit.
-    struct Anchor {
-        std::uint64_t titleId = 0;
-        int slot = -1;
-        switchu::widgets::WidgetSize size{1, 1};
-    };
-    std::vector<Anchor> anchors;
-    for (int index = 0; index < static_cast<int>(slots.size()); ++index) {
-        const std::uint64_t titleId = slots[static_cast<std::size_t>(index)];
-        if (titleId == 0) continue;
-        const auto* widget = m_widgetStore.find(
-            switchu::widgets::widgetIdFromTitleId(titleId));
-        switchu::widgets::WidgetSize size{1, 1};
-        if (widget) {
-            const auto sizes = switchu::widgets::supportedSizes(
-                widget->type, AppLayoutMode::Grid);
-            if (sizes.empty()) continue;
-            size = switchu::widgets::demoteWidgetTileToFit(
-                widget->type, widget->size, AppLayoutMode::Grid, columns, rows);
-        } else {
-            const bool isGame = std::any_of(m_allApps.begin(), m_allApps.end(),
-                [titleId](const AppEntry& app) { return app.titleId == titleId; });
-            const bool isFolder = isFolderTitleId(titleId);
-            if (!isGame && !isFolder) continue;
-            size = switchu::widgets::demoteGameTileToFit(
-                gameGridSize(titleId, AppLayoutMode::Grid), columns, rows);
-        }
-        anchors.push_back({titleId, index, size});
-        slots[static_cast<std::size_t>(index)] = 0;
-    }
-
-    std::vector<bool> reserved(slots.size(), false);
-    // Anchors we did not take (unsupported widgets, unknown ids) stay put.
-    for (int index = 0; index < static_cast<int>(slots.size()); ++index) {
-        if (slots[static_cast<std::size_t>(index)] != 0)
-            reserved[static_cast<std::size_t>(index)] = true;
-    }
-    std::vector<bool> occupied(slots.size(), false);
-
-    auto fits = [&](int anchor, switchu::widgets::WidgetSize size) {
-        if (anchor < 0 || anchor >= static_cast<int>(slots.size()))
+    auto knownLayoutTitle = [&](std::uint64_t titleId) {
+        if (titleId == 0)
             return false;
+        if (switchu::widgets::widgetIdFromTitleId(titleId) != 0) {
+            const auto* widget = m_widgetStore.find(
+                switchu::widgets::widgetIdFromTitleId(titleId));
+            return widget && !switchu::widgets::supportedSizes(
+                widget->type, AppLayoutMode::Grid).empty();
+        }
+        if (isFolderTitleId(titleId))
+            return true;
+        return std::any_of(m_allApps.begin(), m_allApps.end(),
+            [titleId](const AppEntry& app) { return app.titleId == titleId; });
+    };
+
+    auto demotionChain = [&](std::uint64_t titleId) {
+        const auto preferred = layoutStorageSpan(titleId);
+        if (const auto* widget = m_widgetStore.find(
+                switchu::widgets::widgetIdFromTitleId(titleId))) {
+            std::vector<switchu::widgets::WidgetSize> chain{preferred};
+            if (preferred.columns > columns || preferred.rows > rows) {
+                const auto demoted = switchu::widgets::demoteWidgetTileToFit(
+                    widget->type, widget->size, AppLayoutMode::Grid, columns, rows);
+                if (!(chain.back() == demoted))
+                    chain.push_back(demoted);
+            }
+            return chain;
+        }
+        return switchu::widgets::gameTileDemotionChain(preferred);
+    };
+
+    auto footprintFits = [&](int anchor, switchu::widgets::WidgetSize size,
+                             std::uint64_t owner,
+                             const std::vector<std::uint64_t>& view) {
+        if (anchor < 0 || anchor >= static_cast<int>(view.size()))
+            return false;
+        size.columns = std::max(1, size.columns);
+        size.rows = std::max(1, size.rows);
         const int local = anchor % perPage;
         const int column = local % columns;
         const int row = local / columns;
@@ -6085,46 +6060,91 @@ void WiiUMenuApp::normalizeWidgetPlacements() {
         for (int dy = 0; dy < size.rows; ++dy) {
             for (int dx = 0; dx < size.columns; ++dx) {
                 const int cell = anchor + dy * columns + dx;
-                if (cell >= static_cast<int>(reserved.size()) ||
-                    reserved[static_cast<std::size_t>(cell)] ||
-                    occupied[static_cast<std::size_t>(cell)])
+                if (cell >= static_cast<int>(view.size()))
+                    return false;
+                const std::uint64_t occupant = view[static_cast<std::size_t>(cell)];
+                if (occupant != 0 && occupant != owner)
                     return false;
             }
         }
         return true;
     };
-    auto occupy = [&](int anchor, switchu::widgets::WidgetSize size) {
-        for (int dy = 0; dy < size.rows; ++dy)
-            for (int dx = 0; dx < size.columns; ++dx)
-                occupied[static_cast<std::size_t>(anchor + dy * columns + dx)] = true;
+
+    auto pickPlacementAt = [&](int anchor, std::uint64_t titleId,
+                               const std::vector<std::uint64_t>& view,
+                               switchu::widgets::WidgetSize& outSize) {
+        for (const auto candidate : demotionChain(titleId)) {
+            if (candidate.columns > columns || candidate.rows > rows)
+                continue;
+            if (footprintFits(anchor, candidate, titleId, view)) {
+                outSize = candidate;
+                return anchor;
+            }
+        }
+        return -1;
     };
 
-    int floorSlot = 0;
-    for (const auto& anchor : anchors) {
-        int target = std::max(anchor.slot, floorSlot);
-        auto findFit = [&](int begin) {
-            for (int candidate = begin;
-                 candidate < static_cast<int>(slots.size()); ++candidate) {
-                if (fits(candidate, anchor.size))
-                    return candidate;
+    std::unordered_set<std::uint64_t> seen;
+    struct MultiAnchor {
+        int slot = -1;
+        std::uint64_t titleId = 0;
+    };
+    std::vector<MultiAnchor> multi;
+    seen.reserve(slots.size());
+    for (int index = 0; index < static_cast<int>(slots.size()); ++index) {
+        const std::uint64_t titleId = slots[static_cast<std::size_t>(index)];
+        if (titleId == 0 || seen.count(titleId) || !knownLayoutTitle(titleId))
+            continue;
+        seen.insert(titleId);
+        const auto preferred = layoutStorageSpan(titleId);
+        if (preferred.columns <= 1 && preferred.rows <= 1)
+            continue;
+        multi.push_back({index, titleId});
+    }
+    if (multi.empty())
+        return;
+
+    struct Relocate {
+        int slot = -1;
+        std::uint64_t titleId = 0;
+    };
+    std::vector<Relocate> relocate;
+    for (const auto& entry : multi) {
+        switchu::widgets::WidgetSize placed{};
+        if (pickPlacementAt(entry.slot, entry.titleId, slots, placed) >= 0)
+            continue;
+        relocate.push_back({entry.slot, entry.titleId});
+    }
+    if (relocate.empty())
+        return;
+
+    for (const auto& entry : relocate) {
+        for (auto& slotTid : slots) {
+            if (slotTid == entry.titleId)
+                slotTid = 0;
+        }
+    }
+
+    for (const auto& entry : relocate) {
+        switchu::widgets::WidgetSize placed{};
+        int target = pickPlacementAt(entry.slot, entry.titleId, slots, placed);
+        if (target < 0) {
+            for (int candidate = entry.slot;
+                 candidate < static_cast<int>(slots.size()) && target < 0; ++candidate) {
+                target = pickPlacementAt(candidate, entry.titleId, slots, placed);
             }
-            return -1;
-        };
-        if (target >= static_cast<int>(slots.size()) || !fits(target, anchor.size))
-            target = findFit(target);
+        }
         while (target < 0) {
             const std::size_t oldSize = slots.size();
             slots.resize(oldSize + static_cast<std::size_t>(perPage), 0);
-            reserved.resize(slots.size(), false);
-            occupied.resize(slots.size(), false);
-            target = findFit(static_cast<int>(oldSize));
+            target = pickPlacementAt(static_cast<int>(oldSize), entry.titleId, slots, placed);
         }
-        slots[static_cast<std::size_t>(target)] = anchor.titleId;
-        reserved[static_cast<std::size_t>(target)] = true;
-        occupy(target, anchor.size);
-        if (target != anchor.slot)
+        slots[static_cast<std::size_t>(target)] = entry.titleId;
+        if (target != entry.slot)
             m_layoutDirty = true;
-        floorSlot = target + 1;
+        DebugLog::log("[layout] relocated multi-cell title %016llX slot %d -> %d",
+                      static_cast<unsigned long long>(entry.titleId), entry.slot,
+                      target);
     }
 }
 
