@@ -1842,6 +1842,24 @@ void WiiUMenuApp::fillFolderOptionsInfo(FolderOptionsScreen::FolderInfo& info,
     const auto tile = gameGridSize(pseudo, AppLayoutMode::Grid);
     info.tileSizeIndex = steamgriddb::slots::sizeIndexForSpan(tile.columns, tile.rows);
     info.art = buildArtworkState(pseudo, info.tileSizeIndex);
+    if (!info.art.hasGridSquare && !info.art.hasIcon && !info.art.squareThumb) {
+        for (const std::uint64_t memberId : folder.titleIds) {
+            if (memberId == 0)
+                continue;
+            const auto bytes = AppListLoader::loadIconData(memberId, false, 1, 1);
+            if (bytes.empty())
+                continue;
+            auto texture = std::make_unique<nxui::Texture>();
+            if (!texture->loadFromMemory(app().gpu(), app().renderer(),
+                                         bytes.data(), bytes.size(), 160))
+                continue;
+            nxui::Texture* raw = texture.get();
+            m_artworkThumbs.push_back(std::move(texture));
+            info.art.systemIconThumb = raw;
+            info.art.squareThumb = raw;
+            break;
+        }
+    }
     info.overrideTitleHeroes = folder.overrideTitleHeroes && info.art.hasHero;
     m_folderOptionsCoverTitleId = resolveFolderCoverTitleId(
         folder, preferSingleRowPosters());
@@ -1928,7 +1946,7 @@ void WiiUMenuApp::refreshArtworkOptions(std::uint64_t titleId) {
                 fillFolderOptionsInfo(info, *folder, titleId);
                 refreshFolderOptionsHeaderIcon();
                 info.cover = m_folderOptionsHeaderIcon.get();
-                m_folderOptions->setFolder(info);
+                m_folderOptions->refreshArtwork(info.art, info.tileSizeIndex);
                 m_folderOptions->setCoverTexture(m_folderOptionsHeaderIcon.get());
             }
         }
