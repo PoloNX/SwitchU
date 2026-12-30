@@ -10257,6 +10257,17 @@ void WiiUMenuApp::applyFolderCoversToIcons(int centerIndex, int radius,
                     markFolderCoverFilled(i);
                 continue;
             }
+            if (SteamGridDbManager::hasGridSquare(pseudo)
+                || SteamGridDbManager::hasIcon(pseudo)) {
+                icon->setFolderPeekComposite(false);
+                icon->clearFolderPeeks();
+                nxui::Texture* face = folderCoverTexture(pseudo, false, allowColdLoad);
+                icon->setFolderCoverTexture(face);
+                icon->setFolderCoverIsPoster(false);
+                if (face || allowColdLoad)
+                    markFolderCoverFilled(i);
+                continue;
+            }
             if (auto* composite = folderPeekCompositeTexture(folderId, allowColdLoad)) {
                 attachFolderPeekComposite(*icon, folderId, composite);
                 markFolderCoverFilled(i);
@@ -10284,21 +10295,48 @@ void WiiUMenuApp::applyFolderCoversToIcons(int centerIndex, int radius,
         const bool loadSquareFace = squareTile
             && (styleAllowsCover
                 || m_config.folderStyle == switchu::folders::kFolderStyleClassic);
+        const auto folderHasSquareCustom = [&](std::uint64_t faceId, int c, int r) -> bool {
+            if (SteamGridDbManager::hasGridSquare(faceId)
+                || SteamGridDbManager::hasIcon(faceId))
+                return true;
+            if (c == 2 && r == 2) {
+                const auto slot =
+                    SteamGridDbManager::slotInfo(faceId, 2, 2);
+                return !slot.overridePath.empty();
+            }
+            return false;
+        };
         if (!customFolderFace && loadSquareFace
-            && (SteamGridDbManager::hasGridSquare(pseudo)
-                || SteamGridDbManager::hasIcon(pseudo))) {
+            && folderHasSquareCustom(pseudo, spanCols, spanRows)) {
             icon->setFolderPeekComposite(false);
             icon->clearFolderPeeks();
             icon->setWideGameTextures(nullptr, nullptr);
             icon->setTallGamePoster(nullptr);
-            // loadIconData prefers gridsquare.img over icon.img.
-            nxui::Texture* iconTex = folderCoverTexture(pseudo, false, allowColdLoad);
-            icon->setFolderCoverTexture(iconTex);
-            // Reuse the custom-face path so classic + other styles keep chrome.
-            icon->setFolderCoverIsPoster(iconTex != nullptr);
-            if (iconTex || allowColdLoad)
+            // 1×1 / 2×2 never use Poster — only Icon / gridsquare / 2×2 slot.
+            nxui::Texture* face = folderCoverTexture(pseudo, false, allowColdLoad);
+            icon->setFolderCoverTexture(face);
+            icon->setFolderCoverIsPoster(false);
+            if (face || allowColdLoad)
                 markFolderCoverFilled(i);
             continue;
+        }
+        if (!tileLikeNone && !customFolderFace && tallTile && styleAllowsCover) {
+            const bool hasPoster = SteamGridDbManager::hasPoster(pseudo);
+            const bool hasSquare = SteamGridDbManager::hasGridSquare(pseudo)
+                || SteamGridDbManager::hasIcon(pseudo);
+            if (hasPoster || hasSquare) {
+                icon->setFolderPeekComposite(false);
+                icon->clearFolderPeeks();
+                icon->setWideGameTextures(nullptr, nullptr);
+                icon->setTallGamePoster(nullptr);
+                const bool posterFace = hasPoster;
+                nxui::Texture* face = folderCoverTexture(pseudo, posterFace, allowColdLoad);
+                icon->setFolderCoverTexture(face);
+                icon->setFolderCoverIsPoster(posterFace && face != nullptr);
+                if (face || allowColdLoad)
+                    markFolderCoverFilled(i);
+                continue;
+            }
         }
         if (!customFolderFace && squareTile && !loadSquareFace) {
             // Covers off (non-Classic): settle as chrome/name only.
@@ -10312,10 +10350,13 @@ void WiiUMenuApp::applyFolderCoversToIcons(int centerIndex, int radius,
             continue;
         }
 
-        // Grid multi-cell folders: live peeks matching the tile span, unless a
-        // custom SGDB folder hero/poster owns the face.
-        if (m_appLayoutMode == AppLayoutMode::Grid && spanCells > 1
-            && !customFolderFace) {
+        // Grid folders: live peeks when no custom square face (incl. 1×1 / 2×2).
+        const bool usePeekGrid = m_appLayoutMode == AppLayoutMode::Grid
+            && !customFolderFace && styleAllowsCover
+            && (spanCells > 1
+                || (squareTile
+                    && !folderHasSquareCustom(pseudo, spanCols, spanRows)));
+        if (usePeekGrid) {
             icon->setFolderPeekComposite(false);
             icon->setFolderCoverIsPoster(false);
             icon->setFolderCoverTexture(nullptr);
