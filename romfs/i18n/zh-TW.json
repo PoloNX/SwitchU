@@ -560,7 +560,10 @@
       "cleared": "圖片已清除。",
       "nothing_to_clear": "沒有可清除的圖片。"
     },
-    "openpak_online": "OpenPak 線上"
+    "openpak_online": "OpenPak 線上",
+    "openpak_event": "OpenPak 活動",
+    "openpak_event_live": "進行中",
+    "openpak_event_badge": "活動"
   },
   "folder": {
     "create": "建立資料夾",

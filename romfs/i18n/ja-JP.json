@@ -560,7 +560,10 @@
       "cleared": "アートワークを解除しました。",
       "nothing_to_clear": "解除できるアートワークはありません。"
     },
-    "openpak_online": "OpenPak オンライン"
+    "openpak_online": "OpenPak オンライン",
+    "openpak_event": "OpenPakイベント",
+    "openpak_event_live": "開催中",
+    "openpak_event_badge": "EVENT"
   },
   "folder": {
     "create": "フォルダーを作成",

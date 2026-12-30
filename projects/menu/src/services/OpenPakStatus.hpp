@@ -13,6 +13,7 @@ namespace switchu::services {
 struct OpenPakTitleCount {
     std::uint64_t titleId = 0;
     int players = 0;
+    bool hasEvent = false;
 };
 
 struct OpenPakSnapshot {
@@ -20,11 +21,12 @@ struct OpenPakSnapshot {
     int totalPlayers = 0;
     int switchPlayers = 0;
     std::unordered_map<std::uint64_t, int> titlePlayers;
+    std::unordered_map<std::uint64_t, std::string> titleEvents;
     std::vector<OpenPakTitleCount> topSwitchTitles;
 };
 
 inline constexpr const char* kOpenPakHostsMarker = "# >>> openpak >>>";
-inline constexpr const char* kOpenPakStatusUrl = "https://openpak.org/api/v1/status";
+inline constexpr const char* kOpenPakStatusUrl = "https://openpak.org/api/v1/switch/home";
 
 /// True when a hosts file body contains OpenPak's `# >>> openpak >>>` marker line.
 bool hostsContentHasOpenPakMarker(const std::string& content);
@@ -40,7 +42,8 @@ bool detectOpenPakInHostsDir(const std::string& hostsDir, bool isEmuMmc);
 /// Parse a 16-hex-character Switch Title ID (case-insensitive) into uint64_t.
 bool parseOpenPakTitleIdHex(const std::string& hex, std::uint64_t& out);
 
-/// Parse `GET https://openpak.org/api/v1/status` JSON into an OpenPakSnapshot.
+/// Parse `GET https://openpak.org/api/v1/switch/home` (or `/api/v1/status`)
+/// JSON into an OpenPakSnapshot.
 /// Returns false without throwing on malformed input or non-object payloads.
 bool parseOpenPakStatusJson(const std::string& body, OpenPakSnapshot& out);
 
@@ -81,6 +84,8 @@ public:
 
     OpenPakSnapshot snapshot() const;
     int playersForTitle(std::uint64_t titleId) const;
+    bool hasEventForTitle(std::uint64_t titleId) const;
+    std::string eventTitleForTitle(std::uint64_t titleId) const;
     int switchPlayersOnline() const;
     bool hasData() const;
 

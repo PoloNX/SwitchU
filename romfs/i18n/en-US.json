@@ -729,7 +729,10 @@
       "cleared": "Artwork cleared.",
       "nothing_to_clear": "No artwork to clear."
     },
-    "openpak_online": "OpenPak Online"
+    "openpak_online": "OpenPak Online",
+    "openpak_event": "OpenPak Event",
+    "openpak_event_live": "Live",
+    "openpak_event_badge": "EVENT"
   },
   "folder": {
     "create": "Create folder",

@@ -524,7 +524,10 @@
       "icon": "Icône de remplacement",
       "icon_desc": "Ouvre la galerie des icônes pour remplacer celle du jeu."
     },
-    "openpak_online": "OpenPak Online"
+    "openpak_online": "OpenPak Online",
+    "openpak_event": "Événement OpenPak",
+    "openpak_event_live": "En cours",
+    "openpak_event_badge": "EVENT"
   },
   "folder": {
     "create": "Créer un dossier",

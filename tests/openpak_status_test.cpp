@@ -87,6 +87,36 @@ int main() {
     assert(snap.topSwitchTitles[0].players == 9);
     assert(snap.topSwitchTitles[1].titleId == 0x0100152000022000ULL);
     assert(snap.topSwitchTitles[1].players == 5);
+    assert(!snap.topSwitchTitles[0].hasEvent);
+    assert(snap.titleEvents.empty());
+
+    // `/api/v1/switch/home` JSON parsing: omits `namespace` and `networks`,
+    // carries `event` flags and `events[]` titles.
+    const std::string homeSample = R"json({
+        "players_online": 42,
+        "events": [
+            {"id": "mk8d-cup-1", "title_id": "0100152000022000", "title": "Weekend Cup"}
+        ],
+        "titles": [
+            {"title_id": "0100152000022000", "players": 6, "supported": true, "event": true},
+            {"title_id": "0100c2500fc20000", "players": 0, "supported": true, "event": true},
+            {"title_id": "01006a800016e000", "players": 10, "supported": true}
+        ]
+    })json";
+
+    OpenPakSnapshot homeSnap;
+    assert(parseOpenPakStatusJson(homeSample, homeSnap));
+    assert(homeSnap.valid);
+    assert(homeSnap.switchPlayers == 42);
+    assert(homeSnap.titlePlayers.size() == 2);
+    assert(homeSnap.titleEvents.size() == 2);
+    assert(homeSnap.titleEvents.at(0x0100152000022000ULL) == "Weekend Cup");
+    assert(homeSnap.titleEvents.at(0x0100C2500FC20000ULL).empty());
+    assert(homeSnap.topSwitchTitles.size() == 2);
+    assert(homeSnap.topSwitchTitles[0].titleId == 0x01006A800016E000ULL);
+    assert(!homeSnap.topSwitchTitles[0].hasEvent);
+    assert(homeSnap.topSwitchTitles[1].titleId == 0x0100152000022000ULL);
+    assert(homeSnap.topSwitchTitles[1].hasEvent);
 
     // Malformed payloads fail cleanly without throwing.
     OpenPakSnapshot bad;

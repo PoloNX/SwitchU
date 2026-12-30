@@ -141,6 +141,7 @@ bool parseOpenPakStatusJson(const std::string& body, OpenPakSnapshot& out) {
         parsed.totalPlayers = std::max(0, it->get<int>());
     }
 
+    bool hasNetworksSwitchCount = false;
     if (const auto networks = root.find("networks");
         networks != root.end() && networks->is_array()) {
         for (const auto& net : *networks) {
@@ -153,8 +154,33 @@ bool parseOpenPakStatusJson(const std::string& body, OpenPakSnapshot& out) {
                 continue;
             if (nsIt->get<std::string>() == "switch") {
                 parsed.switchPlayers = std::max(0, countIt->get<int>());
+                hasNetworksSwitchCount = true;
                 break;
             }
+        }
+    }
+    if (!hasNetworksSwitchCount)
+        parsed.switchPlayers = parsed.totalPlayers;
+
+    if (const auto events = root.find("events");
+        events != root.end() && events->is_array()) {
+        for (const auto& ev : *events) {
+            if (!ev.is_object())
+                continue;
+            const auto idIt = ev.find("title_id");
+            if (idIt == ev.end() || !idIt->is_string())
+                continue;
+            std::uint64_t titleId = 0;
+            if (!parseOpenPakTitleIdHex(idIt->get<std::string>(), titleId))
+                continue;
+            std::string eventTitle;
+            if (const auto titleIt = ev.find("title");
+                titleIt != ev.end() && titleIt->is_string()) {
+                eventTitle = trimAscii(titleIt->get<std::string>());
+            }
+            auto& slot = parsed.titleEvents[titleId];
+            if (slot.empty() && !eventTitle.empty())
+                slot = std::move(eventTitle);
         }
     }
 
@@ -163,28 +189,35 @@ bool parseOpenPakStatusJson(const std::string& body, OpenPakSnapshot& out) {
         for (const auto& item : *titles) {
             if (!item.is_object())
                 continue;
-            const auto nsIt = item.find("namespace");
+            // `/api/v1/switch/home` is Switch-only and omits `namespace`;
+            // `/api/v1/status` includes `namespace` across consoles.
+            if (const auto nsIt = item.find("namespace"); nsIt != item.end()) {
+                if (!nsIt->is_string() || nsIt->get<std::string>() != "switch")
+                    continue;
+            }
             const auto idIt = item.find("title_id");
-            const auto countIt = item.find("players");
-            if (nsIt == item.end() || !nsIt->is_string() ||
-                idIt == item.end() || !idIt->is_string() ||
-                countIt == item.end() || !countIt->is_number_integer())
-                continue;
-            if (nsIt->get<std::string>() != "switch")
-                continue;
-            const int players = countIt->get<int>();
-            if (players <= 0)
+            if (idIt == item.end() || !idIt->is_string())
                 continue;
             std::uint64_t titleId = 0;
             if (!parseOpenPakTitleIdHex(idIt->get<std::string>(), titleId))
                 continue;
-            parsed.titlePlayers[titleId] += players;
+            if (const auto countIt = item.find("players");
+                countIt != item.end() && countIt->is_number_integer()) {
+                const int players = countIt->get<int>();
+                if (players > 0)
+                    parsed.titlePlayers[titleId] += players;
+            }
+            if (const auto eventIt = item.find("event");
+                eventIt != item.end() && eventIt->is_boolean() && eventIt->get<bool>()) {
+                parsed.titleEvents.try_emplace(titleId, std::string{});
+            }
         }
     }
 
     parsed.topSwitchTitles.reserve(parsed.titlePlayers.size());
     for (const auto& [titleId, players] : parsed.titlePlayers) {
-        parsed.topSwitchTitles.push_back({titleId, players});
+        const bool hasEvent = parsed.titleEvents.find(titleId) != parsed.titleEvents.end();
+        parsed.topSwitchTitles.push_back({titleId, players, hasEvent});
     }
     std::sort(parsed.topSwitchTitles.begin(), parsed.topSwitchTitles.end(),
               [](const OpenPakTitleCount& a, const OpenPakTitleCount& b) {
@@ -335,6 +368,25 @@ int OpenPakStatus::playersForTitle(std::uint64_t titleId) const {
         return 0;
     const auto it = m_snapshot.titlePlayers.find(titleId);
     return it == m_snapshot.titlePlayers.end() ? 0 : it->second;
+}
+
+bool OpenPakStatus::hasEventForTitle(std::uint64_t titleId) const {
+    if (!m_detected || titleId == 0)
+        return false;
+    std::lock_guard<std::mutex> lock(m_mutex);
+    if (!m_snapshot.valid)
+        return false;
+    return m_snapshot.titleEvents.find(titleId) != m_snapshot.titleEvents.end();
+}
+
+std::string OpenPakStatus::eventTitleForTitle(std::uint64_t titleId) const {
+    if (!m_detected || titleId == 0)
+        return {};
+    std::lock_guard<std::mutex> lock(m_mutex);
+    if (!m_snapshot.valid)
+        return {};
+    const auto it = m_snapshot.titleEvents.find(titleId);
+    return it == m_snapshot.titleEvents.end() ? std::string{} : it->second;
 }
 
 int OpenPakStatus::switchPlayersOnline() const {

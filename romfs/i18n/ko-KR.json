@@ -560,7 +560,10 @@
       "cleared": "아트워크를 삭제했습니다.",
       "nothing_to_clear": "삭제할 아트워크가 없습니다."
     },
-    "openpak_online": "OpenPak 온라인"
+    "openpak_online": "OpenPak 온라인",
+    "openpak_event": "OpenPak 이벤트",
+    "openpak_event_live": "진행 중",
+    "openpak_event_badge": "EVENT"
   },
   "folder": {
     "create": "폴더 만들기",

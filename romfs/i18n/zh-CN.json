@@ -560,7 +560,10 @@
       "cleared": "图片已清除。",
       "nothing_to_clear": "没有可清除的图片。"
     },
-    "openpak_online": "OpenPak 在线"
+    "openpak_online": "OpenPak 在线",
+    "openpak_event": "OpenPak 活动",
+    "openpak_event_live": "进行中",
+    "openpak_event_badge": "活动"
   },
   "folder": {
     "create": "创建文件夹",

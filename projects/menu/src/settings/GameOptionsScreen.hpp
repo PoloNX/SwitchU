@@ -28,6 +28,8 @@ public:
         bool suspended = false;
         bool openPakActive = false;
         int openPakPlayers = 0;
+        bool openPakEvent = false;
+        std::string openPakEventTitle;
         bool canMove = true;
         bool canResize = true;
         /// Mirrors Theme Shop → Interface → Gift wrap new installs.

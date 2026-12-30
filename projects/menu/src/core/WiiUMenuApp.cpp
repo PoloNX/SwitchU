@@ -11361,6 +11361,7 @@ std::shared_ptr<GlossyIcon> WiiUMenuApp::makeIcon(const AppEntry& entry) {
     icon->setLoadingColor(m_theme.cursorNormal);
     icon->setIsGameCard(entry.isGameCard());
     icon->setOpenPakPlayers(m_openPakStatus.playersForTitle(entry.titleId));
+    icon->setOpenPakEvent(m_openPakStatus.hasEventForTitle(entry.titleId));
     icon->setGameCardTexture(&m_gameCardTex);
     icon->setGiftTexture(&m_giftTex);
     icon->setNotLaunchable(!entry.isLaunchable());
@@ -14238,7 +14239,7 @@ WiiUMenuApp::buildOpenPakTopTitles(std::size_t limit) const {
                 return appEntry.titleId == entry.titleId && !appEntry.title.empty();
             });
         if (found != m_allApps.end()) {
-            out.push_back({entry.titleId, found->title, entry.players});
+            out.push_back({entry.titleId, found->title, entry.players, entry.hasEvent});
         }
     }
     return out;
@@ -14265,6 +14266,7 @@ void WiiUMenuApp::applyOpenPakStatusToVisibleIcons() {
             }
         } else if (icon->entryKind() == GridEntryKind::Application) {
             icon->setOpenPakPlayers(m_openPakStatus.playersForTitle(icon->titleId()));
+            icon->setOpenPakEvent(m_openPakStatus.hasEventForTitle(icon->titleId()));
         }
     }
 }

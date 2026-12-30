@@ -806,6 +806,7 @@ void GlossyIcon::copyWidgetPresentationFrom(GlossyIcon& source) {
     m_batteryRailLeft = source.m_batteryRailLeft;
     m_batteryRailRight = source.m_batteryRailRight;
     m_openPakPlayers = source.m_openPakPlayers;
+    m_openPakEvent = source.m_openPakEvent;
     m_openPakHasData = source.m_openPakHasData;
     m_openPakSwitchPlayers = source.m_openPakSwitchPlayers;
     m_openPakTopTitles = source.m_openPakTopTitles;

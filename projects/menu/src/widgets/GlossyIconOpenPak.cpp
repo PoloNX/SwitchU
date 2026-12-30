@@ -39,53 +39,88 @@ void GlossyIcon::drawOpenPakTileBadge(nxui::Renderer& ren, const nxui::Rect& r,
                                       float s, float a) const {
     if (m_entryKind != GridEntryKind::Application || m_gifted || m_notLaunchable)
         return;
-    if (m_openPakPlayers <= 0 || s <= 0.5f || !m_font)
+    if ((m_openPakPlayers <= 0 && !m_openPakEvent) || s <= 0.5f || !m_font)
         return;
 
-    // Small frosted pill in the top-right corner — stays clear of the GameCard
+    // Small frosted pills in the top-right corner — stay clear of the GameCard
     // badge (top-left), suspended ring badge (bottom-right), and TitlePillWidget.
-    const std::string countText = std::to_string(m_openPakPlayers);
-    const float textScale = 0.48f * s;
-    const nxui::Vec2 textMeasure = m_font->measure(countText);
-    const float textW = textMeasure.x * textScale;
-    const float textH = textMeasure.y * textScale;
-
-    const float dotRadius = 3.2f * s;
-    const float padX = 6.5f * s;
-    const float gap = 4.5f * s;
-    const float pillH = std::max(18.f * s, textH + 5.f * s);
-    const float pillW = std::min(r.width - 12.f * s,
-                                 padX * 2.f + dotRadius * 2.f + gap + textW);
-    if (pillW <= 0.f)
-        return;
-
     const float margin = 6.f * s;
-    const nxui::Rect pill{
-        r.x + r.width - pillW - margin,
-        r.y + margin,
-        pillW,
-        pillH,
-    };
-    const float pillRad = pillH * 0.5f;
+    float nextY = r.y + margin;
 
-    const nxui::Color onlineDot(0.14f, 0.89f, 0.66f, 1.f);
-    ren.drawRoundedRect(pill, nxui::Color(0.05f, 0.09f, 0.11f, 0.82f * a), pillRad);
-    ren.drawRoundedRectOutline(pill, nxui::Color::white().withAlpha(0.16f * a),
-                               pillRad, 1.f * s);
+    if (m_openPakPlayers > 0) {
+        const std::string countText = std::to_string(m_openPakPlayers);
+        const float textScale = 0.48f * s;
+        const nxui::Vec2 textMeasure = m_font->measure(countText);
+        const float textW = textMeasure.x * textScale;
+        const float textH = textMeasure.y * textScale;
 
-    const nxui::Vec2 dotCenter{
-        pill.x + padX + dotRadius,
-        pill.y + pill.height * 0.5f,
-    };
-    ren.drawCircle(dotCenter, dotRadius * 1.65f,
-                   onlineDot.withAlpha(0.22f * a), 14);
-    ren.drawCircle(dotCenter, dotRadius,
-                   onlineDot.withAlpha(0.98f * a), 14);
+        const float dotRadius = 3.2f * s;
+        const float padX = 6.5f * s;
+        const float gap = 4.5f * s;
+        const float pillH = std::max(18.f * s, textH + 5.f * s);
+        const float pillW = std::min(r.width - 12.f * s,
+                                     padX * 2.f + dotRadius * 2.f + gap + textW);
+        if (pillW > 0.f) {
+            const nxui::Rect pill{
+                r.x + r.width - pillW - margin,
+                nextY,
+                pillW,
+                pillH,
+            };
+            const float pillRad = pillH * 0.5f;
 
-    const float textX = dotCenter.x + dotRadius + gap;
-    const float textY = pill.y + (pill.height - textH) * 0.5f;
-    ren.drawText(countText, {textX, textY}, m_font,
-                 nxui::Color::white().withAlpha(0.96f * a), textScale);
+            const nxui::Color onlineDot(0.14f, 0.89f, 0.66f, 1.f);
+            ren.drawRoundedRect(pill, nxui::Color(0.05f, 0.09f, 0.11f, 0.82f * a), pillRad);
+            ren.drawRoundedRectOutline(pill, nxui::Color::white().withAlpha(0.16f * a),
+                                       pillRad, 1.f * s);
+
+            const nxui::Vec2 dotCenter{
+                pill.x + padX + dotRadius,
+                pill.y + pill.height * 0.5f,
+            };
+            ren.drawCircle(dotCenter, dotRadius * 1.65f,
+                           onlineDot.withAlpha(0.22f * a), 14);
+            ren.drawCircle(dotCenter, dotRadius,
+                           onlineDot.withAlpha(0.98f * a), 14);
+
+            const float textX = dotCenter.x + dotRadius + gap;
+            const float textY = pill.y + (pill.height - textH) * 0.5f;
+            ren.drawText(countText, {textX, textY}, m_font,
+                         nxui::Color::white().withAlpha(0.96f * a), textScale);
+            nextY = pill.y + pill.height + 4.f * s;
+        }
+    }
+
+    if (m_openPakEvent) {
+        auto& i18n = nxui::I18n::instance();
+        const std::string eventText = i18n.tr("game.openpak_event_badge", "EVENT");
+        const float textScale = 0.42f * s;
+        const nxui::Vec2 textMeasure = m_font->measure(eventText);
+        const float textW = textMeasure.x * textScale;
+        const float textH = textMeasure.y * textScale;
+
+        const float padX = 6.5f * s;
+        const float pillH = std::max(16.f * s, textH + 4.5f * s);
+        const float pillW = std::min(r.width - 12.f * s, padX * 2.f + textW);
+        if (pillW > 0.f) {
+            const nxui::Rect pill{
+                r.x + r.width - pillW - margin,
+                nextY,
+                pillW,
+                pillH,
+            };
+            const float pillRad = pillH * 0.5f;
+
+            // Warm coral-orange EVENT pill matching OpenPak HOME event badges.
+            ren.drawRoundedRect(pill, nxui::Color(0.93f, 0.42f, 0.11f, 0.94f * a), pillRad);
+            ren.drawRoundedRectOutline(pill, nxui::Color(1.0f, 0.94f, 0.82f, 0.42f * a),
+                                       pillRad, 1.f * s);
+            const float textX = pill.x + (pill.width - textW) * 0.5f;
+            const float textY = pill.y + (pill.height - textH) * 0.5f;
+            ren.drawText(eventText, {textX, textY}, m_font,
+                         nxui::Color::white().withAlpha(0.98f * a), textScale);
+        }
+    }
 }
 
 void GlossyIcon::drawOpenPakWidget(nxui::Renderer& ren, const nxui::Rect& inner,
@@ -217,13 +252,19 @@ void GlossyIcon::drawOpenPakWidget(nxui::Renderer& ren, const nxui::Rect& inner,
         const float totalH = static_cast<float>(maxRows) * rowH
             + static_cast<float>(maxRows - 1) * rowGap;
         float rowY = inner.y + (inner.height - totalH) * 0.5f;
+        const nxui::Color eventDot(0.93f, 0.42f, 0.11f, 0.98f * m_opacity);
         for (std::size_t i = 0; i < maxRows; ++i) {
             const auto& item = m_openPakTopTitles[i];
             const std::string cnt = std::to_string(item.players);
             const float cntW = m_font->measure(cnt).x * rowScale;
-            const float nameMaxW = std::max(0.f, rightW - cntW - 10.f);
+            const float eventW = item.hasEvent ? 10.f : 0.f;
+            const float nameMaxW = std::max(0.f, rightW - cntW - eventW - 10.f);
             ren.drawText(ellipsizeText(m_font, item.name, nameMaxW, rowScale),
                          {rightX, rowY}, m_font, textPrimary, rowScale);
+            if (item.hasEvent) {
+                ren.drawCircle({rightX + rightW - cntW - 6.f, rowY + rowH * 0.5f},
+                               3.f, eventDot, 12);
+            }
             ren.drawText(cnt, {rightX + rightW - cntW, rowY},
                          m_font, liveDot, rowScale);
             rowY += rowH + rowGap;
@@ -278,13 +319,19 @@ void GlossyIcon::drawOpenPakWidget(nxui::Renderer& ren, const nxui::Rect& inner,
         ? std::min(rowH + 14.f, std::max(rowH + 4.f, (availH - rowH) / static_cast<float>(maxRows - 1)))
         : 0.f;
     float rowY = listTop;
+    const nxui::Color eventDot(0.93f, 0.42f, 0.11f, 0.98f * m_opacity);
     for (std::size_t i = 0; i < maxRows; ++i) {
         const auto& item = m_openPakTopTitles[i];
         const std::string cnt = std::to_string(item.players);
         const float cntW = m_font->measure(cnt).x * rowScale;
-        const float nameMaxW = std::max(0.f, listW - cntW - 12.f);
+        const float eventW = item.hasEvent ? 12.f : 0.f;
+        const float nameMaxW = std::max(0.f, listW - cntW - eventW - 12.f);
         ren.drawText(ellipsizeText(m_font, item.name, nameMaxW, rowScale),
                      {inner.x + pad, rowY}, m_font, textPrimary, rowScale);
+        if (item.hasEvent) {
+            ren.drawCircle({inner.right() - pad - cntW - 7.f, rowY + rowH * 0.5f},
+                           3.2f, eventDot, 12);
+        }
         ren.drawText(cnt, {inner.right() - pad - cntW, rowY},
                      m_font, liveDot, rowScale);
         rowY += stepY;

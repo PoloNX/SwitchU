@@ -362,7 +362,10 @@
       "cleared": "Arte eliminado.",
       "nothing_to_clear": "No hay arte que eliminar."
     },
-    "openpak_online": "OpenPak Online"
+    "openpak_online": "OpenPak Online",
+    "openpak_event": "Evento de OpenPak",
+    "openpak_event_live": "En curso",
+    "openpak_event_badge": "EVENTO"
   },
   "power": {
     "title": "Energía",
