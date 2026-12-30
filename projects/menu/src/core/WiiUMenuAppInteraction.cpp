@@ -3888,6 +3888,8 @@ void WiiUMenuApp::showRailTitleOptions(std::uint64_t titleId, nxui::Texture* ico
             break;
         }
     }
+    game.openPakActive = m_openPakStatus.isDetected();
+    game.openPakPlayers = m_openPakStatus.playersForTitle(titleId);
     game.canMove = true;
     game.canResize = false;
     game.sideRailChrome = true;
@@ -5301,6 +5303,8 @@ void WiiUMenuApp::showGameContextMenu(GlossyIcon* icon) {
     game.icon = icon->texture();
     game.gameCard = icon->isGameCard();
     game.suspended = m_launcher.isAppSuspended(titleId);
+    game.openPakActive = m_openPakStatus.isDetected();
+    game.openPakPlayers = m_openPakStatus.playersForTitle(titleId);
     game.canMove = m_openFolderId == 0;
     // Tile Size only applies on the HOME grid — folders force 1×1 slots, and
     // single-row (Dynamic Line) always uses a fixed 1×1 strip cell.

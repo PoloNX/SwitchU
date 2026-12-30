@@ -42,6 +42,7 @@
       "progress": "folyamat",
       "info": "információ",
       "section": "szakasz",
+      "openpak_widget": "A az online állapot frissítéséhez. Plusz a widget beállításaihoz. Y az áthelyezéshez.",
       "widget": "widget"
     },
     "hints": {
@@ -548,6 +549,7 @@
     "version": "Verzió",
     "version_unknown": "Ismeretlen",
     "publisher_unknown": "Ismeretlen kiadó",
+    "openpak_online": "OpenPak Online",
     "title_id": "Cím azonosítója",
     "delete_software": "Szoftver törlése",
     "delete_software_desc": "Szoftver törlése a konzolról.",
@@ -658,6 +660,10 @@
     "recent_playtime": "Legutóbbi játékidő",
     "random_screenshot": "Véletlenszerű képernyőkép",
     "image_pin": "Rögzített kép",
+    "openpak_online": "OpenPak Online",
+    "openpak_online_count": "online",
+    "openpak_offline": "Offline",
+    "openpak_no_active": "Nincs aktív játék",
     "batteries": "Akkumulátorok",
     "choose_type": "Válassz widgetet",
     "choose_size": "Válassz méretet",

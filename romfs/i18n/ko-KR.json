@@ -51,7 +51,8 @@
       "game_launchable": "A: 실행. Plus: 옵션. Y: 이동. ZL 또는 ZR: 페이지 전환.",
       "game_blocked": "A: 이 항목이 차단된 이유 보기. Plus: 옵션.",
       "widget": "Plus: 위젯 옵션. Y: 이동. Minus: 보기 전환.",
-      "recently_played_widget": "A: 최근 플레이한 게임 실행. Plus: 위젯 옵션. Y: 이동."
+      "recently_played_widget": "A: 최근 플레이한 게임 실행. Plus: 위젯 옵션. Y: 이동.",
+      "openpak_widget": "A로 온라인 상태 새로고침. 플러스로 위젯 옵션. Y로 이동."
     },
     "actions": {
       "edit_mode": "방향 버튼으로 새 위치를 선택합니다. A: 배치 또는 폴더 열기. B: 취소.",
@@ -558,7 +559,8 @@
       "clear_desc": "SteamGridDB 재정의를 제거하고 기본값으로 복원합니다.",
       "cleared": "아트워크를 삭제했습니다.",
       "nothing_to_clear": "삭제할 아트워크가 없습니다."
-    }
+    },
+    "openpak_online": "OpenPak 온라인"
   },
   "folder": {
     "create": "폴더 만들기",
@@ -653,7 +655,11 @@
     "error_title": "위젯 오류",
     "save_error": "위젯 변경 사항을 저장할 수 없습니다.",
     "no_assets_title": "위젯 이미지 없음",
-    "no_assets_desc": "sdmc:/config/SwitchU/widgets/assets/ 또는 활성 테마의 widgets 폴더에 PNG, JPG, WebP 또는 GIF 파일을 추가하세요."
+    "no_assets_desc": "sdmc:/config/SwitchU/widgets/assets/ 또는 활성 테마의 widgets 폴더에 PNG, JPG, WebP 또는 GIF 파일을 추가하세요.",
+    "openpak_online": "OpenPak 온라인",
+    "openpak_online_count": "명 온라인",
+    "openpak_offline": "오프라인",
+    "openpak_no_active": "플레이 중인 게임 없음"
   },
   "controller_test": {
     "title": "컨트롤러 테스트",

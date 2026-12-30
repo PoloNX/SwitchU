@@ -26,6 +26,8 @@ public:
         nxui::Texture* icon = nullptr;
         bool gameCard = false;
         bool suspended = false;
+        bool openPakActive = false;
+        int openPakPlayers = 0;
         bool canMove = true;
         bool canResize = true;
         /// Mirrors Theme Shop → Interface → Gift wrap new installs.

@@ -51,7 +51,8 @@
       "game_launchable": "Aで起動。Plusでオプション。Yで移動。ZLまたはZRでページ切り替え。",
       "game_blocked": "Aでこの項目が使えない理由を表示。Plusでオプション。",
       "widget": "Plusでウィジェットのオプション。Yで移動。Minusで表示切り替え。",
-      "recently_played_widget": "Aで最近遊んだゲームを起動。Plusでウィジェットのオプション。Yで移動。"
+      "recently_played_widget": "Aで最近遊んだゲームを起動。Plusでウィジェットのオプション。Yで移動。",
+      "openpak_widget": "Aでオンライン状況を更新。プラスでウィジェット設定。Yで移動。"
     },
     "actions": {
       "edit_mode": "十字ボタンで新しい位置を選択。Aで配置またはフォルダーに入る。Bでキャンセル。",
@@ -558,7 +559,8 @@
       "clear_desc": "SteamGridDBの上書きを解除し、デフォルトに戻します。",
       "cleared": "アートワークを解除しました。",
       "nothing_to_clear": "解除できるアートワークはありません。"
-    }
+    },
+    "openpak_online": "OpenPak オンライン"
   },
   "folder": {
     "create": "フォルダーを作成",
@@ -653,7 +655,11 @@
     "error_title": "ウィジェットエラー",
     "save_error": "ウィジェットの変更を保存できませんでした。",
     "no_assets_title": "ウィジェット画像がありません",
-    "no_assets_desc": "PNG、JPG、WebP、GIFファイルを sdmc:/config/SwitchU/widgets/assets/ または使用中のテーマのwidgetsフォルダーに追加してください。"
+    "no_assets_desc": "PNG、JPG、WebP、GIFファイルを sdmc:/config/SwitchU/widgets/assets/ または使用中のテーマのwidgetsフォルダーに追加してください。",
+    "openpak_online": "OpenPak オンライン",
+    "openpak_online_count": "人オンライン",
+    "openpak_offline": "オフライン",
+    "openpak_no_active": "プレイ中のゲームなし"
   },
   "controller_test": {
     "title": "コントローラーテスト",

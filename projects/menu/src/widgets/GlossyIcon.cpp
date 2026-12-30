@@ -805,6 +805,10 @@ void GlossyIcon::copyWidgetPresentationFrom(GlossyIcon& source) {
     m_batteryProIcon = source.m_batteryProIcon;
     m_batteryRailLeft = source.m_batteryRailLeft;
     m_batteryRailRight = source.m_batteryRailRight;
+    m_openPakPlayers = source.m_openPakPlayers;
+    m_openPakHasData = source.m_openPakHasData;
+    m_openPakSwitchPlayers = source.m_openPakSwitchPlayers;
+    m_openPakTopTitles = source.m_openPakTopTitles;
     m_widgetGameTitleId = source.m_widgetGameTitleId;
     m_widgetHero = source.m_widgetHero;
     m_widgetLogo = source.m_widgetLogo;
@@ -1271,6 +1275,8 @@ void GlossyIcon::onRender(nxui::Renderer& ren) {
         nxui::Vec2 p3 = { badgeCenter.x + triW * 0.65f, badgeCenter.y };
         ren.drawTriangle(p1, p2, p3, glow.withAlpha(0.98f * a));
     }
+
+    drawOpenPakTileBadge(ren, r, s, a);
 }
 
 void GlossyIcon::onContentRender(nxui::Renderer& ren) {
@@ -1510,6 +1516,11 @@ void GlossyIcon::onContentRender(nxui::Renderer& ren) {
                         m_font, m_opacity, percentY, percentScale, lightTheme);
                 }
             }
+            return;
+        }
+
+        if (m_widgetType == switchu::widgets::WidgetType::OpenPakOnline) {
+            drawOpenPakWidget(ren, inner, rad);
             return;
         }
 

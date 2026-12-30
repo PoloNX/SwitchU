@@ -653,6 +653,15 @@ void GameOptionsScreen::buildTabs() {
     titleId.type = ItemType::Info;
     titleId.infoText = id;
     info.items.push_back(std::move(titleId));
+
+    if (m_game.openPakActive && m_game.openPakPlayers > 0) {
+        SettingItem openPak;
+        openPak.label = i18n.tr("game.openpak_online", "OpenPak Online");
+        openPak.type = ItemType::Info;
+        openPak.infoText = std::to_string(m_game.openPakPlayers) + " "
+            + i18n.tr("widget.openpak_online_count", "online");
+        info.items.push_back(std::move(openPak));
+    }
     m_tabs.push_back(std::move(info));
 
     m_cachedTabContentWidgets.clear();
