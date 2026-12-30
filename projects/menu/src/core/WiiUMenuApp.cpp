@@ -3743,6 +3743,14 @@ IconStreamer::DecodedIcon WiiUMenuApp::decodeRailTitleFace(std::uint64_t titleId
     if (titleId == 0)
         return decoded;
 
+    const bool folderFace = isFolderTitleId(titleId);
+    const switchu::folders::Folder* folder = nullptr;
+    if (folderFace) {
+        folder = m_folderStore.find(folderIdFromTitleId(titleId));
+        if (!folder)
+            return decoded;
+    }
+
     auto readFile = [](const std::string& path) {
         std::vector<std::uint8_t> bytes;
         std::ifstream in(path, std::ios::binary | std::ios::ate);
@@ -3788,6 +3796,38 @@ IconStreamer::DecodedIcon WiiUMenuApp::decodeRailTitleFace(std::uint64_t titleId
         compressed = AppListLoader::loadIconData(titleId, false);
     if (!compressed.empty())
         decoded = IconStreamer::decodeIconData(compressed);
+    if (!folderFace || (!decoded.rgba.empty() && decoded.w > 0 && decoded.h > 0))
+        return decoded;
+
+    switchu::folders::peek_composite::BakedImage peek;
+    if (!switchu::folders::peek_composite::load(*folder, peek))
+        peek = switchu::folders::peek_composite::bake(*folder);
+    if (peek.rgba.empty() || peek.width <= 0 || peek.height <= 0)
+        return decoded;
+    constexpr int kSide = 160;
+    decoded.w = kSide;
+    decoded.h = kSide;
+    decoded.rgba.assign(static_cast<std::size_t>(kSide * kSide * 4), 0);
+    const float scale = std::min(static_cast<float>(kSide) / peek.width,
+                                 static_cast<float>(kSide) / peek.height);
+    const int dw = std::max(1, static_cast<int>(peek.width * scale));
+    const int dh = std::max(1, static_cast<int>(peek.height * scale));
+    const int ox = (kSide - dw) / 2;
+    const int oy = (kSide - dh) / 2;
+    for (int y = 0; y < dh; ++y) {
+        const int sy = std::min(peek.height - 1, y * peek.height / dh);
+        for (int x = 0; x < dw; ++x) {
+            const int sx = std::min(peek.width - 1, x * peek.width / dw);
+            const std::size_t di =
+                (static_cast<std::size_t>(oy + y) * kSide + (ox + x)) * 4;
+            const std::size_t si =
+                (static_cast<std::size_t>(sy) * peek.width + sx) * 4;
+            decoded.rgba[di + 0] = peek.rgba[si + 0];
+            decoded.rgba[di + 1] = peek.rgba[si + 1];
+            decoded.rgba[di + 2] = peek.rgba[si + 2];
+            decoded.rgba[di + 3] = peek.rgba[si + 3];
+        }
+    }
     return decoded;
 }
 
@@ -3825,7 +3865,7 @@ void WiiUMenuApp::syncSideRailTitleIcons() {
         IconStreamer::DecodedIcon decoded;
         std::string snapKey;
         std::uint64_t snapStamp = 0;
-        if (snap::active()) {
+        if (!isFolderTitleId(tid) && snap::active()) {
             const std::string iconPath = SteamGridDbManager::iconPath(tid);
             const std::string dir = iconPath.substr(0, iconPath.rfind('/'));
             const std::uint64_t art = snap::dirStamp(dir);
@@ -3895,7 +3935,7 @@ void WiiUMenuApp::syncSideRailTitleIcons() {
             if (slot.isTitle() && slot.titleId != 0) {
                 const std::uint64_t tid = slot.titleId;
                 auto& i18n = nxui::I18n::instance();
-                if (m_giftStore.isGifted(tid)) {
+                if (!isFolderTitleId(tid) && m_giftStore.isGifted(tid)) {
                     // Wrapped gifts: gift overlay + real face underneath for reveal.
                     m_sidebar.setTitleLabel(tid, i18n.tr("gift.title", "Gift"));
                     const bool tint =
@@ -3913,19 +3953,24 @@ void WiiUMenuApp::syncSideRailTitleIcons() {
                     }
                     continue;
                 }
-                // Prefer the catalog name so the caption/legend never stay as hex.
-                for (const auto& app : m_allApps) {
-                    if (app.titleId == tid && !app.title.empty()) {
-                        m_sidebar.setTitleLabel(tid, app.title);
-                        break;
+                // Prefer the catalog/folder name so the caption never stays hex.
+                if (isFolderTitleId(tid)) {
+                    if (const auto* folder = m_folderStore.find(folderIdFromTitleId(tid)))
+                        m_sidebar.setTitleLabel(tid, folder->name);
+                } else {
+                    for (const auto& app : m_allApps) {
+                        if (app.titleId == tid && !app.title.empty()) {
+                            m_sidebar.setTitleLabel(tid, app.title);
+                            break;
+                        }
                     }
                 }
                 if (AppletButton* btn = m_sidebar.findButtonForTitle(tid)) {
                     btn->setGifted(false);
                     btn->setGiftTexture(nullptr);
                 }
-                const bool tint =
-                    switchu::siderail::titlePackTintEffective(m_sideRail, tid);
+                const bool tint = !isFolderTitleId(tid)
+                    && switchu::siderail::titlePackTintEffective(m_sideRail, tid);
                 if (nxui::Texture* tex = loadRailFace(tid, tint))
                     m_sidebar.setTitleIcon(tid, tex, titleContrast(tid));
                 continue;
@@ -3969,6 +4014,9 @@ bool WiiUMenuApp::pruneMissingSideRailTitles() {
         if (app.titleId != 0)
             live.insert(app.titleId);
     }
+    for (const auto& folder : m_folderStore.all())
+        live.insert(folderTitleId(folder.id));
+
 
     std::vector<std::uint64_t> missing;
     for (const switchu::siderail::Side* side : {&m_sideRail.left, &m_sideRail.right}) {
@@ -4231,6 +4279,8 @@ void WiiUMenuApp::composeRootPending(std::vector<PendingApp>& apps) {
             item.widgetColumns = folderSize.columns;
             item.widgetRows = folderSize.rows;
         }
+        if (switchu::siderail::holdsTitle(m_sideRail, item.titleId))
+            continue;
         landAllowed.insert(item.titleId);
         landItemOrder.push_back(item.titleId);
         itemOrder.push_back(item.titleId);
@@ -4522,6 +4572,8 @@ GridModel WiiUMenuApp::buildRootFolderModel() {
             entry.widgetColumns = size.columns;
             entry.widgetRows = size.rows;
         }
+        if (switchu::siderail::holdsTitle(m_sideRail, entry.titleId))
+            continue;
         landAllowed.insert(entry.titleId);
         landOrder.push_back(entry.titleId);
         entries.emplace(entry.titleId, std::move(entry));
@@ -6893,8 +6945,13 @@ void WiiUMenuApp::renameFolder(std::uint32_t folderId) {
             if (!saveFoldersOrReport("rename")) return;
             if (m_openFolderId == folderId && m_folderHeaderLabel)
                 m_folderHeaderLabel->setText(name);
-            else
+            else {
                 applyDisplayModel(buildRootFolderModel(), folderTitleId(folderId), false);
+                if (switchu::siderail::holdsTitle(m_sideRail, folderTitleId(folderId))) {
+                    m_sidebar.setTitleLabel(folderTitleId(folderId), name);
+                    focusSideRailTitle(folderTitleId(folderId));
+                }
+            }
         });
 }
 
@@ -8649,7 +8706,13 @@ void WiiUMenuApp::finishCloseFolder(std::uint32_t oldId, bool preserveEditMode) 
     if (m_pageIndicator)
         m_pageIndicator->clearActiveColor();
     m_grid->setRect(homeGridRect());
-    applyDisplayModel(buildRootFolderModel(), folderTitleId(oldId), false, {}, true);
+    const std::uint64_t closedFolderTid = folderTitleId(oldId);
+    const bool closedFolderOnRail =
+        switchu::siderail::holdsTitle(m_sideRail, closedFolderTid);
+    applyDisplayModel(buildRootFolderModel(),
+                      closedFolderOnRail ? 0 : closedFolderTid, false, {}, true);
+    if (closedFolderOnRail)
+        focusSideRailTitle(closedFolderTid);
     m_parkedHomeIcons.clear();
     if (m_iconStreamer.hasParkedTextures()) {
         app().gpu().waitIdle();
@@ -9641,6 +9704,13 @@ void WiiUMenuApp::refreshFolderPeekComposite(std::uint32_t folderId) {
         if (i < static_cast<int>(m_folderCoverFillDone.size()))
             m_folderCoverFillDone[static_cast<std::size_t>(i)] = 0;
         applyFolderCoversToIcons(i, 0);
+    }
+    const std::uint64_t pseudo = folderTitleId(folderId);
+    if (switchu::siderail::holdsTitle(m_sideRail, pseudo)) {
+        m_sideRailTitleIcons.erase(pseudo);
+        m_sideRailTitleContrastMasks.erase(pseudo);
+        m_sideRailTitleIconKeys.erase(pseudo);
+        syncSideRailTitleIcons();
     }
 }
 

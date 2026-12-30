@@ -1515,11 +1515,13 @@ bool WiiUMenuApp::activateEditModeTarget() {
             else
                 slots.push_back(displaced);
         }
-        m_folderStore.setOnHome(
-            tid, switchu::folders::FolderStore::HomeSurface::Landscape, true);
-        if (!m_config.separatePortraitLayout)
+        if (!isFolderTitleId(tid)) {
             m_folderStore.setOnHome(
-                tid, switchu::folders::FolderStore::HomeSurface::Portrait, true);
+                tid, switchu::folders::FolderStore::HomeSurface::Landscape, true);
+            if (!m_config.separatePortraitLayout)
+                m_folderStore.setOnHome(
+                    tid, switchu::folders::FolderStore::HomeSurface::Portrait, true);
+        }
         m_editHeldRailSlot = {};
         m_editFromRail = false;
         m_editOriginRailSide = -1;
@@ -2855,6 +2857,10 @@ bool WiiUMenuApp::isRailButton(nxui::Widget* w) const {
 void WiiUMenuApp::activateRailTitle(std::uint64_t titleId) {
     if (titleId == 0 || m_editMode)
         return;
+    if (isFolderTitleId(titleId)) {
+        requestOpenFolder(folderIdFromTitleId(titleId));
+        return;
+    }
     AppEntry* entry = nullptr;
     for (auto& app : m_allApps) {
         if (app.titleId == titleId) {
@@ -3175,8 +3181,7 @@ bool WiiUMenuApp::leaveSingleRowRailToTitles() {
 bool WiiUMenuApp::moveEditTowardNearestRail() {
     if (!singleRowSideRailEdit())
         return false;
-    if (isFolderTitleId(m_editHeldTitleId)
-        || switchu::widgets::isWidgetTitleId(m_editHeldTitleId))
+    if (switchu::widgets::isWidgetTitleId(m_editHeldTitleId))
         return false;
 
     float anchorX = 0.f;
@@ -3225,9 +3230,8 @@ bool WiiUMenuApp::setEditTargetRail(int side, int slotIndex) {
         || side < 0 || side > 1 || slotIndex < 0
         || slotIndex >= switchu::siderail::kSlotsPerSide)
         return false;
-    // Systems may only land on rails; titles/folders/widgets: folders/widgets blocked.
-    if (isFolderTitleId(m_editHeldTitleId)
-        || switchu::widgets::isWidgetTitleId(m_editHeldTitleId))
+    // Systems and titles/folders may land on rails. Widgets stay on the grid.
+    if (switchu::widgets::isWidgetTitleId(m_editHeldTitleId))
         return false;
     if (m_editHeldRailSlot.isSystem()
         || switchu::siderail::isSystemTitleId(m_editHeldTitleId)) {
@@ -3265,8 +3269,7 @@ bool WiiUMenuApp::setEditTargetRail(int side, int slotIndex) {
 bool WiiUMenuApp::moveEditTowardRail(bool leftSide) {
     if (!m_editMode || m_openFolderId != 0 || !sideRailsShown())
         return false;
-    if (isFolderTitleId(m_editHeldTitleId)
-        || switchu::widgets::isWidgetTitleId(m_editHeldTitleId))
+    if (switchu::widgets::isWidgetTitleId(m_editHeldTitleId))
         return false;
 
     const auto& side = leftSide ? m_sideRail.left : m_sideRail.right;
@@ -3286,8 +3289,7 @@ bool WiiUMenuApp::commitEditToRailTarget() {
     if (!m_editMode || m_openFolderId != 0
         || m_editTargetRailSide < 0 || m_editTargetRailSlot < 0)
         return false;
-    if (isFolderTitleId(m_editHeldTitleId)
-        || switchu::widgets::isWidgetTitleId(m_editHeldTitleId))
+    if (switchu::widgets::isWidgetTitleId(m_editHeldTitleId))
         return false;
 
     auto& side = m_editTargetRailSide == 0 ? m_sideRail.left : m_sideRail.right;
@@ -3312,11 +3314,13 @@ bool WiiUMenuApp::commitEditToRailTarget() {
             *empty = tid;
         else
             slots.push_back(tid);
-        m_folderStore.setOnHome(
-            tid, switchu::folders::FolderStore::HomeSurface::Landscape, true);
-        if (m_config.separatePortraitLayout)
+        if (!isFolderTitleId(tid)) {
             m_folderStore.setOnHome(
-                tid, switchu::folders::FolderStore::HomeSurface::Portrait, true);
+                tid, switchu::folders::FolderStore::HomeSurface::Landscape, true);
+            if (m_config.separatePortraitLayout)
+                m_folderStore.setOnHome(
+                    tid, switchu::folders::FolderStore::HomeSurface::Portrait, true);
+        }
     };
     auto placeOverflow = [this, &returnTitleToGrid](switchu::siderail::Slot overflow) {
         if (overflow.empty())
@@ -3368,11 +3372,13 @@ bool WiiUMenuApp::commitEditToRailTarget() {
         };
         stripSlots(m_layoutSlots);
         stripSlots(m_portraitLayoutSlots);
-        m_folderStore.setOnHome(
-            placing.titleId, switchu::folders::FolderStore::HomeSurface::Landscape, true);
-        if (m_config.separatePortraitLayout)
+        if (!isFolderTitleId(placing.titleId)) {
             m_folderStore.setOnHome(
-                placing.titleId, switchu::folders::FolderStore::HomeSurface::Portrait, true);
+                placing.titleId, switchu::folders::FolderStore::HomeSurface::Landscape, true);
+            if (m_config.separatePortraitLayout)
+                m_folderStore.setOnHome(
+                    placing.titleId, switchu::folders::FolderStore::HomeSurface::Portrait, true);
+        }
     }
 
     // Rail↔rail: swap into origin. Grid→rail onto an occupied slot: insert and
@@ -3574,6 +3580,10 @@ bool WiiUMenuApp::enterEditModeFromRail() {
                 break;
             }
         }
+        if (m_editHeldTitle.empty() && isFolderTitleId(tid)) {
+            if (const auto* folder = m_folderStore.find(folderIdFromTitleId(tid)))
+                m_editHeldTitle = folder->name;
+        }
         if (m_editHeldTitle.empty()) {
             char buf[24];
             std::snprintf(buf, sizeof(buf), "%08X%08X",
@@ -3742,7 +3752,13 @@ void WiiUMenuApp::bindGameOptionsFolderControls(std::uint64_t titleId, bool rail
 }
 
 void WiiUMenuApp::showRailTitleOptions(std::uint64_t titleId, nxui::Texture* icon) {
-    if (titleId == 0 || !m_gameOptions)
+    if (titleId == 0)
+        return;
+    if (isFolderTitleId(titleId)) {
+        showFolderContextMenu(folderIdFromTitleId(titleId));
+        return;
+    }
+    if (!m_gameOptions)
         return;
     // Reuse Game Options with rail-tailored flags (no Tile Size).
     std::string title;
@@ -4077,21 +4093,25 @@ void WiiUMenuApp::showSideRailOptions() {
                     *empty = tid;
                 else
                     slots.push_back(tid);
-                m_folderStore.setOnHome(
-                    tid, switchu::folders::FolderStore::HomeSurface::Landscape, true);
+                if (!isFolderTitleId(tid)) {
+                    m_folderStore.setOnHome(
+                        tid, switchu::folders::FolderStore::HomeSurface::Landscape, true);
+                }
                 applySideRailState(true);
                 saveMenuLayout();
                 m_folderStore.save();
             }, true
         });
-        buttons.push_back({
-            i18n.tr("siderail.unpin", "Remove from rail"),
-            [this, tid]() {
-                switchu::siderail::clearTitle(m_sideRail, tid);
-                applySideRailState(true);
-                saveMenuLayout();
-            }, true
-        });
+        if (!isFolderTitleId(tid)) {
+            buttons.push_back({
+                i18n.tr("siderail.unpin", "Remove from rail"),
+                [this, tid]() {
+                    switchu::siderail::clearTitle(m_sideRail, tid);
+                    applySideRailState(true);
+                    saveMenuLayout();
+                }, true
+            });
+        }
     }
     buttons.push_back({
         m_sideRail.usePackTint
@@ -5123,6 +5143,7 @@ void WiiUMenuApp::showFolderContextMenu(std::uint32_t folderId) {
     const std::uint64_t folderPseudo = folderTitleId(folderId);
     FolderOptionsScreen::FolderInfo info;
     fillFolderOptionsInfo(info, *folder, folderPseudo);
+    info.sideRailPin = switchu::siderail::holdsTitle(m_sideRail, folderPseudo);
     m_folderOptions->setTileSizePreviewState(m_config.tileSizePreview);
     m_folderOptions->setGridLayoutState(m_config.gridColumns, m_config.gridRows);
     refreshFolderOptionsHeaderIcon();
@@ -5133,6 +5154,15 @@ void WiiUMenuApp::showFolderContextMenu(std::uint32_t folderId) {
         if (m_folderOptions) m_folderOptions->hide();
         m_navigator.resetToHome();
         requestOpenFolder(folderId);
+    });
+    m_folderOptions->onMove([this, folderId]() {
+        if (m_folderOptions) m_folderOptions->hide();
+        m_navigator.resetToHome();
+        const std::uint64_t pseudo = folderTitleId(folderId);
+        if (AppletButton* btn = m_sidebar.findButtonForTitle(pseudo))
+            focusManager().setFocus(btn);
+        enterEditModeFromRail();
+        m_audio.playSfx(Sfx::Activate);
     });
     m_folderOptions->onRename([this, folderId]() {
         if (m_folderOptions) m_folderOptions->hide();
@@ -5154,6 +5184,12 @@ void WiiUMenuApp::showFolderContextMenu(std::uint32_t folderId) {
         if (m_openFolderId == folderId && m_pageIndicator)
             m_pageIndicator->setActiveColor(switchu::folders::colorForIndex(colorIndex));
         refreshFolderPeekComposite(folderId);
+        if (switchu::siderail::holdsTitle(m_sideRail, id)) {
+            m_sideRailTitleIcons.erase(id);
+            m_sideRailTitleContrastMasks.erase(id);
+            m_sideRailTitleIconKeys.erase(id);
+            syncSideRailTitleIcons();
+        }
     });
     m_folderOptions->onGridLayoutChange([this, folderId](int columns, int rows) {
         return applyFolderGridLayout(folderId, columns, rows);
@@ -5288,6 +5324,8 @@ void WiiUMenuApp::showFolderContextMenu(std::uint32_t folderId) {
                                std::replace(m_portraitLayoutSlots.begin(),
                                             m_portraitLayoutSlots.end(),
                                             pseudo, std::uint64_t{0});
+                               if (switchu::siderail::clearTitle(m_sideRail, pseudo))
+                                   applySideRailState(false);
                                m_layoutDirty = true;
                                saveMenuLayout();
                                if (m_folderOptions) m_folderOptions->hide();

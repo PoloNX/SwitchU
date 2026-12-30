@@ -73,6 +73,15 @@ void FolderOptionsScreen::buildTabs() {
     open.onChange = [this](SettingItem&) { if (m_openCb) m_openCb(); };
     management.items.push_back(std::move(open));
 
+    if (m_folder.sideRailPin) {
+        SettingItem move;
+        move.label = i18n.tr("siderail.to_grid", "Move to HOME grid");
+        move.buttonLabel = i18n.tr("button.move", "Move");
+        move.type = ItemType::Action;
+        move.onChange = [this](SettingItem&) { if (m_moveCb) m_moveCb(); };
+        management.items.push_back(std::move(move));
+    }
+
     SettingItem rename;
     rename.label = i18n.tr("folder.rename_title", "Folder name");
     rename.buttonLabel = i18n.tr("button.rename", "Rename");
@@ -331,7 +340,9 @@ void FolderOptionsScreen::buildTabs() {
         callbacks.clear = [this](const ArtTarget& target) {
             if (m_clearArtworkCb) m_clearArtworkCb(target);
         };
-        settings::artwork::appendArtworkItems(artwork.items, state, callbacks);
+        settings::artwork::appendArtworkItems(
+            artwork.items, state, callbacks, /*iconOnly=*/false,
+            /*railOnly=*/false, m_folder.sideRailPin);
     }
 
     SettingItem overrideHeroes;
