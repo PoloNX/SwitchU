@@ -223,6 +223,8 @@ private:
     void setHideSideRails(bool hidden);
     bool sideRailsShown() const;
     void applySideRailVisibility();
+    // Live portrait rail bottom so page arrows follow 1–5 occupied slots.
+    float portraitRailBottomY() const;
     void reloadGiftTexture();
     void rebindGiftTextures();
     bool hasCustomGiftImage() const;
