@@ -73,6 +73,7 @@ public:
                                  bool onPortraitHome,
                                  bool separatePortraitLayout,
                                  std::vector<FolderEntry> folders);
+    void onRename(VoidCb cb) { m_renameCb = std::move(cb); }
     void onMove(VoidCb cb) { m_moveCb = std::move(cb); }
     void onResize(IntCb cb) { m_resizeCb = std::move(cb); }
     void setTileSizePreviewState(bool enabled) { m_tileSizePreview = enabled; }
@@ -131,6 +132,7 @@ private:
     bool m_tileSizePreview = false;
     int m_gridColumns = 5;
     int m_gridRows = 3;
+    VoidCb m_renameCb;
     VoidCb m_moveCb;
     IntCb m_resizeCb;
     BoolCb m_tileSizePreviewCb;

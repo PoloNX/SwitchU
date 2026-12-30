@@ -1412,6 +1412,8 @@ bool WiiUMenuApp::onCreate() {
         DebugLog::log("[folders] store unavailable; continuing with an empty folder list");
     if (!m_giftStore.load())
         DebugLog::log("[gifts] store unavailable; continuing with an empty gift list");
+    if (!m_titleNameStore.load())
+        DebugLog::log("[title-names] store unavailable; continuing with catalog names");
     if (!m_widgetStore.load())
         DebugLog::log("[widgets] store unavailable; continuing with an empty widget list");
     if (m_widgetStore.recentActivity().titleId != 0) {
@@ -3976,6 +3978,57 @@ bool WiiUMenuApp::sideRailsShown() const {
     return !m_config.hideSideRails && m_openFolderId == 0;
 }
 
+std::string WiiUMenuApp::catalogTitleFor(std::uint64_t titleId) const {
+    const auto it = m_catalogTitles.find(titleId);
+    if (it != m_catalogTitles.end() && !it->second.empty())
+        return it->second;
+    for (const auto& app : m_allApps) {
+        if (app.titleId == titleId && !app.title.empty())
+            return app.title;
+    }
+    return {};
+}
+
+std::string WiiUMenuApp::displayTitleFor(std::uint64_t titleId,
+                                         const std::string& catalogTitle) const {
+    return m_titleNameStore.displayName(titleId, catalogTitle);
+}
+
+void WiiUMenuApp::applyTitleDisplayName(std::uint64_t titleId) {
+    const std::string catalog = catalogTitleFor(titleId);
+    const std::string shown = displayTitleFor(titleId, catalog);
+    for (auto& app : m_allApps) {
+        if (app.titleId == titleId) {
+            app.title = shown;
+            break;
+        }
+    }
+    if (m_grid && !m_applyingDisplayModel) {
+        if (m_openFolderId != 0)
+            applyDisplayModel(buildOpenFolderModel(m_openFolderId), titleId, false, {}, true);
+        else
+            applyDisplayModel(buildRootFolderModel(), titleId, false, {}, true);
+    }
+    if (!m_giftStore.isGifted(titleId) && !shown.empty())
+        m_sidebar.setTitleLabel(titleId, shown);
+    if (m_titlePill) {
+        auto* current = focusManager().current();
+        if (current && current->tag() == "glossy_icon"
+            && static_cast<GlossyIcon*>(current)->titleId() == titleId) {
+            static_cast<GlossyIcon*>(current)->setTitle(shown);
+            m_titlePill->setText(shown);
+            m_titlePill->setVisible(true);
+        } else if (isRailButton(current)) {
+            if (AppletButton* btn = m_sidebar.findButtonForTitle(titleId)) {
+                if (btn == current) {
+                    m_titlePill->setText(shown);
+                    m_titlePill->setVisible(true);
+                }
+            }
+        }
+    }
+}
+
 void WiiUMenuApp::applySideRailVisibility() {
     const bool show = sideRailsShown();
     if (m_leftSidebar)
@@ -4102,6 +4155,8 @@ void WiiUMenuApp::composeRootPending(std::vector<PendingApp>& apps) {
                 catalogIds.push_back(pending.titleId);
         }
         syncGiftWrapFromCatalog(catalogIds);
+        if (m_titleNameStore.pruneMissing(catalogIds) && !m_titleNameStore.save())
+            DebugLog::log("[title-names] prune save failed");
     }
 
     m_allApps.clear();
@@ -4111,7 +4166,14 @@ void WiiUMenuApp::composeRootPending(std::vector<PendingApp>& apps) {
             continue;
         AppEntry entry;
         entry.id = pending.id;
-        entry.title = pending.title;
+        if (!pending.title.empty())
+            m_catalogTitles[pending.titleId] = pending.title;
+        else if (m_catalogTitles[pending.titleId].empty() && !pending.englishTitle.empty())
+            m_catalogTitles[pending.titleId] = pending.englishTitle;
+        entry.title = displayTitleFor(pending.titleId,
+                                      pending.title.empty()
+                                          ? m_catalogTitles[pending.titleId]
+                                          : pending.title);
         entry.englishTitle = pending.englishTitle;
         entry.titleId = pending.titleId;
         entry.viewFlags = pending.viewFlags;
@@ -6838,6 +6900,27 @@ void WiiUMenuApp::renameFolder(std::uint32_t folderId) {
                 m_folderHeaderLabel->setText(name);
             else
                 applyDisplayModel(buildRootFolderModel(), folderTitleId(folderId), false);
+        });
+}
+
+void WiiUMenuApp::renameTitle(std::uint64_t titleId) {
+    if (titleId == 0)
+        return;
+    const std::string catalog = catalogTitleFor(titleId);
+    const std::string current = displayTitleFor(titleId, catalog);
+    auto& i18n = nxui::I18n::instance();
+    requestTextEntry(i18n.tr("game.rename", "Rename"),
+        i18n.tr("game.rename_guide", "Rename software"), current, 64, false,
+        [this, titleId, catalog](const std::string& name) {
+            if (!m_titleNameStore.set(titleId, name, catalog))
+                return;
+            if (!m_titleNameStore.save()) {
+                m_titleNameStore.load();
+                DebugLog::log("[title-names] rename save failed");
+                return;
+            }
+            applyTitleDisplayName(titleId);
+            m_audio.playSfx(Sfx::ConfirmPositive);
         });
 }
 

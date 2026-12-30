@@ -3819,6 +3819,11 @@ void WiiUMenuApp::showRailTitleOptions(std::uint64_t titleId, nxui::Texture* ico
     m_gameOptions->setTileSizePreviewState(false);
     m_gameOptions->setGridLayoutState(m_config.gridColumns, m_config.gridRows);
     m_gameOptions->setGame(game);
+    m_gameOptions->onRename([this, titleId]() {
+        if (m_gameOptions) m_gameOptions->hide();
+        m_navigator.resetToHome();
+        renameTitle(titleId);
+    });
     m_gameOptions->onMove([this, titleId]() {
         if (m_gameOptions) m_gameOptions->hide();
         if (AppletButton* btn = m_sidebar.findButtonForTitle(titleId)) {
@@ -4988,6 +4993,11 @@ void WiiUMenuApp::showGameContextMenu(GlossyIcon* icon) {
     m_gameOptions->setGame(game);
 
     bindGameOptionsFolderControls(titleId, false);
+    m_gameOptions->onRename([this, titleId]() {
+        if (m_gameOptions) m_gameOptions->hide();
+        m_navigator.resetToHome();
+        renameTitle(titleId);
+    });
     m_gameOptions->onMove([this]() {
         if (m_gameOptions) m_gameOptions->hide();
         if (focusTitle(m_gameOptionsTitleId)) {
