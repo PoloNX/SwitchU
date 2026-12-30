@@ -253,9 +253,14 @@ private:
     void syncFolderHeader();
     void createFolder(int targetSlot = -1);
     void showAddContextMenu(int targetSlot, const nxui::Rect& anchor);
-    // Touch hold on a HOME tile: compact popup (Move / Rewrap / Options).
+    // Touch hold / hold Plus: compact popup for tiles, folders, and rail buttons.
     void showTileHoldContextMenu();
+    void showRailHoldContextMenu();
+    void showHoldActionMenu();
     void renameTitle(std::uint64_t titleId);
+    void confirmDeleteSoftware(std::uint64_t titleId, const std::string& title,
+                               bool closeGameOptionsOnSuccess);
+    void confirmDeleteFolder(std::uint32_t folderId);
     // Album button: default action (Applet / Full RAM / Menu), popup, and settings.
     void handleAlbumAction();
     void launchAlbumAppletMode();
@@ -515,9 +520,9 @@ private:
     int   m_editEdgeHoldDir = 0; // -1 left, +1 right, 0 idle
     bool  m_editEdgeHoldPaged = false;
     bool  m_editEdgeHoldArmed = false;
-    // Hold Plus (Start) on an unwrapped title → rewrap with Add Page-style ring.
-    // m_rewrapPressSec tracks raw Plus time; ring progress starts only after
-    // kHomeChordTapMaxSec so a tap that opens options never paints the gift ring.
+    // Hold Minus (Select) on an unwrapped title → rewrap with Add Page-style ring.
+    // m_rewrapPressSec tracks raw Minus time; ring progress starts only after
+    // kHomeChordTapMaxSec so a tap that switches view never paints the gift ring.
     float m_rewrapHold = 0.f;
     float m_rewrapPressSec = 0.f;
     std::uint64_t m_rewrapHoldTitleId = 0;

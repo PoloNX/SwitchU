@@ -10688,10 +10688,10 @@ std::shared_ptr<GlossyIcon> WiiUMenuApp::makeIcon(const AppEntry& entry) {
         icon->setAccessibilityHint(m_config.pageEdgeJumpHold
             ? i18n.tr(
                 "accessibility.hints.game_launchable_rewrap_edge",
-                "A to launch. Plus for options. Hold Plus to rewrap as a gift. Y to move. ZL or ZR to change page. Hold ZL or ZR for first or last page.")
+                "A to launch. Plus for options. Hold Plus for actions. Hold Minus to rewrap as a gift. Y to move. ZL or ZR to change page. Hold ZL or ZR for first or last page.")
             : i18n.tr(
                 "accessibility.hints.game_launchable_rewrap",
-                "A to launch. Plus for options. Hold Plus to rewrap as a gift. Y to move. ZL or ZR to change page."));
+                "A to launch. Plus for options. Hold Plus for actions. Hold Minus to rewrap as a gift. Y to move. ZL or ZR to change page."));
     } else {
         icon->setAccessibilityHint(m_config.pageEdgeJumpHold
             ? i18n.tr(
@@ -17018,10 +17018,10 @@ void WiiUMenuApp::finishUnwrapGift(std::uint64_t titleId, GlossyIcon* icon) {
             icon->setAccessibilityHint(m_config.pageEdgeJumpHold
                 ? i18n.tr(
                     "accessibility.hints.game_launchable_rewrap_edge",
-                    "A to launch. Plus for options. Hold Plus to rewrap as a gift. Y to move. ZL or ZR to change page. Hold ZL or ZR for first or last page.")
+                    "A to launch. Plus for options. Hold Plus for actions. Hold Minus to rewrap as a gift. Y to move. ZL or ZR to change page. Hold ZL or ZR for first or last page.")
                 : i18n.tr(
                     "accessibility.hints.game_launchable_rewrap",
-                    "A to launch. Plus for options. Hold Plus to rewrap as a gift. Y to move. ZL or ZR to change page."));
+                    "A to launch. Plus for options. Hold Plus for actions. Hold Minus to rewrap as a gift. Y to move. ZL or ZR to change page."));
         } else {
             icon->setAccessibilityHint(m_config.pageEdgeJumpHold
                 ? i18n.tr(
