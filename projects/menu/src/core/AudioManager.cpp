@@ -627,7 +627,9 @@ void AudioManager::onTrackFinished() {
         inst->playCurrentInternal(true);
         return;
     }
-    inst->nextTrack();
+    // Mix_LoadMUS on the mixer callback froze HOME for 100ms–1.6s when the
+    // next file was cold on SD. Advance on the UI thread instead.
+    inst->m_advanceFromHook.store(true, std::memory_order_release);
 }
 
 void AudioManager::rebuildShuffleOrder(bool keepCurrent) {
@@ -692,9 +694,9 @@ bool AudioManager::ensureTrackLoadedUnlocked(int index) {
     return true;
 }
 
-void AudioManager::evictLoadedExceptUnlocked(int keepIndex) {
+void AudioManager::evictLoadedExceptUnlocked(int keepIndex, int keepIndex2) {
     for (size_t i = 0; i < m_tracks.size(); ++i) {
-        if (static_cast<int>(i) == keepIndex)
+        if (static_cast<int>(i) == keepIndex || static_cast<int>(i) == keepIndex2)
             continue;
         Mix_Music*& slot = m_tracks[i];
         if (!slot)
@@ -739,6 +741,7 @@ void AudioManager::playCurrentInternal(bool fromStart) {
     m_paused = false;
     applyMusicVolume();
     evictLoadedExceptUnlocked(m_current);
+    m_preloadNextPending = true;
 }
 
 void AudioManager::play() {
@@ -868,11 +871,31 @@ void AudioManager::setRepeatMode(MusicRepeatMode mode) {
     m_repeat = mode;
 }
 
+void AudioManager::preloadNextTrackIfPending() {
+    if (!m_preloadNextPending)
+        return;
+    std::lock_guard<std::mutex> lk(m_trackMutex);
+    m_preloadNextPending = false;
+    if (m_tracks.empty() || m_current < 0)
+        return;
+    if (m_repeat == MusicRepeatMode::Off && !m_shuffle
+        && m_current >= static_cast<int>(m_tracks.size()) - 1)
+        return;
+    const int next = nextIndexInOrder(m_current);
+    if (next == m_current)
+        return;
+    if (ensureTrackLoadedUnlocked(next))
+        evictLoadedExceptUnlocked(m_current, next);
+}
+
 void AudioManager::update(float dt) {
     // Apply resume seeks off the splash/GPU burst, after Mix_PlayMusic has
     // actually started (see updateDeferredSeek warm-up).
     finishSeekWorkerIfReady();
     updateDeferredSeek();
+    if (m_advanceFromHook.exchange(false, std::memory_order_acq_rel))
+        nextTrack();
+    preloadNextTrackIfPending();
 
     if (m_restoreFadeIn && dt > 0.f) {
         // Soft fade-in after mute-until-seek restore (HOME AppletReturn).

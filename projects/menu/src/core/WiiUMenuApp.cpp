@@ -1280,10 +1280,10 @@ void WiiUMenuApp::updateLeaveSplashHandoff(float dt) {
             // paced hero preload → peeks last (logs showed all three dumping
             // together when the old 2s gate opened).
             paceShelfAfterOverlayClose();
+            m_streamerIdleSec = 0.f;
             if (m_armFolderCoverFillAfterSplash) {
                 m_armFolderCoverFillAfterSplash = false;
                 m_pendingFolderCoverFill = false;
-                m_folderCoverFillDelayFrames = 0;
                 m_pendingFolderCoverNext = 0;
                 m_pendingFolderCoverSkipRadius = -1;
                 // Battery Saver / reclaim: skip folder covers. Idle viewer keeps them.
@@ -1294,8 +1294,14 @@ void WiiUMenuApp::updateLeaveSplashHandoff(float dt) {
                     warmFolderCompositesEarly();
                     if (m_grid && m_appLayoutMode == AppLayoutMode::Grid)
                         warmFolderCoversOnCurrentPage(/*allowColdLoad=*/true);
-                    m_pendingFolderCoverFill = true;
                 }
+            }
+            // Fast-return buildGrid can arm fill before splash ends. Hold cold
+            // peeks off the first interactive frames. FT art-suppressed returns
+            // re-arm the same delay when remount-grace restores browse.
+            if (m_pendingFolderCoverFill || m_folderCoverFillDelayFrames <= 0) {
+                m_pendingFolderCoverFill = false;
+                m_folderCoverFillDelayFrames = 12;
             }
             // Splash is gone — stop treating later rebuilds as soft-return.
             m_fastReturnRequested = false;
@@ -5707,6 +5713,59 @@ void WiiUMenuApp::pollGameArtworkAssets() {
     }
     if (m_recentWidgetAssetReady)
         return;
+    // Decode can finish on a worker while the user is moving; keep the GPU
+    // upload off those frames so D-pad repeats stay on vsync. Layout morph /
+    // post-toggle settle still uploads: holding there left grid cards empty
+    // after every return from single-row.
+    const bool readyOnVisiblePage = [&]() {
+        if (!m_grid || !m_gameArtworkReady
+            || m_appLayoutMode != AppLayoutMode::Grid)
+            return false;
+        const int perPage = std::max(1, m_grid->iconsPerPage());
+        const int page = m_grid->currentPage();
+        const int begin = page * perPage;
+        const int end = std::min(m_model.count(), begin + perPage);
+        for (int i = begin; i < end; ++i) {
+            if (m_model.at(i).titleId == m_gameArtworkReady->titleId)
+                return true;
+        }
+        return false;
+    }();
+    bool visibleFacePending = readyOnVisiblePage;
+    if (!visibleFacePending && m_grid && m_appLayoutMode == AppLayoutMode::Grid) {
+        const int perPage = std::max(1, m_grid->iconsPerPage());
+        const int page = m_grid->currentPage();
+        const int begin = page * perPage;
+        const int end = std::min(m_model.count(), begin + perPage);
+        auto titleVisible = [&](std::uint64_t titleId) {
+            if (titleId == 0)
+                return false;
+            for (int i = begin; i < end; ++i) {
+                if (m_model.at(i).titleId == titleId)
+                    return true;
+            }
+            return false;
+        };
+        visibleFacePending =
+            (m_gameArtworkDecode && titleVisible(m_gameArtworkDecode->titleId))
+            || (m_gameArtworkReady && titleVisible(m_gameArtworkReady->titleId));
+        if (!visibleFacePending) {
+            for (const std::uint64_t queued : m_gameArtworkDecodeQueue) {
+                if (titleVisible(queued)) {
+                    visibleFacePending = true;
+                    break;
+                }
+            }
+        }
+    }
+    // Hold still keeps neighbour uploads off D-pad frames. A visible card
+    // waiting on art must not sit empty until the browse hold expires.
+    if (holdHomeBrowseHeavyWork()
+        && !visibleFacePending
+        && m_layoutTransition.kind == LayoutTransitionKind::Idle
+        && !m_pendingNeighborArtBurst
+        && !(m_grid && m_grid->isLayoutMorphing()))
+        return;
 
     auto& decoded = *m_gameArtworkReady;
     constexpr std::uint64_t kTextImageReserve = 4u * 1024u * 1024u;
@@ -8544,8 +8603,25 @@ void WiiUMenuApp::closeFolder(bool preserveEditMode, bool animated) {
     m_audio.playSfx(Sfx::ModalHide);
 }
 
+bool WiiUMenuApp::holdHomeBrowseHeavyWork() {
+    if (leaveSplashActive() || m_deferredInitialAssetFrames > 0)
+        return false;
+    const bool recentBrowse = m_streamerIdleSec < 0.45f
+        || app().input().hasUserActivity();
+    const bool returnPace = m_returnPreloadPaceSec > 0.f
+        || m_deferBackdropPreloadSec > 0.f
+        || m_iconStreamer.softLandingActive();
+    // D-pad hold only raises hasUserActivity on the down edge, so also treat
+    // a quiet streamer window as "still browsing". After HOME return, keep
+    // the first interactive second cheap even if the user waits a beat.
+    if (returnPace)
+        return recentBrowse || m_streamerIdleSec < 1.0f;
+    return recentBrowse;
+}
+
 void WiiUMenuApp::paceShelfAfterOverlayClose() {
-    if (!preferSingleRowPosters() && !m_heavyAppExitReturn)
+    const bool homeReturn = m_fastReturnRequested || m_heavyAppExitReturn;
+    if (!preferSingleRowPosters() && !homeReturn)
         return;
     // Same hitch class as HOME return: folder / keyboard / SGDB leave dump
     // focus onto the poster shelf and used to schedule streamer + hero
@@ -8556,13 +8632,19 @@ void WiiUMenuApp::paceShelfAfterOverlayClose() {
     m_deferBackdropPreloadSec = std::max(m_deferBackdropPreloadSec, deferSec);
     m_returnPreloadPaceSec = std::max(m_returnPreloadPaceSec, paceSec);
     m_frameTapStatus.probe(0.f, 0.f);
-    if (m_frameTapStatus.viewerConnected()) {
-        m_iconStreamer.startSoftLanding(2.0f, 2, 0.f, kFrameTapLightBrowseRadius);
-    } else if (m_heavyAppExitReturn) {
-        m_iconStreamer.startSoftLanding(4.0f, 1, 3.0f, 2);
-        DebugLog::log("[leave] heavy app-exit soft-land 4.0+3.0");
+    // Grid already streams ±1 page. Soft-land is for the poster shelf / FT cap.
+    if (preferSingleRowPosters() || m_heavyAppExitReturn
+        || m_frameTapStatus.viewerConnected()) {
+        if (m_frameTapStatus.viewerConnected()) {
+            m_iconStreamer.startSoftLanding(2.0f, 2, 0.f, kFrameTapLightBrowseRadius);
+        } else if (m_heavyAppExitReturn) {
+            m_iconStreamer.startSoftLanding(4.0f, 1, 3.0f, 2);
+            DebugLog::log("[leave] heavy app-exit soft-land 4.0+3.0");
+        } else {
+            m_iconStreamer.startSoftLanding(2.0f, 2, 1.75f, 3);
+        }
     } else {
-        m_iconStreamer.startSoftLanding(2.0f, 2, 1.75f, 3);
+        DebugLog::log("[leave] grid return pace=%.2f defer=%.2f", paceSec, deferSec);
     }
     if (m_steamGridDbBackdrop)
         m_steamGridDbBackdrop->setPreloadMinInterval(m_heavyAppExitReturn ? 0.70f : 0.45f);
@@ -11150,17 +11232,17 @@ void WiiUMenuApp::buildGrid() {
         syncSingleRowPosterPresentation(false);
         // Under splash, keep full streamer radius so neighbours warm while
         // covered; soft-land arms at handoff. No-splash return arms here.
-        if (preferSingleRowPosters()
-            && m_fastReturnRequested && !leaveSplashActive()) {
+        if (m_fastReturnRequested && !leaveSplashActive()) {
             paceShelfAfterOverlayClose();
         }
         // Fast-return without a leave-splash hold still needs the fill armed.
         if (m_armFolderCoverFillAfterSplash && !leaveSplashActive()) {
             m_armFolderCoverFillAfterSplash = false;
             m_pendingFolderCoverFill = false;
-            m_folderCoverFillDelayFrames = 0;
+            m_folderCoverFillDelayFrames = 12;
             m_pendingFolderCoverNext = 0;
             m_pendingFolderCoverSkipRadius = -1;
+            m_streamerIdleSec = 0.f;
             m_frameTapStatus.probe(0.f, 0.f);
             if (frameTapArtSuppressed()) {
                 clearFolderCoversForFrameTapLight();
@@ -11168,7 +11250,6 @@ void WiiUMenuApp::buildGrid() {
                 warmFolderCompositesEarly();
                 if (m_appLayoutMode == AppLayoutMode::Grid)
                     warmFolderCoversOnCurrentPage(/*allowColdLoad=*/true);
-                m_pendingFolderCoverFill = true;
             }
         }
         DebugLog::log("[init] single-row poster sync in %ldms focus=%d peeksOwned=%u pendingFill=%d armAfterSplash=%d",
@@ -13527,6 +13608,11 @@ void WiiUMenuApp::restoreFrameTapLightBrowse(const char* reason) {
         showFocusedSteamGridDbArtwork(true);
     }
     syncFrameTapVisualLite();
+    // Art just came back — drip folder peeks instead of cold-filling this frame.
+    if (artBack && m_grid && !leaveSplashActive()) {
+        m_pendingFolderCoverFill = false;
+        m_folderCoverFillDelayFrames = std::max(m_folderCoverFillDelayFrames, 12);
+    }
     DebugLog::log("[ft-light] restore browse radius=%d art=%d (%s)",
                   kFrameTapLightBrowseRadius, artBack ? 1 : 0, reason ? reason : "-");
     logFrameTapLightSoak("restore");
@@ -13614,7 +13700,11 @@ void WiiUMenuApp::tickFrameTapLightPath(float dt) {
             const float grace = switchu::menu::heapShrunkForFrameTap()
                 ? kFtDonorMapBrowseGraceSec
                 : kFtRemountBrowseGraceSec;
-            if (m_ftHeadroomHoldSec >= grace)
+            // Don't dump ±4 neighbours + folder peeks onto D-pad frames.
+            // Wait until browsing settles, but never hold past grace+2s.
+            if (m_ftHeadroomHoldSec >= grace
+                && (!holdHomeBrowseHeavyWork()
+                    || m_ftHeadroomHoldSec >= grace + 2.0f))
                 restoreFrameTapLightBrowse("remount-grace");
         }
         if (m_ftHeadroomHoldSec >= kFtHeadroomHoldSec) {
@@ -13654,11 +13744,21 @@ void WiiUMenuApp::tickFrameTapLightPath(float dt) {
         }
 #endif
         m_frameTapStatus.ackHeadroom(freeKb);
-        DebugLog::log("[ft-light] ACK-HEADROOM need=%uMB free=%uKB hold=%d headroom=%lluKB heap=%zuKB shrunk=%d",
-                      needMb, freeKb, m_ftHeadroomHoldActive ? 1 : 0,
-                      static_cast<unsigned long long>(app().gpu().allocationHeadroom() / 1024ull),
-                      switchu::menu::currentHeapSizeBytes() / 1024u,
-                      switchu::menu::heapShrunkForFrameTap() ? 1 : 0);
+        // FT re-asks ~every poll while NeedsHeadroom stays asserted. Logging
+        // each ACK hammered menu.log on the SD during the post-return window.
+        {
+            static auto s_lastAckLog = std::chrono::steady_clock::time_point{};
+            const auto now = std::chrono::steady_clock::now();
+            if (s_lastAckLog.time_since_epoch().count() == 0
+                || now - s_lastAckLog >= std::chrono::seconds(1)) {
+                s_lastAckLog = now;
+                DebugLog::log("[ft-light] ACK-HEADROOM need=%uMB free=%uKB hold=%d headroom=%lluKB heap=%zuKB shrunk=%d",
+                              needMb, freeKb, m_ftHeadroomHoldActive ? 1 : 0,
+                              static_cast<unsigned long long>(app().gpu().allocationHeadroom() / 1024ull),
+                              switchu::menu::currentHeapSizeBytes() / 1024u,
+                              switchu::menu::heapShrunkForFrameTap() ? 1 : 0);
+            }
+        }
     }
 
     const bool batterySaver = m_config.batterySaver;
@@ -13894,7 +13994,11 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
              m_fontSmall.cacheEntryCount() > kPressureEntriesPerFont ||
              m_fontNormal.cacheBytes() > kPressureBytesPerFont ||
              m_fontSmall.cacheBytes() > kPressureBytesPerFont);
-        if (requested || usefulPressureTrim) {
+        // waitIdle + trim is ~100ms. Keep it off navigation frames; memory
+        // pressure still trims immediately so Settings labels can allocate.
+        const bool browseBusy = holdHomeBrowseHeavyWork()
+            || app().input().hasUserActivity();
+        if ((requested || usefulPressureTrim) && !(browseBusy && !memoryPressure)) {
             DebugLog::log(
                 "[text-cache] maintenance requested=%d pressure=%d gpu=%llu/%llu text=%zu entries=%zu",
                 requested ? 1 : 0, memoryPressure ? 1 : 0,
@@ -14067,9 +14171,11 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
         const bool paceWindow = m_returnPreloadPaceSec > 0.f
             || m_deferBackdropPreloadSec > 0.f
             || m_iconStreamer.softLandingActive();
+        const bool browsing = m_streamerIdleSec < 0.45f
+            || app().input().hasUserActivity();
         m_steamGridDbBackdrop->setPreloadPaused(
             m_frameTapLightActive
-            || (paceWindow && app().input().hasUserActivity()));
+            || (paceWindow && browsing));
         // Hero decode finishes async — re-check contrast when art lands/clears.
         updateHeroAwareChrome();
     }
@@ -14166,7 +14272,8 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
         && !leaveSplashActive()
         // Never cold-load folder art mid-morph: the transition is exactly when
         // frames must stay cheap. The post-morph arm restarts the walk.
-        && !m_grid->isLayoutMorphing()) {
+        && !m_grid->isLayoutMorphing()
+        && !holdHomeBrowseHeavyWork()) {
         const int focus = m_grid->focusedGlobalIndex();
         const int budget = 1;
         prefetchFolderCoverDecodes(focus, 2);

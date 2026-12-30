@@ -242,8 +242,11 @@ private:
     void renderRewrapHoldProgress(nxui::Renderer& ren);
     std::uint64_t focusedRewappableTitleId();
     // Soft-land streamer + paced hero preload after focus dumps back onto the
-    // poster shelf (folder / keyboard / SGDB / settings leave).
+    // poster shelf (folder / keyboard / SGDB / settings leave / HOME return).
     void paceShelfAfterOverlayClose();
+    // True while D-pad / recent focus motion should keep folder fills and
+    // game-artwork GPU uploads off the navigation frames.
+    bool holdHomeBrowseHeavyWork();
     nxui::Rect folderPanelRect() const;
     // Re-anchor open-folder glass + title after leave-splash / layout settles.
     void refreshOpenFolderChrome();
