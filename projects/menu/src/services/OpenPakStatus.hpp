@@ -13,7 +13,13 @@ namespace switchu::services {
 struct OpenPakTitleCount {
     std::uint64_t titleId = 0;
     int players = 0;
+    int friends = 0;
     bool hasEvent = false;
+};
+
+struct OpenPakFriendPlaying {
+    std::uint64_t networkUserId = 0;
+    std::uint64_t titleId = 0;
 };
 
 struct OpenPakSnapshot {
@@ -21,6 +27,7 @@ struct OpenPakSnapshot {
     int totalPlayers = 0;
     int switchPlayers = 0;
     std::unordered_map<std::uint64_t, int> titlePlayers;
+    std::unordered_map<std::uint64_t, int> titleFriends;
     std::unordered_map<std::uint64_t, std::string> titleEvents;
     std::vector<OpenPakTitleCount> topSwitchTitles;
 };
@@ -46,6 +53,11 @@ bool parseOpenPakTitleIdHex(const std::string& hex, std::uint64_t& out);
 /// JSON into an OpenPakSnapshot.
 /// Returns false without throwing on malformed input or non-object payloads.
 bool parseOpenPakStatusJson(const std::string& body, OpenPakSnapshot& out);
+
+/// Merge locally-queried friends currently playing Switch titles into a snapshot
+/// (deduplicating by non-zero networkUserId and ensuring players >= friends).
+void mergeOpenPakFriends(OpenPakSnapshot& snapshot,
+                         const std::vector<OpenPakFriendPlaying>& playing);
 
 /// Lightweight background service for OpenPak online player counts.
 /// Stays completely dormant (no sockets, no threads, no HTTP calls) when
@@ -84,6 +96,7 @@ public:
 
     OpenPakSnapshot snapshot() const;
     int playersForTitle(std::uint64_t titleId) const;
+    int friendsForTitle(std::uint64_t titleId) const;
     bool hasEventForTitle(std::uint64_t titleId) const;
     std::string eventTitleForTitle(std::uint64_t titleId) const;
     int switchPlayersOnline() const;

@@ -4,8 +4,10 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstring>
 #include <fstream>
 #include <sstream>
+#include <unordered_set>
 
 #ifdef __SWITCH__
 #include "core/DebugLog.hpp"
@@ -56,7 +58,105 @@ bool queryIsEmuMmc(bool& outIsEmuMmc) {
     outIsEmuMmc = (emuType != 0);
     return true;
 }
+
+std::vector<OpenPakFriendPlaying> queryLocalFriendsPlaying() {
+    std::vector<OpenPakFriendPlaying> out;
+
+    AccountUid uids[ACC_USER_LIST_SIZE]{};
+    s32 numUsers = 0;
+    if (R_FAILED(accountListAllUsers(uids, ACC_USER_LIST_SIZE, &numUsers)) || numUsers <= 0)
+        return out;
+
+    if (R_FAILED(friendsInitialize(FriendsServiceType_Viewer)))
+        return out;
+    Service* fsrv = friendsGetServiceSession_IFriendsService();
+    if (!fsrv) {
+        friendsExit();
+        return out;
+    }
+
+    constexpr std::size_t kMaxFriends = 64;
+    constexpr std::size_t kStrideV1 = 0x200;
+    constexpr std::size_t kStrideV2 = 0x220;
+    std::vector<std::uint8_t> buf(kMaxFriends * kStrideV2, 0);
+
+    for (s32 u = 0; u < numUsers && u < ACC_USER_LIST_SIZE; ++u) {
+        if (!accountUidIsValid(&uids[u]))
+            continue;
+        struct {
+            s32 offset;
+            u32 pad;
+            AccountUid user;
+            struct {
+                u32 presence_status;
+                u8  is_favorite_only;
+                u8  is_same_app_presence_only;
+                u8  is_same_app_played_only;
+                u8  is_arbitrary_app_played_only;
+                u64 presence_group_id;
+            } filter;
+        } in{};
+        in.offset = 0;
+        in.user = uids[u];
+        in.filter.presence_status = 3; // OnlineOrOnlinePlay
+
+        s32 outCount = 0;
+        std::size_t stride = kStrideV1;
+        Result rc = serviceDispatchInOut(
+            fsrv, 20105, in, outCount,
+            .buffer_attrs = { SfBufferAttr_HipcMapAlias | SfBufferAttr_Out },
+            .buffers = { { buf.data(), kMaxFriends * kStrideV1 } }
+        );
+        if (R_FAILED(rc)) {
+            stride = kStrideV2;
+            outCount = 0;
+            rc = serviceDispatchInOut(
+                fsrv, 20108, in, outCount,
+                .buffer_attrs = { SfBufferAttr_HipcMapAlias | SfBufferAttr_Out },
+                .buffers = { { buf.data(), kMaxFriends * kStrideV2 } }
+            );
+        }
+        if (R_FAILED(rc) || outCount <= 0)
+            continue;
+        const std::size_t count = std::min<std::size_t>(
+            static_cast<std::size_t>(outCount), kMaxFriends);
+        for (std::size_t i = 0; i < count; ++i) {
+            const std::uint8_t* f = buf.data() + i * stride;
+            std::uint64_t nsaId = 0;
+            std::uint64_t appId = 0;
+            std::memcpy(&nsaId, f + 0x10, sizeof(nsaId));
+            std::memcpy(&appId, f + 0xE0, sizeof(appId));
+            const std::uint8_t state = f[0x100];
+            // state: 0=offline, 1=online (with app_id when in a game), 2=online_play
+            if ((state != 1 && state != 2) || appId == 0)
+                continue;
+            out.push_back({nsaId, appId});
+        }
+    }
+
+    friendsExit();
+    return out;
+}
 #endif
+
+void rebuildTopSwitchTitles(OpenPakSnapshot& snap) {
+    snap.topSwitchTitles.clear();
+    snap.topSwitchTitles.reserve(snap.titlePlayers.size());
+    for (const auto& [titleId, players] : snap.titlePlayers) {
+        if (players <= 0)
+            continue;
+        const auto frIt = snap.titleFriends.find(titleId);
+        const int friends = frIt == snap.titleFriends.end() ? 0 : frIt->second;
+        const bool hasEvent = snap.titleEvents.find(titleId) != snap.titleEvents.end();
+        snap.topSwitchTitles.push_back({titleId, players, friends, hasEvent});
+    }
+    std::sort(snap.topSwitchTitles.begin(), snap.topSwitchTitles.end(),
+              [](const OpenPakTitleCount& a, const OpenPakTitleCount& b) {
+                  if (a.players != b.players)
+                      return a.players > b.players;
+                  return a.titleId < b.titleId;
+              });
+}
 
 } // namespace
 
@@ -214,20 +314,33 @@ bool parseOpenPakStatusJson(const std::string& body, OpenPakSnapshot& out) {
         }
     }
 
-    parsed.topSwitchTitles.reserve(parsed.titlePlayers.size());
-    for (const auto& [titleId, players] : parsed.titlePlayers) {
-        const bool hasEvent = parsed.titleEvents.find(titleId) != parsed.titleEvents.end();
-        parsed.topSwitchTitles.push_back({titleId, players, hasEvent});
-    }
-    std::sort(parsed.topSwitchTitles.begin(), parsed.topSwitchTitles.end(),
-              [](const OpenPakTitleCount& a, const OpenPakTitleCount& b) {
-                  if (a.players != b.players)
-                      return a.players > b.players;
-                  return a.titleId < b.titleId;
-              });
+    rebuildTopSwitchTitles(parsed);
 
     out = std::move(parsed);
     return true;
+}
+
+void mergeOpenPakFriends(OpenPakSnapshot& snapshot,
+                         const std::vector<OpenPakFriendPlaying>& playing) {
+    if (playing.empty())
+        return;
+    std::unordered_set<std::uint64_t> seenUsers;
+    bool changed = false;
+    for (const auto& item : playing) {
+        if (item.titleId == 0)
+            continue;
+        if (item.networkUserId != 0 && !seenUsers.insert(item.networkUserId).second)
+            continue;
+        int& friendCount = snapshot.titleFriends[item.titleId];
+        if (friendCount < 255)
+            ++friendCount;
+        int& playerCount = snapshot.titlePlayers[item.titleId];
+        if (playerCount < friendCount)
+            playerCount = friendCount;
+        changed = true;
+    }
+    if (changed)
+        rebuildTopSwitchTitles(snapshot);
 }
 
 OpenPakStatus::~OpenPakStatus() {
@@ -335,6 +448,8 @@ void OpenPakStatus::startWorkerLocked() {
                 OpenPakSnapshot next;
                 if (!m_cancelled.load(std::memory_order_acquire) &&
                     parseOpenPakStatusJson(body, next)) {
+                    if (!m_cancelled.load(std::memory_order_acquire))
+                        mergeOpenPakFriends(next, queryLocalFriendsPlaying());
                     {
                         std::lock_guard<std::mutex> dataLock(m_mutex);
                         m_snapshot = std::move(next);
@@ -368,6 +483,16 @@ int OpenPakStatus::playersForTitle(std::uint64_t titleId) const {
         return 0;
     const auto it = m_snapshot.titlePlayers.find(titleId);
     return it == m_snapshot.titlePlayers.end() ? 0 : it->second;
+}
+
+int OpenPakStatus::friendsForTitle(std::uint64_t titleId) const {
+    if (!m_detected || titleId == 0)
+        return 0;
+    std::lock_guard<std::mutex> lock(m_mutex);
+    if (!m_snapshot.valid)
+        return 0;
+    const auto it = m_snapshot.titleFriends.find(titleId);
+    return it == m_snapshot.titleFriends.end() ? 0 : it->second;
 }
 
 bool OpenPakStatus::hasEventForTitle(std::uint64_t titleId) const {

@@ -3890,6 +3890,7 @@ void WiiUMenuApp::showRailTitleOptions(std::uint64_t titleId, nxui::Texture* ico
     }
     game.openPakActive = m_openPakStatus.isDetected();
     game.openPakPlayers = m_openPakStatus.playersForTitle(titleId);
+    game.openPakFriends = m_openPakStatus.friendsForTitle(titleId);
     game.openPakEvent = m_openPakStatus.hasEventForTitle(titleId);
     game.openPakEventTitle = m_openPakStatus.eventTitleForTitle(titleId);
     game.canMove = true;
@@ -5307,6 +5308,7 @@ void WiiUMenuApp::showGameContextMenu(GlossyIcon* icon) {
     game.suspended = m_launcher.isAppSuspended(titleId);
     game.openPakActive = m_openPakStatus.isDetected();
     game.openPakPlayers = m_openPakStatus.playersForTitle(titleId);
+    game.openPakFriends = m_openPakStatus.friendsForTitle(titleId);
     game.openPakEvent = m_openPakStatus.hasEventForTitle(titleId);
     game.openPakEventTitle = m_openPakStatus.eventTitleForTitle(titleId);
     game.canMove = m_openFolderId == 0;

@@ -527,7 +527,9 @@
     "openpak_online": "OpenPak Online",
     "openpak_event": "Événement OpenPak",
     "openpak_event_live": "En cours",
-    "openpak_event_badge": "EVENT"
+    "openpak_event_badge": "EVENT",
+    "openpak_friend_one": "ami",
+    "openpak_friend_many": "amis"
   },
   "folder": {
     "create": "Créer un dossier",

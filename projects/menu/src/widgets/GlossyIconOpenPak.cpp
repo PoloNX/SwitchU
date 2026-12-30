@@ -39,7 +39,8 @@ void GlossyIcon::drawOpenPakTileBadge(nxui::Renderer& ren, const nxui::Rect& r,
                                       float s, float a) const {
     if (m_entryKind != GridEntryKind::Application || m_gifted || m_notLaunchable)
         return;
-    if ((m_openPakPlayers <= 0 && !m_openPakEvent) || s <= 0.5f || !m_font)
+    const int displayPlayers = std::max(m_openPakPlayers, m_openPakFriends);
+    if ((displayPlayers <= 0 && !m_openPakEvent) || s <= 0.5f || !m_font)
         return;
 
     // Inset inside the cover artwork (the outer tile border is 8px on standard
@@ -52,8 +53,8 @@ void GlossyIcon::drawOpenPakTileBadge(nxui::Renderer& ren, const nxui::Rect& r,
     const float margin = 5.f * s;
     float nextY = cover.y + margin;
 
-    if (m_openPakPlayers > 0) {
-        const std::string countText = std::to_string(m_openPakPlayers);
+    if (displayPlayers > 0) {
+        const std::string countText = std::to_string(displayPlayers);
         const float textScale = 0.46f * s;
         const nxui::Vec2 textMeasure = m_font->measure(countText);
         const float textW = textMeasure.x * textScale;
@@ -74,19 +75,26 @@ void GlossyIcon::drawOpenPakTileBadge(nxui::Renderer& ren, const nxui::Rect& r,
             };
             const float pillRad = pillH * 0.5f;
 
-            const nxui::Color onlineDot(0.14f, 0.89f, 0.66f, 1.f);
+            // Emerald normally; cyan dot & rim when a local friend is playing.
+            const bool hasFriend = m_openPakFriends > 0;
+            const nxui::Color dotColor = hasFriend
+                ? nxui::Color(56.f / 255.f, 189.f / 255.f, 248.f / 255.f, 1.f)
+                : nxui::Color(0.14f, 0.89f, 0.66f, 1.f);
+            const nxui::Color rimColor = hasFriend
+                ? nxui::Color(83.f / 255.f, 211.f / 255.f, 1.0f, 0.55f * a)
+                : nxui::Color::white().withAlpha(0.18f * a);
+
             ren.drawRoundedRect(pill, nxui::Color(0.05f, 0.09f, 0.11f, 0.84f * a), pillRad);
-            ren.drawRoundedRectOutline(pill, nxui::Color::white().withAlpha(0.18f * a),
-                                       pillRad, 1.f * s);
+            ren.drawRoundedRectOutline(pill, rimColor, pillRad, 1.f * s);
 
             const nxui::Vec2 dotCenter{
                 pill.x + padX + dotRadius,
                 pill.y + pill.height * 0.5f,
             };
             ren.drawCircle(dotCenter, dotRadius * 1.65f,
-                           onlineDot.withAlpha(0.22f * a), 14);
+                           dotColor.withAlpha(0.24f * a), 14);
             ren.drawCircle(dotCenter, dotRadius,
-                           onlineDot.withAlpha(0.98f * a), 14);
+                           dotColor.withAlpha(0.98f * a), 14);
 
             const float textX = dotCenter.x + dotRadius + gap;
             const float textY = pill.y + (pill.height - textH) * 0.5f;
@@ -258,6 +266,7 @@ void GlossyIcon::drawOpenPakWidget(nxui::Renderer& ren, const nxui::Rect& inner,
             + static_cast<float>(maxRows - 1) * rowGap;
         float rowY = inner.y + (inner.height - totalH) * 0.5f;
         const nxui::Color eventDot(0.93f, 0.42f, 0.11f, 0.98f * m_opacity);
+        const nxui::Color friendDot(56.f / 255.f, 189.f / 255.f, 248.f / 255.f, 0.98f * m_opacity);
         for (std::size_t i = 0; i < maxRows; ++i) {
             const auto& item = m_openPakTopTitles[i];
             const std::string cnt = std::to_string(item.players);
@@ -271,7 +280,7 @@ void GlossyIcon::drawOpenPakWidget(nxui::Renderer& ren, const nxui::Rect& inner,
                                3.f, eventDot, 12);
             }
             ren.drawText(cnt, {rightX + rightW - cntW, rowY},
-                         m_font, liveDot, rowScale);
+                         m_font, item.friends > 0 ? friendDot : liveDot, rowScale);
             rowY += rowH + rowGap;
         }
         return;
@@ -325,6 +334,7 @@ void GlossyIcon::drawOpenPakWidget(nxui::Renderer& ren, const nxui::Rect& inner,
         : 0.f;
     float rowY = listTop;
     const nxui::Color eventDot(0.93f, 0.42f, 0.11f, 0.98f * m_opacity);
+    const nxui::Color friendDot(56.f / 255.f, 189.f / 255.f, 248.f / 255.f, 0.98f * m_opacity);
     for (std::size_t i = 0; i < maxRows; ++i) {
         const auto& item = m_openPakTopTitles[i];
         const std::string cnt = std::to_string(item.players);
@@ -338,7 +348,7 @@ void GlossyIcon::drawOpenPakWidget(nxui::Renderer& ren, const nxui::Rect& inner,
                            3.2f, eventDot, 12);
         }
         ren.drawText(cnt, {inner.right() - pad - cntW, rowY},
-                     m_font, liveDot, rowScale);
+                     m_font, item.friends > 0 ? friendDot : liveDot, rowScale);
         rowY += stepY;
     }
 }

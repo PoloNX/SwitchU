@@ -563,7 +563,9 @@
     "openpak_online": "OpenPak 在线",
     "openpak_event": "OpenPak 活动",
     "openpak_event_live": "进行中",
-    "openpak_event_badge": "活动"
+    "openpak_event_badge": "活动",
+    "openpak_friend_one": "位好友",
+    "openpak_friend_many": "位好友"
   },
   "folder": {
     "create": "创建文件夹",

@@ -553,6 +553,8 @@
     "openpak_event": "OpenPak esemény",
     "openpak_event_live": "Élő",
     "openpak_event_badge": "ESEMÉNY",
+    "openpak_friend_one": "barát",
+    "openpak_friend_many": "barát",
     "title_id": "Cím azonosítója",
     "delete_software": "Szoftver törlése",
     "delete_software_desc": "Szoftver törlése a konzolról.",

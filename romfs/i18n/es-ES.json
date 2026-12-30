@@ -365,7 +365,9 @@
     "openpak_online": "OpenPak Online",
     "openpak_event": "Evento de OpenPak",
     "openpak_event_live": "En curso",
-    "openpak_event_badge": "EVENTO"
+    "openpak_event_badge": "EVENTO",
+    "openpak_friend_one": "amigo",
+    "openpak_friend_many": "amigos"
   },
   "power": {
     "title": "Energía",

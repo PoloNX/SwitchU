@@ -48,12 +48,15 @@ public:
     bool isSuspended() const      { return m_suspended; }
     void setOpenPakPlayers(int count) { m_openPakPlayers = std::max(0, count); }
     int openPakPlayers() const { return m_openPakPlayers; }
+    void setOpenPakFriends(int count) { m_openPakFriends = std::max(0, count); }
+    int openPakFriends() const { return m_openPakFriends; }
     void setOpenPakEvent(bool hasEvent) { m_openPakEvent = hasEvent; }
     bool openPakEvent() const { return m_openPakEvent; }
     struct OpenPakActiveTitle {
         std::uint64_t titleId = 0;
         std::string name;
         int players = 0;
+        int friends = 0;
         bool hasEvent = false;
     };
     void setOpenPakWidgetData(bool hasData, int switchPlayers,
@@ -240,6 +243,7 @@ private:
     bool        m_focusable = true;
     bool        m_suspended = false;
     int         m_openPakPlayers = 0;
+    int         m_openPakFriends = 0;
     bool        m_openPakEvent = false;
     bool        m_openPakHasData = false;
     int         m_openPakSwitchPlayers = 0;

@@ -654,12 +654,19 @@ void GameOptionsScreen::buildTabs() {
     titleId.infoText = id;
     info.items.push_back(std::move(titleId));
 
-    if (m_game.openPakActive && m_game.openPakPlayers > 0) {
+    const int openPakPlayers = std::max(m_game.openPakPlayers, m_game.openPakFriends);
+    if (m_game.openPakActive && openPakPlayers > 0) {
         SettingItem openPak;
         openPak.label = i18n.tr("game.openpak_online", "OpenPak Online");
         openPak.type = ItemType::Info;
-        openPak.infoText = std::to_string(m_game.openPakPlayers) + " "
+        openPak.infoText = std::to_string(openPakPlayers) + " "
             + i18n.tr("widget.openpak_online_count", "online");
+        if (m_game.openPakFriends > 0) {
+            const std::string friendWord = m_game.openPakFriends == 1
+                ? i18n.tr("game.openpak_friend_one", "friend")
+                : i18n.tr("game.openpak_friend_many", "friends");
+            openPak.infoText += " - " + std::to_string(m_game.openPakFriends) + " " + friendWord;
+        }
         info.items.push_back(std::move(openPak));
     }
     if (m_game.openPakActive && m_game.openPakEvent) {

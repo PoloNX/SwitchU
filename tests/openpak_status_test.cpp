@@ -7,10 +7,12 @@
 
 namespace fs = std::filesystem;
 
+using switchu::services::OpenPakFriendPlaying;
 using switchu::services::OpenPakSnapshot;
 using switchu::services::detectOpenPakInHostsDir;
 using switchu::services::hostsContentHasOpenPakMarker;
 using switchu::services::hostsFileHasOpenPakMarker;
+using switchu::services::mergeOpenPakFriends;
 using switchu::services::parseOpenPakStatusJson;
 using switchu::services::parseOpenPakTitleIdHex;
 
@@ -117,6 +119,27 @@ int main() {
     assert(!homeSnap.topSwitchTitles[0].hasEvent);
     assert(homeSnap.topSwitchTitles[1].titleId == 0x0100152000022000ULL);
     assert(homeSnap.topSwitchTitles[1].hasEvent);
+    assert(homeSnap.topSwitchTitles[1].friends == 0);
+
+    // Local friend presence merge: deduplicates by networkUserId, bumps players
+    // for titles with 0 public players, and carries friend counts into topSwitchTitles.
+    mergeOpenPakFriends(homeSnap, {
+        {1001ULL, 0x0100152000022000ULL},
+        {1001ULL, 0x0100152000022000ULL}, // duplicate user across profiles
+        {1002ULL, 0x0100152000022000ULL},
+        {1003ULL, 0x0100C2500FC20000ULL}, // 0 public players -> bumped to 1
+        {1004ULL, 0ULL},                  // ignored invalid title
+    });
+    assert(homeSnap.titleFriends.at(0x0100152000022000ULL) == 2);
+    assert(homeSnap.titlePlayers.at(0x0100152000022000ULL) == 6);
+    assert(homeSnap.titleFriends.at(0x0100C2500FC20000ULL) == 1);
+    assert(homeSnap.titlePlayers.at(0x0100C2500FC20000ULL) == 1);
+    assert(homeSnap.topSwitchTitles.size() == 3);
+    assert(homeSnap.topSwitchTitles[1].titleId == 0x0100152000022000ULL);
+    assert(homeSnap.topSwitchTitles[1].friends == 2);
+    assert(homeSnap.topSwitchTitles[2].titleId == 0x0100C2500FC20000ULL);
+    assert(homeSnap.topSwitchTitles[2].friends == 1);
+    assert(homeSnap.topSwitchTitles[2].hasEvent);
 
     // Malformed payloads fail cleanly without throwing.
     OpenPakSnapshot bad;

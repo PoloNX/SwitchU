@@ -732,7 +732,9 @@
     "openpak_online": "OpenPak Online",
     "openpak_event": "OpenPak Event",
     "openpak_event_live": "Live",
-    "openpak_event_badge": "EVENT"
+    "openpak_event_badge": "EVENT",
+    "openpak_friend_one": "friend",
+    "openpak_friend_many": "friends"
   },
   "folder": {
     "create": "Create folder",
