@@ -42,27 +42,32 @@ void GlossyIcon::drawOpenPakTileBadge(nxui::Renderer& ren, const nxui::Rect& r,
     if ((m_openPakPlayers <= 0 && !m_openPakEvent) || s <= 0.5f || !m_font)
         return;
 
-    // Small frosted pills in the top-right corner — stay clear of the GameCard
-    // badge (top-left), suspended ring badge (bottom-right), and TitlePillWidget.
-    const float margin = 6.f * s;
-    float nextY = r.y + margin;
+    // Inset inside the cover artwork (the outer tile border is 8px on standard
+    // 1x1 tiles and 10px on wide/tall/2x2 card faces) so the pills never sit on
+    // the white tile frame, while staying clear of GameCard (top-left),
+    // suspended ring (bottom-right), and TitlePillWidget.
+    const bool cardFace = (m_widgetColumns > 1 || m_widgetRows > 1);
+    const float coverInset = cardFace ? std::max(8.f, 10.f * s) : (8.f * s);
+    const nxui::Rect cover = r.shrunk(coverInset);
+    const float margin = 5.f * s;
+    float nextY = cover.y + margin;
 
     if (m_openPakPlayers > 0) {
         const std::string countText = std::to_string(m_openPakPlayers);
-        const float textScale = 0.48f * s;
+        const float textScale = 0.46f * s;
         const nxui::Vec2 textMeasure = m_font->measure(countText);
         const float textW = textMeasure.x * textScale;
         const float textH = textMeasure.y * textScale;
 
-        const float dotRadius = 3.2f * s;
-        const float padX = 6.5f * s;
-        const float gap = 4.5f * s;
-        const float pillH = std::max(18.f * s, textH + 5.f * s);
-        const float pillW = std::min(r.width - 12.f * s,
+        const float dotRadius = 3.0f * s;
+        const float padX = 6.0f * s;
+        const float gap = 4.0f * s;
+        const float pillH = std::max(17.f * s, textH + 4.5f * s);
+        const float pillW = std::min(cover.width - margin * 2.f,
                                      padX * 2.f + dotRadius * 2.f + gap + textW);
         if (pillW > 0.f) {
             const nxui::Rect pill{
-                r.x + r.width - pillW - margin,
+                cover.x + cover.width - pillW - margin,
                 nextY,
                 pillW,
                 pillH,
@@ -70,8 +75,8 @@ void GlossyIcon::drawOpenPakTileBadge(nxui::Renderer& ren, const nxui::Rect& r,
             const float pillRad = pillH * 0.5f;
 
             const nxui::Color onlineDot(0.14f, 0.89f, 0.66f, 1.f);
-            ren.drawRoundedRect(pill, nxui::Color(0.05f, 0.09f, 0.11f, 0.82f * a), pillRad);
-            ren.drawRoundedRectOutline(pill, nxui::Color::white().withAlpha(0.16f * a),
+            ren.drawRoundedRect(pill, nxui::Color(0.05f, 0.09f, 0.11f, 0.84f * a), pillRad);
+            ren.drawRoundedRectOutline(pill, nxui::Color::white().withAlpha(0.18f * a),
                                        pillRad, 1.f * s);
 
             const nxui::Vec2 dotCenter{
@@ -87,24 +92,24 @@ void GlossyIcon::drawOpenPakTileBadge(nxui::Renderer& ren, const nxui::Rect& r,
             const float textY = pill.y + (pill.height - textH) * 0.5f;
             ren.drawText(countText, {textX, textY}, m_font,
                          nxui::Color::white().withAlpha(0.96f * a), textScale);
-            nextY = pill.y + pill.height + 4.f * s;
+            nextY = pill.y + pill.height + 3.5f * s;
         }
     }
 
     if (m_openPakEvent) {
         auto& i18n = nxui::I18n::instance();
         const std::string eventText = i18n.tr("game.openpak_event_badge", "EVENT");
-        const float textScale = 0.42f * s;
+        const float textScale = 0.40f * s;
         const nxui::Vec2 textMeasure = m_font->measure(eventText);
         const float textW = textMeasure.x * textScale;
         const float textH = textMeasure.y * textScale;
 
-        const float padX = 6.5f * s;
-        const float pillH = std::max(16.f * s, textH + 4.5f * s);
-        const float pillW = std::min(r.width - 12.f * s, padX * 2.f + textW);
+        const float padX = 6.0f * s;
+        const float pillH = std::max(15.5f * s, textH + 4.f * s);
+        const float pillW = std::min(cover.width - margin * 2.f, padX * 2.f + textW);
         if (pillW > 0.f) {
             const nxui::Rect pill{
-                r.x + r.width - pillW - margin,
+                cover.x + cover.width - pillW - margin,
                 nextY,
                 pillW,
                 pillH,
