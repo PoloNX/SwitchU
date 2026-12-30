@@ -136,6 +136,7 @@ private:
     std::pair<int, int> folderGridDimensions(std::uint32_t folderId) const;
     /// Portrait display dims for an open folder (storage dims stay landscape).
     std::pair<int, int> folderViewDimensions(std::uint32_t folderId) const;
+    bool applyFolderGridLayout(std::uint32_t folderId, int columns, int rows);
     void reflowHomeGrid();
     void reflowHomeShell();
     int activeGridColumns() const;

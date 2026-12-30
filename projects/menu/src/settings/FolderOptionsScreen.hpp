@@ -13,8 +13,9 @@ public:
         std::string name;
         int itemCount = 0;
         int colorIndex = 0;
-        // Internal capacity: Small / Medium / Large.
-        int sizeIndex = 1;
+        // Landscape folder grid. Portrait is derived from these.
+        int gridColumns = 5;
+        int gridRows = 3;
         // HOME grid span: canonical index into kGameTileSizes.
         int tileSizeIndex = 0;
         int styleIndex = 0;
@@ -34,7 +35,8 @@ public:
     void onRename(VoidCb cb) { m_renameCb = std::move(cb); }
     void onDelete(VoidCb cb) { m_deleteCb = std::move(cb); }
     void onColorChange(IntCb cb) { m_colorCb = std::move(cb); }
-    void onSizeChange(IntCb cb) { m_sizeCb = std::move(cb); }
+    using GridLayoutCb = std::function<bool(int columns, int rows)>;
+    void onGridLayoutChange(GridLayoutCb cb) { m_gridLayoutCb = std::move(cb); }
     void onTileSizeChange(IntCb cb) { m_tileSizeCb = std::move(cb); }
     void setTileSizePreviewState(bool enabled) { m_tileSizePreview = enabled; }
     void setGridLayoutState(int columns, int rows) {
@@ -81,7 +83,7 @@ private:
     VoidCb m_renameCb;
     VoidCb m_deleteCb;
     IntCb m_colorCb;
-    IntCb m_sizeCb;
+    GridLayoutCb m_gridLayoutCb;
     IntCb m_tileSizeCb;
     IntCb m_styleCb;
     IntCb m_stylePreviewCb;

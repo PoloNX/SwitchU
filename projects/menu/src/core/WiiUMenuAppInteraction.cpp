@@ -5155,10 +5155,8 @@ void WiiUMenuApp::showFolderContextMenu(std::uint32_t folderId) {
             m_pageIndicator->setActiveColor(switchu::folders::colorForIndex(colorIndex));
         refreshFolderPeekComposite(folderId);
     });
-    m_folderOptions->onSizeChange([this, folderId](int sizeIndex) {
-        if (!m_folderStore.setSizeIndex(folderId, sizeIndex))
-            return;
-        saveFoldersOrReport("folder_size");
+    m_folderOptions->onGridLayoutChange([this, folderId](int columns, int rows) {
+        return applyFolderGridLayout(folderId, columns, rows);
     });
     m_folderOptions->onTileSizeChange([this, folderId](int sizeIndex) {
         const std::uint64_t pseudo = folderTitleId(folderId);

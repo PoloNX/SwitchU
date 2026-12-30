@@ -1834,7 +1834,8 @@ void WiiUMenuApp::fillFolderOptionsInfo(FolderOptionsScreen::FolderInfo& info,
     info.name = folder.name;
     info.itemCount = static_cast<int>(folder.titleCount());
     info.colorIndex = folder.colorIndex;
-    info.sizeIndex = folder.sizeIndex;
+    info.gridColumns = folder.gridColumns;
+    info.gridRows = folder.gridRows;
     info.styleIndex = switchu::folders::normalizeFolderStyle(m_config.folderStyle);
     info.defaultViewIndex = std::clamp(m_config.folderDefaultView, 0, 2);
     info.showCover = m_config.folderShowCover;
