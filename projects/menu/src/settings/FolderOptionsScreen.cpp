@@ -5,6 +5,7 @@
 #include <nxui/core/I18n.hpp>
 #include <nxui/core/Renderer.hpp>
 #include <algorithm>
+#include <cmath>
 #include <string>
 #include <vector>
 
@@ -152,12 +153,16 @@ void FolderOptionsScreen::buildTabs() {
     };
     appearance.items.push_back(std::move(defaultView));
 
-    auto gridOptions = [](int minValue, int maxValue) {
-        std::vector<std::string> options;
-        options.reserve(static_cast<std::size_t>(maxValue - minValue + 1));
-        for (int value = minValue; value <= maxValue; ++value)
-            options.push_back(std::to_string(value));
-        return options;
+    auto sliderFromValue = [](int value, int minValue, int maxValue) {
+        const int steps = std::max(1, maxValue - minValue);
+        return static_cast<float>(value - minValue) / static_cast<float>(steps);
+    };
+    auto valueFromSlider = [](float floatVal, int minValue, int maxValue) {
+        const int steps = std::max(1, maxValue - minValue);
+        return std::clamp(
+            minValue + static_cast<int>(std::round(
+                std::clamp(floatVal, 0.f, 1.f) * static_cast<float>(steps))),
+            minValue, maxValue);
     };
     auto applyGridLayout = [this]() {
         const int columns = switchu::folders::clampFolderGridColumns(m_folder.gridColumns);
@@ -175,20 +180,31 @@ void FolderOptionsScreen::buildTabs() {
     columns.label = i18n.tr("folder.columns", "Columns");
     columns.description = i18n.tr(
         "folder.grid_desc", "Grid size for this folder.");
-    columns.type = ItemType::Selector;
+    columns.type = ItemType::Slider;
     columns.compactRow = true;
-    columns.cycleOnLeftRight = true;
-    columns.options = gridOptions(switchu::folders::kFolderGridColumnsMin,
-                                  switchu::folders::kFolderGridColumnsMax);
-    columns.intVal = m_folder.gridColumns - switchu::folders::kFolderGridColumnsMin;
-    columns.onChange = [this, applyGridLayout](SettingItem& self) {
+    columns.sliderSteps = switchu::folders::kFolderGridColumnsMax
+        - switchu::folders::kFolderGridColumnsMin;
+    columns.floatVal = sliderFromValue(
+        m_folder.gridColumns,
+        switchu::folders::kFolderGridColumnsMin,
+        switchu::folders::kFolderGridColumnsMax);
+    columns.anim01 = columns.floatVal;
+    columns.infoText = std::to_string(m_folder.gridColumns);
+    columns.onChange = [this, applyGridLayout, sliderFromValue, valueFromSlider](
+                           SettingItem& self) {
         const int previous = m_folder.gridColumns;
-        m_folder.gridColumns = switchu::folders::clampFolderGridColumns(
-            self.intVal + switchu::folders::kFolderGridColumnsMin);
-        self.intVal = m_folder.gridColumns - switchu::folders::kFolderGridColumnsMin;
+        m_folder.gridColumns = valueFromSlider(
+            self.floatVal,
+            switchu::folders::kFolderGridColumnsMin,
+            switchu::folders::kFolderGridColumnsMax);
+        self.floatVal = sliderFromValue(
+            m_folder.gridColumns,
+            switchu::folders::kFolderGridColumnsMin,
+            switchu::folders::kFolderGridColumnsMax);
+        self.anim01 = self.floatVal;
+        self.infoText = std::to_string(m_folder.gridColumns);
         if (!applyGridLayout()) {
             m_folder.gridColumns = previous;
-            self.intVal = previous - switchu::folders::kFolderGridColumnsMin;
             rebuildTabsPreservingFocus();
         }
     };
@@ -196,20 +212,31 @@ void FolderOptionsScreen::buildTabs() {
 
     SettingItem rows;
     rows.label = i18n.tr("folder.rows", "Rows");
-    rows.type = ItemType::Selector;
+    rows.type = ItemType::Slider;
     rows.compactRow = true;
-    rows.cycleOnLeftRight = true;
-    rows.options = gridOptions(switchu::folders::kFolderGridRowsMin,
-                               switchu::folders::kFolderGridRowsMax);
-    rows.intVal = m_folder.gridRows - switchu::folders::kFolderGridRowsMin;
-    rows.onChange = [this, applyGridLayout](SettingItem& self) {
+    rows.sliderSteps = switchu::folders::kFolderGridRowsMax
+        - switchu::folders::kFolderGridRowsMin;
+    rows.floatVal = sliderFromValue(
+        m_folder.gridRows,
+        switchu::folders::kFolderGridRowsMin,
+        switchu::folders::kFolderGridRowsMax);
+    rows.anim01 = rows.floatVal;
+    rows.infoText = std::to_string(m_folder.gridRows);
+    rows.onChange = [this, applyGridLayout, sliderFromValue, valueFromSlider](
+                        SettingItem& self) {
         const int previous = m_folder.gridRows;
-        m_folder.gridRows = switchu::folders::clampFolderGridRows(
-            self.intVal + switchu::folders::kFolderGridRowsMin);
-        self.intVal = m_folder.gridRows - switchu::folders::kFolderGridRowsMin;
+        m_folder.gridRows = valueFromSlider(
+            self.floatVal,
+            switchu::folders::kFolderGridRowsMin,
+            switchu::folders::kFolderGridRowsMax);
+        self.floatVal = sliderFromValue(
+            m_folder.gridRows,
+            switchu::folders::kFolderGridRowsMin,
+            switchu::folders::kFolderGridRowsMax);
+        self.anim01 = self.floatVal;
+        self.infoText = std::to_string(m_folder.gridRows);
         if (!applyGridLayout()) {
             m_folder.gridRows = previous;
-            self.intVal = previous - switchu::folders::kFolderGridRowsMin;
             rebuildTabsPreservingFocus();
         }
     };
