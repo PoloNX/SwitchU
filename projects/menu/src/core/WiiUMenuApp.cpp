@@ -7402,6 +7402,14 @@ void WiiUMenuApp::renameTitle(std::uint64_t titleId) {
                 const std::string shown = displayTitleFor(titleId, catalog);
                 m_gameOptions->setDisplayName(shown);
             }
+            if (m_folderOptions && m_folderOptions->isActive()) {
+                const std::string shown = displayTitleFor(titleId, catalog);
+                for (auto& entry : m_folderOptions->softwareEntries()) {
+                    if (entry.titleId == titleId)
+                        entry.name = shown;
+                }
+                m_folderOptions->refreshSoftwareView();
+            }
             m_audio.playSfx(Sfx::ConfirmPositive);
         });
 }

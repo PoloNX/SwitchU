@@ -5707,7 +5707,7 @@ void WiiUMenuApp::fillFolderSoftwareCatalog(std::uint32_t folderId) {
             continue;
         FolderOptionsScreen::SoftwareEntry entry;
         entry.titleId = app.titleId;
-        entry.name = app.title;
+        entry.name = displayTitleFor(app.titleId, app.title);
         entry.gameCard = app.isGameCard();
         // Official Switch titles use 0100… IDs. Game cards are official too.
         // Installed homebrew / forwarders use other prefixes (often 05…).
