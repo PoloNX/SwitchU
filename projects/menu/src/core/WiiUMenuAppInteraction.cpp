@@ -151,7 +151,7 @@ std::string WiiUMenuApp::accessibilityActionsFor(nxui::Widget* w) const {
         }
         return m_config.giftWrapNewInstalls
             ? i18n.tr("accessibility.actions.game_launchable_rewrap",
-                      "A to launch. Plus for options. Hold Plus to rewrap as a gift. Y to move. Minus to change view.")
+                      "A to launch. Plus for options. Hold Plus for actions. Hold Minus to rewrap as a gift. Y to move. Minus to change view.")
             : i18n.tr("accessibility.actions.game_launchable",
                       "A to launch. Plus for options. Y to move. Minus to change view.");
     }
@@ -1072,7 +1072,7 @@ bool WiiUMenuApp::commitEditModePlacement() {
 
         const auto heldSize = layoutSlotSpan(m_editHeldTitleId);
         const int columns = std::max(1, m_grid->columns());
-        const int rowsPerPage = std::clamp(m_config.gridRows, 1, 5);
+        const int rowsPerPage = std::max(1, m_grid->rowsPerPage());
         const int perPage = std::max(1, columns * rowsPerPage);
 
         // Resolve on a copy so a refused placement leaves the layout untouched.
@@ -1144,25 +1144,47 @@ bool WiiUMenuApp::commitEditModePlacement() {
             }
         };
 
-        // Always clear tiles under any held-size footprint that covers the
-        // ghost anchor first. A 4x2 moved down only advances its top-left by
-        // one row; without this, layoutDropAnchorFor happily re-fits the tile
-        // into the vacated rows above and never sees the shelf on the row
-        // below (placeAt == from → silent no-op).
-        clearAnchors(collectBlockingAnchors());
+        auto resolvePlaceAt = [&]() {
+            int resolved = layoutDropAnchorFor(slots, target, heldSize);
+            if (resolved == from && target != from) {
+                slots[static_cast<std::size_t>(from)] = m_editHeldTitleId;
+                const int shifted = layoutDropAnchorFor(slots, target, heldSize);
+                slots[static_cast<std::size_t>(from)] = 0;
+                if (shifted >= 0)
+                    resolved = shifted;
+            }
+            return resolved;
+        };
 
-        // Snap held to a legal top-left covering the drop cell (so a 4x2 can
-        // land on a 2x1 that is not itself a valid 4-wide origin). Prefer a
-        // real move over snapping back to `from` when the ghost has moved.
-        int placeAt = layoutDropAnchorFor(slots, target, heldSize);
-        if (placeAt == from && target != from) {
-            // Temporarily occupy from so the search must pick a shifted seat.
-            slots[static_cast<std::size_t>(from)] = m_editHeldTitleId;
-            const int shifted = layoutDropAnchorFor(slots, target, heldSize);
-            slots[static_cast<std::size_t>(from)] = 0;
-            if (shifted >= 0)
-                placeAt = shifted;
+        // Prefer a seat that already fits. Clearing every origin that *could*
+        // cover the drop cell evicted neighbours (2×3 beside a 2×2) even when
+        // the empty cell beside them was a legal landing.
+        int placeAt = resolvePlaceAt();
+        if (placeAt >= 0 && placeAt != from) {
+            slots[static_cast<std::size_t>(placeAt)] = m_editHeldTitleId;
+            detachEditSourceIcon();
+            unbindEditActions();
+            mutableLayoutSlots() = std::move(slots);
+            m_editSourceIndex = placeAt;
+            m_editOriginRootSlot = placeAt;
+            m_layoutDirty = true;
+            DebugLog::log("[edit] place from=%d target=%d placeAt=%d displaced=0 held=%016lX",
+                          from, target, placeAt,
+                          static_cast<unsigned long>(m_editHeldTitleId));
+            applyDisplayModel(buildRootFolderModel(), m_editHeldTitleId, false);
+            reattachEditSourceIcon();
+            if (auto* focused = m_grid->focusManager().current()) {
+                focusManager().setFocus(focused);
+                if (focused->tag() == "glossy_icon")
+                    bindEditActions(static_cast<GlossyIcon*>(focused));
+            }
+            return true;
         }
+
+        // Same-tile nudge (4x2 down one row): only then clear occupants of
+        // covering footprints so the drop is not a silent snap-back.
+        clearAnchors(collectBlockingAnchors());
+        placeAt = resolvePlaceAt();
         if (placeAt < 0)
             return false;
 
@@ -1185,9 +1207,25 @@ bool WiiUMenuApp::commitEditModePlacement() {
         if (placeAt == from && displaced.empty())
             return false;
 
+        const int fromPage = from >= 0 ? (from / perPage) * perPage : -1;
+        const int placePage = placeAt >= 0 ? (placeAt / perPage) * perPage : -1;
+        const bool crossPageMove =
+            fromPage >= 0 && placePage >= 0 && fromPage != placePage;
+        DebugLog::log("[edit] place from=%d(page%d) placeAt=%d(page%d) cross=%d displaced=%zu held=%016lX",
+                      from, from >= 0 ? from / perPage : -1,
+                      placeAt, placeAt >= 0 ? placeAt / perPage : -1,
+                      crossPageMove ? 1 : 0, displaced.size(),
+                      static_cast<unsigned long>(m_editHeldTitleId));
+        for (const auto& [tid, anchor] : displaced) {
+            DebugLog::log("[edit] displace tid=%016lX from=%d",
+                          static_cast<unsigned long>(tid), anchor);
+        }
+
         // Prefer a clean trade: held → placeAt, single displacee → from.
         // Avoids shoving tiles into corners / other pages when a swap works.
-        if (displaced.size() == 1 && from >= 0 && from != placeAt) {
+        // Cross-page: never trade onto the vacated anchor — demoted spans
+        // (2×3→2×2) fit in the hole and evict the shelf tile to the old page.
+        if (displaced.size() == 1 && from >= 0 && from != placeAt && !crossPageMove) {
             const auto otherSize = layoutSlotSpan(displaced.front().first);
             // Tentatively occupy placeAt so the trade target cannot overlap it.
             slots[static_cast<std::size_t>(placeAt)] = m_editHeldTitleId;
@@ -1341,18 +1379,35 @@ bool WiiUMenuApp::commitEditModePlacement() {
                 int best = -1;
                 int bestScore = std::numeric_limits<int>::max();
                 const int homePage = (previous / perPage) * perPage;
-                const int homeEnd = std::min(homePage + perPage,
-                                             static_cast<int>(slots.size()));
-                for (int candidate = homePage; candidate < homeEnd; ++candidate) {
-                    if (!fitsPark(candidate, size))
-                        continue;
-                    // Prefer vacated hole, then closeness to previous seat.
-                    const int score =
-                        (containedInVacated(candidate, size) ? 0 : 10000)
-                        + std::abs(candidate - previous);
-                    if (score < bestScore) {
-                        bestScore = score;
-                        best = candidate;
+                auto scanParkPage = [&](int pageStart, int pageBias) {
+                    const int pageEnd = std::min(pageStart + perPage,
+                                                 static_cast<int>(slots.size()));
+                    for (int candidate = pageStart; candidate < pageEnd;
+                         ++candidate) {
+                        if (!fitsPark(candidate, size))
+                            continue;
+                        const int score =
+                            pageBias
+                            + (containedInVacated(candidate, size) ? 0 : 1000)
+                            + std::abs(candidate - previous);
+                        if (score < bestScore) {
+                            bestScore = score;
+                            best = candidate;
+                        }
+                    }
+                };
+                scanParkPage(homePage, 0);
+                if (best < 0 && vacPage >= 0 && vacPage != homePage)
+                    scanParkPage(vacPage, 20000);
+                if (best < 0) {
+                    const int pageCount =
+                        std::max(1, (static_cast<int>(slots.size()) + perPage - 1)
+                                      / perPage);
+                    for (int pi = 0; pi < pageCount && best < 0; ++pi) {
+                        const int pageStart = pi * perPage;
+                        if (pageStart == vacPage || pageStart == homePage)
+                            continue;
+                        scanParkPage(pageStart, 50000);
                     }
                 }
                 if (best < 0)
@@ -3827,6 +3882,12 @@ void WiiUMenuApp::showRailTitleOptions(std::uint64_t titleId, nxui::Texture* ico
         ? std::string(meta.publisher)
         : i18n.tr("game.publisher_unknown", "Unknown publisher");
     game.icon = icon;
+    for (const auto& app : m_allApps) {
+        if (app.titleId == titleId) {
+            game.gameCard = app.isGameCard();
+            break;
+        }
+    }
     game.canMove = true;
     game.canResize = false;
     game.sideRailChrome = true;
@@ -3867,6 +3928,9 @@ void WiiUMenuApp::showRailTitleOptions(std::uint64_t titleId, nxui::Texture* ico
     m_gameOptions->setTileSizePreviewState(false);
     m_gameOptions->setGridLayoutState(m_config.gridColumns, m_config.gridRows);
     m_gameOptions->setGame(game);
+    m_gameOptions->onRename([this, titleId]() {
+        renameTitle(titleId);
+    });
     m_gameOptions->onMove([this, titleId]() {
         if (m_gameOptions) m_gameOptions->hide();
         if (AppletButton* btn = m_sidebar.findButtonForTitle(titleId)) {
@@ -3926,6 +3990,9 @@ void WiiUMenuApp::showRailTitleOptions(std::uint64_t titleId, nxui::Texture* ico
     m_gameOptions->onSelectGiftWrap([this]() { openGiftWrapPicker(); });
     m_gameOptions->onAdjustGiftWrap([this]() { openGiftWrapCustomize(); });
     m_gameOptions->onClearGiftWrap([this]() { clearGiftWrapImage(); });
+    m_gameOptions->onDeleteSoftware([this, titleId, title]() {
+        confirmDeleteSoftware(titleId, title, true);
+    });
     m_gameOptionsTitleId = titleId;
     m_navigator.navigate(switchu::navigation::Route::GameOptions);
     m_gameOptions->setPreferredTabIndex(
@@ -4209,6 +4276,213 @@ void WiiUMenuApp::showAlbumSettingsDialog() {
 #endif
 }
 
+void WiiUMenuApp::showHoldActionMenu() {
+#ifdef SWITCHU_MENU
+    auto* current = focusManager().current();
+    if (current && current == m_sidebar.albumButton()) {
+        showAlbumActionMenu();
+        return;
+    }
+    if (isRailButton(current)) {
+        showRailHoldContextMenu();
+        return;
+    }
+    showTileHoldContextMenu();
+#endif
+}
+
+void WiiUMenuApp::confirmDeleteSoftware(std::uint64_t titleId, const std::string& title,
+                                        bool closeGameOptionsOnSuccess) {
+#ifdef SWITCHU_MENU
+    if (!m_dialog || titleId == 0)
+        return;
+    auto& localI18n = nxui::I18n::instance();
+    m_dialogReturnFocus = (m_gameOptions && m_gameOptions->isActive())
+        ? static_cast<nxui::Widget*>(m_gameOptions.get())
+        : focusManager().current();
+    m_dialog->show(
+        localI18n.tr("game.uninstall_title", "Delete software"),
+        localI18n.tr("game.delete_confirmation", "The software will be deleted. Save data will remain.")
+            + std::string("\n") + title,
+        {
+            {localI18n.tr("button.cancel", "Cancel"), []() {}, true},
+            {localI18n.tr("button.delete", "Delete"), [this, titleId, title, closeGameOptionsOnSuccess]() {
+                startSoftwareDeletion(titleId, title, closeGameOptionsOnSuccess);
+            }, true},
+        }, 0, {});
+    focusManager().setFocus(m_dialog.get());
+#endif
+}
+
+void WiiUMenuApp::confirmDeleteFolder(std::uint32_t folderId) {
+#ifdef SWITCHU_MENU
+    if (!m_dialog || folderId == 0 || !m_folderStore.find(folderId))
+        return;
+    auto& local = nxui::I18n::instance();
+    m_dialogReturnFocus = (m_folderOptions && m_folderOptions->isActive())
+        ? static_cast<nxui::Widget*>(m_folderOptions.get())
+        : focusManager().current();
+    m_dialog->show(local.tr("folder.delete", "Delete folder"),
+                   local.tr("folder.delete_desc", "Games inside will return to HOME."),
+                   {
+                       {local.tr("button.cancel", "Cancel"), {}, true},
+                       {local.tr("button.delete", "Delete"), [this, folderId]() {
+                           invalidateFolderPeekComposite(folderId);
+                           m_folderStore.remove(folderId);
+                           ensureAllTitlesHaveMembership();
+                           if (!saveFoldersOrReport("delete")) return;
+                           const auto pseudo = folderTitleId(folderId);
+                           m_gameSizes.erase(pseudo);
+                           m_gameArtwork.erase(pseudo);
+                           std::replace(m_layoutSlots.begin(), m_layoutSlots.end(),
+                                        pseudo, std::uint64_t{0});
+                           std::replace(m_portraitLayoutSlots.begin(),
+                                        m_portraitLayoutSlots.end(),
+                                        pseudo, std::uint64_t{0});
+                           if (switchu::siderail::clearTitle(m_sideRail, pseudo))
+                               applySideRailState(false);
+                           m_layoutDirty = true;
+                           saveMenuLayout();
+                           if (m_folderOptions) m_folderOptions->hide();
+                           m_navigator.resetToHome();
+                           applyDisplayModel(buildRootFolderModel(), 0, false);
+                           m_audio.playSfx(Sfx::ConfirmPositive);
+                       }, true}
+                   }, 0, {});
+    focusManager().setFocus(m_dialog.get());
+#endif
+}
+
+void WiiUMenuApp::showRailHoldContextMenu() {
+#ifdef SWITCHU_MENU
+    if (!m_contextMenu || m_editMode)
+        return;
+    if (m_navigator.route() != switchu::navigation::Route::Home ||
+        (m_contextMenu && m_contextMenu->isActive()) ||
+        (m_dialog && m_dialog->isActive()) ||
+        (m_quickSettings && m_quickSettings->isActive()) ||
+        (m_textEntry && m_textEntry->isActive()) ||
+        (m_settings && m_settings->isActive()) ||
+        (m_themeShop && m_themeShop->isActive()) ||
+        (m_gameOptions && m_gameOptions->isActive()) ||
+        (m_folderOptions && m_folderOptions->isActive()) ||
+        (m_controllerTest && m_controllerTest->isActive()) ||
+        (m_profileCarousel && m_profileCarousel->isActive()) ||
+        (m_userSelect && m_userSelect->isActive()))
+        return;
+
+    auto* current = focusManager().current();
+    if (!isRailButton(current))
+        return;
+    if (current == m_sidebar.albumButton()) {
+        showAlbumActionMenu();
+        return;
+    }
+
+    int side = -1, slot = -1;
+    if (!resolveFocusedRailSlot(side, slot))
+        return;
+    const auto& railSide = side == 0 ? m_sideRail.left : m_sideRail.right;
+    const auto& slotData = railSide[static_cast<std::size_t>(slot)];
+    auto* btn = static_cast<AppletButton*>(current);
+    const nxui::Rect focus = btn->focusRect();
+    const nxui::Rect anchor = focus.width > 1.f && focus.height > 1.f
+        ? focus : btn->rect();
+
+    auto& i18n = nxui::I18n::instance();
+    m_contextMenuReturnFocus = current;
+    std::vector<ContextMenu::Item> items;
+    std::string caption = btn->label();
+
+    if (slotData.isTitle() && slotData.titleId != 0) {
+        const std::uint64_t titleId = slotData.titleId;
+        const bool folderPin = isFolderTitleId(titleId);
+        const bool gifted = !folderPin && m_giftStore.isGifted(titleId);
+        bool gameCard = false;
+        if (folderPin) {
+            if (const auto* folder = m_folderStore.find(folderIdFromTitleId(titleId)))
+                caption = folder->name;
+        } else {
+            for (const auto& app : m_allApps) {
+                if (app.titleId == titleId) {
+                    gameCard = app.isGameCard();
+                    if (caption.empty())
+                        caption = app.title;
+                    break;
+                }
+            }
+        }
+        items.push_back({
+            i18n.tr("hint.move", "Move"),
+            [this]() {
+                if (m_contextMenu)
+                    m_contextMenu->hide();
+                enterEditModeFromRail();
+                m_audio.playSfx(Sfx::Activate);
+            },
+        });
+        if (!folderPin && !gifted && m_config.giftWrapNewInstalls) {
+            items.push_back({
+                i18n.tr("game.rewrap_gift", "Rewrap gift"),
+                [this, titleId]() {
+                    if (m_contextMenu)
+                        m_contextMenu->hide();
+                    rewrapGift(titleId);
+                },
+            });
+        }
+        items.push_back({
+            i18n.tr("hint.options", "Options"),
+            [this, titleId, btn]() {
+                if (m_contextMenu)
+                    m_contextMenu->hide();
+                nxui::Texture* icon = btn ? btn->icon() : nullptr;
+                auto it = m_sideRailTitleIcons.find(titleId);
+                if (it != m_sideRailTitleIcons.end())
+                    icon = it->second.get();
+                showRailTitleOptions(titleId, icon);
+            },
+        });
+        if (!folderPin && !gifted) {
+            items.push_back({
+                i18n.tr("game.rename", "Rename"),
+                [this, titleId]() {
+                    if (m_contextMenu)
+                        m_contextMenu->hide();
+                    renameTitle(titleId);
+                },
+            });
+        }
+        if (!folderPin && !gameCard) {
+            const std::string title = caption;
+            items.push_back({
+                i18n.tr("button.delete", "Delete"),
+                [this, titleId, title]() {
+                    if (m_contextMenu)
+                        m_contextMenu->hide();
+                    confirmDeleteSoftware(titleId, title, false);
+                },
+            });
+        }
+    } else {
+        items.push_back({
+            i18n.tr("hint.options", "Options"),
+            [this]() {
+                if (m_contextMenu)
+                    m_contextMenu->hide();
+                showSideRailOptions();
+            },
+        });
+        if (caption.empty())
+            caption = i18n.tr("hint.options", "Options");
+    }
+
+    m_contextMenu->show(anchor, caption, std::move(items));
+    m_audio.playSfx(Sfx::ModalShow);
+    focusManager().setFocus(m_contextMenu.get());
+#endif
+}
+
 void WiiUMenuApp::showTileHoldContextMenu() {
 #ifdef SWITCHU_MENU
     if (!m_contextMenu || m_editMode)
@@ -4279,6 +4553,22 @@ void WiiUMenuApp::showTileHoldContextMenu() {
                 showFolderContextMenu(folderId);
             },
         });
+        items.push_back({
+            i18n.tr("folder.rename", "Rename"),
+            [this, folderId]() {
+                if (m_contextMenu)
+                    m_contextMenu->hide();
+                renameFolder(folderId);
+            },
+        });
+        items.push_back({
+            i18n.tr("button.delete", "Delete"),
+            [this, folderId]() {
+                if (m_contextMenu)
+                    m_contextMenu->hide();
+                confirmDeleteFolder(folderId);
+            },
+        });
         m_contextMenu->show(anchor, icon->title(), std::move(items));
     } else if (entry.isWidget()) {
         const std::uint32_t widgetId = entry.widgetId;
@@ -4316,6 +4606,27 @@ void WiiUMenuApp::showTileHoldContextMenu() {
                     showGameContextMenu(icon);
             },
         });
+        if (!gifted) {
+            items.push_back({
+                i18n.tr("game.rename", "Rename"),
+                [this, titleId]() {
+                    if (m_contextMenu)
+                        m_contextMenu->hide();
+                    renameTitle(titleId);
+                },
+            });
+        }
+        if (!icon->isGameCard()) {
+            const std::string title = icon->title();
+            items.push_back({
+                i18n.tr("button.delete", "Delete"),
+                [this, titleId, title]() {
+                    if (m_contextMenu)
+                        m_contextMenu->hide();
+                    confirmDeleteSoftware(titleId, title, false);
+                },
+            });
+        }
         m_contextMenu->show(anchor, icon->title(), std::move(items));
     } else {
         return;
@@ -4562,15 +4873,17 @@ void WiiUMenuApp::tickHomeChordShortcutGuards(float dt) {
         openFocusedSelectionProperties();
     });
 
-    // Hold Plus on an unwrapped title → rewrap (same 1s ring as Add Page).
-    // Short Plus tap still opens options via settleTapOnly above — do not
-    // start the ring until past the tap threshold, or a settings open flashes it.
+    // Hold Minus on an unwrapped title → rewrap (same 1s ring as Add Page).
+    // Short Minus tap still switches view via settleTapOnly — do not start
+    // the ring until past the tap threshold. Empty-page Minus hold still
+    // owns delete-page and never reaches a rewritable title.
     {
         constexpr float kRewrapHoldDur = 1.0f;
-        const bool holdingPlus = input.isHeld(nxui::Button::Plus)
-            && !homeChordHasCompanions(input, nxui::Button::Plus);
+        const bool holdingMinus = input.isHeld(nxui::Button::Minus)
+            && !homeChordHasCompanions(input, nxui::Button::Minus)
+            && !deletePageAvailable();
         const std::uint64_t eligible =
-            holdingPlus ? focusedRewappableTitleId() : 0;
+            holdingMinus ? focusedRewappableTitleId() : 0;
         if (eligible != 0) {
             if (m_rewrapHoldTitleId != 0 && m_rewrapHoldTitleId != eligible) {
                 m_rewrapHold = 0.f;
@@ -4604,26 +4917,28 @@ void WiiUMenuApp::tickHomeChordShortcutGuards(float dt) {
         }
     }
 
-    // Hold Plus on Album → quick Album action menu (settings live in rail options).
+    // Hold Plus → compact popup for titles, folders, and rail buttons
+    // (Album keeps its dedicated action menu). Short Plus still opens options.
     {
-        static float s_albumPlusHold = 0.f;
-        static bool s_albumPlusFired = false;
+        static float s_plusHold = 0.f;
+        static bool s_plusHoldFired = false;
         const auto& input = app().input();
-        const bool onAlbum = focusManager().current()
-            && focusManager().current() == m_sidebar.albumButton();
-        const bool holding = onAlbum && input.isHeld(nxui::Button::Plus)
-            && !homeChordHasCompanions(input, nxui::Button::Plus);
+        const bool holding = input.isHeld(nxui::Button::Plus)
+            && !homeChordHasCompanions(input, nxui::Button::Plus)
+            && m_navigator.route() == switchu::navigation::Route::Home
+            && focusRoot() == &rootBox()
+            && !m_editMode;
         if (holding) {
-            s_albumPlusHold += dt;
-            if (!s_albumPlusFired && s_albumPlusHold >= kHomeChordTapMaxSec) {
-                s_albumPlusFired = true;
+            s_plusHold += dt;
+            if (!s_plusHoldFired && s_plusHold >= kHomeChordTapMaxSec) {
+                s_plusHoldFired = true;
                 m_pendingHomeChordSec[static_cast<std::size_t>(
                     HomeChordShortcut::Properties)] = -1.f;
-                showAlbumActionMenu();
+                showHoldActionMenu();
             }
         } else {
-            s_albumPlusHold = 0.f;
-            s_albumPlusFired = false;
+            s_plusHold = 0.f;
+            s_plusHoldFired = false;
         }
     }
 
@@ -5043,6 +5358,9 @@ void WiiUMenuApp::showGameContextMenu(GlossyIcon* icon) {
     m_gameOptions->setGame(game);
 
     bindGameOptionsFolderControls(titleId, false);
+    m_gameOptions->onRename([this, titleId]() {
+        renameTitle(titleId);
+    });
     m_gameOptions->onMove([this]() {
         if (m_gameOptions) m_gameOptions->hide();
         if (focusTitle(m_gameOptionsTitleId)) {
@@ -5136,19 +5454,7 @@ void WiiUMenuApp::showGameContextMenu(GlossyIcon* icon) {
         beginCloseSoftwareBusy();
     });
     m_gameOptions->onDeleteSoftware([this, titleId, title]() {
-        auto& localI18n = nxui::I18n::instance();
-        m_dialogReturnFocus = m_gameOptions.get();
-        m_dialog->show(
-            localI18n.tr("game.uninstall_title", "Delete software"),
-            localI18n.tr("game.delete_confirmation", "The software will be deleted. Save data will remain.")
-                + std::string("\n") + title,
-            {
-                {localI18n.tr("button.cancel", "Cancel"), []() {}, true},
-                {localI18n.tr("button.delete", "Delete"), [this, titleId, title]() {
-                    startSoftwareDeletion(titleId, title, true);
-                }, true},
-            }, 0, {});
-        focusManager().setFocus(m_dialog.get());
+        confirmDeleteSoftware(titleId, title, true);
     });
     m_gameOptions->onSelectArtwork([this](const ArtTarget& target) {
         openSteamGridDbPicker(target);
@@ -5252,8 +5558,11 @@ void WiiUMenuApp::showFolderContextMenu(std::uint32_t folderId) {
         }
         applyFolderCoversToIcons();
         showFocusedSteamGridDbArtwork(true);
-        if (m_folderOptions && m_folderOptions->isActive())
+        if (m_folderOptions && m_folderOptions->isActive()) {
+            m_folderOptions->refreshArtwork(buildArtworkState(pseudo, sizeIndex),
+                                            sizeIndex);
             focusManager().setFocus(m_folderOptions.get());
+        }
         updateCursor();
     });
     auto applyFolderStyleVisual = [this](int styleIndex) {
@@ -5842,17 +6151,30 @@ void WiiUMenuApp::handleTouch() {
         }
     }
 
-    // Touch hold on the Album sidebar button → compact Applet / Full RAM / Settings popup.
+    // Touch hold on a rail button → compact popup (Album keeps its action menu).
     if (input.isTouching() && m_touchHitIndex < 0 && !m_editMode
         && !m_touchLongPressOpenedMenu
-        && m_sidebar.albumButton()
-        && m_sidebar.albumButton()->hitTest(input.touchX(), input.touchY())
         && std::abs(input.touchDeltaX()) <= kLongPressMoveThreshold
         && std::abs(input.touchDeltaY()) <= kLongPressMoveThreshold
         && input.touchDuration() >= kLongPressThreshold) {
-        focusManager().setFocus(m_sidebar.albumButton());
-        showAlbumActionMenu();
-        m_touchLongPressOpenedMenu = true;
+        AppletButton* hit = nullptr;
+        auto consider = [&](const std::vector<std::shared_ptr<AppletButton>>& buttons) {
+            for (const auto& btn : buttons) {
+                if (btn && btn->isVisible()
+                    && btn->hitTest(input.touchX(), input.touchY())) {
+                    hit = btn.get();
+                    return;
+                }
+            }
+        };
+        consider(m_sidebar.leftButtons());
+        if (!hit)
+            consider(m_sidebar.rightButtons());
+        if (hit) {
+            focusManager().setFocus(hit);
+            showHoldActionMenu();
+            m_touchLongPressOpenedMenu = true;
+        }
     }
 
     if (input.isTouching() && m_touchHitIndex >= 0) {
