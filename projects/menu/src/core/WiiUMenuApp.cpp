@@ -1468,6 +1468,7 @@ bool WiiUMenuApp::onCreate() {
     // visible straight away) keep the old eager prefetch so posters never pop in.
     const bool lazyBootIcons = !fastReturn && m_config.lockScreenEnabled && !m_startLocked;
     m_appLoader.setPrefetchIcons(!fastReturn && !lazyBootIcons);
+    m_appLoader.setLeanCatalog(fastReturn);
     if (fastReturn || lazyBootIcons)
         m_iconStreamer.startBurst(1.5f);
     if (lazyBootIcons)
