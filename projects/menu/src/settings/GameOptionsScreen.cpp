@@ -334,7 +334,7 @@ void GameOptionsScreen::buildTabs() {
         // One short line — a newline + shortcut used to ellipsize oddly under indent.
         rewrap.description = i18n.tr(
             "game.rewrap_gift_desc",
-            "Wrap on HOME. Hold Plus to rewrap.");
+            "Wrap on HOME. Hold Minus to rewrap.");
         rewrap.type = ItemType::Action;
         rewrap.wellGroup = 1;
         rewrap.compactRow = true;
