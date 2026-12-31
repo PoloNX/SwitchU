@@ -5396,6 +5396,11 @@ std::shared_ptr<GlossyIcon> WiiUMenuApp::makeDisplayIcon(const AppEntry& entry) 
                                                   artwork->second.logo.get());
                     if (tallTile)
                         icon->setTallGamePoster(artwork->second.poster.get());
+                    if ((landscapeTile && !artwork->second.decodedWide)
+                        || (tallTile && !artwork->second.decodedTall))
+                        ensureGameArtwork(entry.titleId);
+                } else {
+                    ensureGameArtwork(entry.titleId);
                 }
             }
         }
@@ -5981,14 +5986,43 @@ void WiiUMenuApp::pollRecentWidgetAssets() {
 
 void WiiUMenuApp::ensureGameArtwork(std::uint64_t titleId, bool forceReload) {
     if (titleId == 0) return;
-    if (!forceReload && m_gameArtwork.count(titleId)) return;
+    const auto size = artworkFaceSize(titleId);
+    const bool wantWide = switchu::widgets::isLandscapeWideGameTile(size);
+    const bool wantTall = switchu::widgets::isTallPosterGameTile(size);
+    if (!forceReload && !wantWide && !wantTall)
+        return;
     const bool decoding = m_gameArtworkDecode && m_gameArtworkDecode->titleId == titleId;
     const bool ready = m_gameArtworkReady && m_gameArtworkReady->titleId == titleId;
     const bool queued =
         std::find(m_gameArtworkDecodeQueue.begin(), m_gameArtworkDecodeQueue.end(),
                   titleId) != m_gameArtworkDecodeQueue.end();
-    if (!forceReload && (decoding || ready || queued))
-        return;
+    if (!forceReload) {
+        const auto found = m_gameArtwork.find(titleId);
+        if (found != m_gameArtwork.end()) {
+            if ((wantWide && found->second.decodedWide)
+                || (wantTall && found->second.decodedTall))
+                return;
+        }
+        if (decoding
+            && m_gameArtworkDecode->wantWide == wantWide
+            && m_gameArtworkDecode->wantTall == wantTall)
+            return;
+        if (ready
+            && m_gameArtworkReady->wantWide == wantWide
+            && m_gameArtworkReady->wantTall == wantTall)
+            return;
+        if (queued && !(decoding || ready))
+            return;
+        if ((decoding
+             && (m_gameArtworkDecode->wantWide != wantWide
+                 || m_gameArtworkDecode->wantTall != wantTall))
+            || (ready
+                && (m_gameArtworkReady->wantWide != wantWide
+                    || m_gameArtworkReady->wantTall != wantTall)))
+            forceReload = true;
+        else if (decoding || ready || queued)
+            return;
+    }
     if (forceReload) {
         // A clear or apply can land while the previous face is still decoding.
         // Drop that result so the old file cannot upload after the SD change.
@@ -6040,7 +6074,7 @@ void WiiUMenuApp::startNextGameArtworkDecode() {
                                    + static_cast<std::ptrdiff_t>(pick));
     auto state = std::make_shared<GameArtworkDecodeState>();
     state->titleId = titleId;
-    const auto size = gameGridSize(titleId, AppLayoutMode::Grid);
+    const auto size = artworkFaceSize(titleId);
     state->wantWide = switchu::widgets::isLandscapeWideGameTile(size);
     state->wantTall = switchu::widgets::isTallPosterGameTile(size);
     m_gameArtworkDecode = state;
@@ -6294,6 +6328,8 @@ void WiiUMenuApp::pollGameArtworkAssets() {
     ++m_gameArtworkUploadStage;
     if (m_gameArtworkUploadStage >= 3) {
         const std::uint64_t titleId = decoded.titleId;
+        m_gameArtworkUploadTextures.decodedWide = decoded.wantWide;
+        m_gameArtworkUploadTextures.decodedTall = decoded.wantTall;
         m_gameArtwork[titleId] = std::move(m_gameArtworkUploadTextures);
         m_gameArtworkReady.reset();
         m_gameArtworkUploadStage = 0;
@@ -6351,6 +6387,14 @@ switchu::widgets::WidgetSize WiiUMenuApp::layoutSlotSpan(
             widget->type, widget->size, AppLayoutMode::Grid, cols, rows);
     return switchu::widgets::demoteGameTileToFit(
         gameGridSize(titleId, AppLayoutMode::Grid), cols, rows);
+}
+
+switchu::widgets::WidgetSize WiiUMenuApp::artworkFaceSize(std::uint64_t titleId) const {
+    if (titleId == 0 || m_appLayoutMode != AppLayoutMode::Grid)
+        return {1, 1};
+    // layoutSlotSpan already demotes the saved 2×2 / 2×3 preference to the
+    // live grid, and it updates as soon as Columns/Rows or Tile Size change.
+    return layoutSlotSpan(titleId);
 }
 
 int WiiUMenuApp::layoutSpanAnchorFor(int cell) const {
@@ -6834,7 +6878,7 @@ void WiiUMenuApp::syncWidgetPageAssets() {
             retainedGameArtwork.insert(entry.first);
     }
     if (focusTid != 0 && m_openFolderId == 0) {
-        const auto size = gameGridSize(focusTid, AppLayoutMode::Grid);
+        const auto size = artworkFaceSize(focusTid);
         if (switchu::widgets::isLandscapeWideGameTile(size)
             || switchu::widgets::isTallPosterGameTile(size)) {
             retainedGameArtwork.insert(focusTid);
@@ -6915,6 +6959,9 @@ void WiiUMenuApp::syncWidgetPageAssets() {
                 continue;
             const auto artwork = m_gameArtwork.find(icon->titleId());
             if (artwork != m_gameArtwork.end()) {
+                if ((wide && !artwork->second.decodedWide)
+                    || (tall && !artwork->second.decodedTall))
+                    ensureGameArtwork(icon->titleId());
                 if (icon->entryKind() == GridEntryKind::Folder) {
                     const bool tileLikeNone =
                         icon->folderStyleIndex() == switchu::folders::kFolderStyleNone;
@@ -6988,6 +7035,9 @@ void WiiUMenuApp::syncWidgetPageAssets() {
                     ensureGameArtwork(icon->titleId());
                     continue;
                 }
+                if ((wide && !artwork->second.decodedWide)
+                    || (tall && !artwork->second.decodedTall))
+                    ensureGameArtwork(icon->titleId());
                 if (icon->entryKind() == GridEntryKind::Folder) {
                     const bool tileLikeNone =
                         icon->folderStyleIndex() == switchu::folders::kFolderStyleNone;
@@ -7925,7 +7975,7 @@ void WiiUMenuApp::beginLayoutArtPrefetch() {
     // Warm tall/wide game faces while waiting so grid never shows the
     // single-row poster texture as an interim card face.
     if (!preferPoster && focusId != 0 && m_openFolderId == 0) {
-        const auto size = gameGridSize(focusId, AppLayoutMode::Grid);
+        const auto size = artworkFaceSize(focusId);
         const bool wantWide = switchu::widgets::isLandscapeWideGameTile(size);
         const bool wantTall = switchu::widgets::isTallPosterGameTile(size);
         if (wantWide || wantTall) {
@@ -8354,8 +8404,7 @@ void WiiUMenuApp::updateLayoutTransition(float dt) {
         if (m_appLayoutMode == AppLayoutMode::Grid
             && m_openFolderId == 0
             && m_layoutTransition.focusId != 0) {
-            const auto size = gameGridSize(m_layoutTransition.focusId,
-                                           AppLayoutMode::Grid);
+            const auto size = artworkFaceSize(m_layoutTransition.focusId);
             const bool wantWide = switchu::widgets::isLandscapeWideGameTile(size);
             const bool wantTall = switchu::widgets::isTallPosterGameTile(size);
             if (wantWide || wantTall) {
@@ -8506,7 +8555,7 @@ bool WiiUMenuApp::preferPosterIconData(std::uint64_t titleId) const {
     // Grid tall/wide tiles use dedicated game-artwork faces — never the
     // single-row Poster interim (cover-fits badly into wide cells).
     if (m_appLayoutMode == AppLayoutMode::Grid) {
-        const auto size = gameGridSize(titleId, AppLayoutMode::Grid);
+        const auto size = artworkFaceSize(titleId);
         if (switchu::widgets::isTallPosterGameTile(size)
             || switchu::widgets::isLandscapeWideGameTile(size))
             return false;
@@ -11324,9 +11373,13 @@ std::shared_ptr<GlossyIcon> WiiUMenuApp::makeIcon(const AppEntry& entry) {
                     icon->setTallGamePoster(artwork->second.poster.get());
                 else
                     icon->setTallGamePoster(nullptr);
+                if ((landscapeTile && !artwork->second.decodedWide)
+                    || (tallTile && !artwork->second.decodedTall))
+                    ensureGameArtwork(entry.titleId);
             } else {
                 icon->setWideGameTextures(nullptr, nullptr);
                 icon->setTallGamePoster(nullptr);
+                ensureGameArtwork(entry.titleId);
             }
         } else {
             icon->setWideGameTextures(nullptr, nullptr);

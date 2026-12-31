@@ -319,6 +319,9 @@ private:
     // Footprint a title occupies in the grid layout. Widgets carry their own
     // size; games may be configured as 2x1, 4x2, 2x2, or 2x3 tiles.
     switchu::widgets::WidgetSize layoutSlotSpan(std::uint64_t titleId) const;
+    // Live HOME span after grid-fit demotion. Artwork decode must follow this,
+    // not the saved 2×2 / 2×3 preference, or a reflowed 2×1 stays blank.
+    switchu::widgets::WidgetSize artworkFaceSize(std::uint64_t titleId) const;
     // Anchor cell of the tile covering `cell`, or -1 when the cell is free.
     int layoutSpanAnchorFor(int cell) const;
     int layoutSpanAnchorFor(const std::vector<std::uint64_t>& slots, int cell) const;
@@ -1298,6 +1301,8 @@ private:
         std::unique_ptr<nxui::Texture> hero;
         std::unique_ptr<nxui::Texture> logo;
         std::unique_ptr<nxui::Texture> poster;
+        bool decodedWide = false;
+        bool decodedTall = false;
     };
     std::unordered_map<std::uint64_t, GameArtworkTextures> m_gameArtwork;
     struct GameArtworkDecodeState {
