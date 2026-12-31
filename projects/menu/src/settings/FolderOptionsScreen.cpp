@@ -406,6 +406,13 @@ void FolderOptionsScreen::buildTabs() {
     software.glyph = TabGlyph::Folders;
     m_tabs.push_back(std::move(software));
 
+    // Management, Appearance, Tile Size, Artwork, Software → requested order.
+    if (m_tabs.size() == 5) {
+        Tab tile = std::move(m_tabs[2]);
+        Tab art = std::move(m_tabs[3]);
+        m_tabs[2] = std::move(art);
+        m_tabs[3] = std::move(tile);
+    }
 
     m_cachedTabContentWidgets.clear();
     m_cachedTabContentWidgets.resize(m_tabs.size());

@@ -97,6 +97,9 @@ struct AppConfig {
     int   folderSoftwareFilter = 0;
     // 0=All, 1=Official, 2=Homebrew.
     int   folderSoftwareOrigin = 0;
+    // 2 = Folder Options Management/Appearance/Artwork/Tile Size/Software
+    // and Game Options Data/Artwork/Tile Size/Folders/Information.
+    int   overlayTabLayoutVersion = 0;
     // When set to a release tag, skip nagging until a newer tag appears.
     std::string dismissedUpdateVersion;
     bool  accessibilityEnabled = true;

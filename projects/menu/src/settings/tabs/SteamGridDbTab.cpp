@@ -56,15 +56,15 @@ SettingsScreen::Tab settings::tabs::SteamGridDbTab::build(SettingsScreen& screen
         tab.items.push_back(std::move(item));
     };
 
-    addViewToggle("settings.steamgriddb.show_grid", "Show on grid menu",
+    addViewToggle("settings.steamgriddb.show_grid", "Show heroes in Grid view",
                   "settings.steamgriddb.show_grid_desc",
                   "Behind the grid.",
                   screen.m_steamGridDbShowInGrid);
-    addViewToggle("settings.steamgriddb.show_line", "Show on single-row menu",
+    addViewToggle("settings.steamgriddb.show_line", "Show heroes in Single-row view",
                   "settings.steamgriddb.show_line_desc",
                   "Behind the carousel.",
                   screen.m_steamGridDbShowInDynamicLine);
-    addViewToggle("settings.steamgriddb.show_folders", "Show inside folders",
+    addViewToggle("settings.steamgriddb.show_folders", "Show heroes inside folders",
                   "settings.steamgriddb.show_folders_desc",
                   "Inside open folders.",
                   screen.m_steamGridDbShowInFolders);

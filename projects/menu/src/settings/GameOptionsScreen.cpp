@@ -226,7 +226,7 @@ void GameOptionsScreen::buildTabs() {
     }
 
     Tab data;
-    data.name = i18n.tr("game.data_management", "Data Management");
+    data.name = i18n.tr("game.data_management", "Data");
     data.glyph = TabGlyph::Storage;
 
     if (m_game.canMove) {
@@ -335,27 +335,6 @@ void GameOptionsScreen::buildTabs() {
     data.items.push_back(std::move(erase));
     m_tabs.push_back(std::move(data));
 
-    if (m_game.canResize) {
-        Tab tile;
-        tile.name = i18n.tr("game.tile_size", "Tile Size");
-        tile.glyph = TabGlyph::TileSize;
-        settings::artwork::appendTileSizeItems(
-            tile.items, m_game.sizeIndex,
-            [this](int index) {
-                m_game.sizeIndex = index;
-                if (m_resizeCb) m_resizeCb(m_game.sizeIndex);
-            },
-            m_tileSizePreview,
-            [this](bool enabled) {
-                m_tileSizePreview = enabled;
-                if (m_tileSizePreviewCb)
-                    m_tileSizePreviewCb(enabled);
-                rebuildTabsPreservingFocus();
-            },
-            m_gridColumns, m_gridRows);
-        m_tabs.push_back(std::move(tile));
-    }
-
     Tab artwork;
     artwork.name = i18n.tr("game.artwork_tab", "Artwork");
     artwork.glyph = TabGlyph::SteamGridDb;
@@ -379,6 +358,27 @@ void GameOptionsScreen::buildTabs() {
             artwork.items, state, callbacks, /*iconOnly=*/false, m_game.railArtwork);
     }
     m_tabs.push_back(std::move(artwork));
+
+    if (m_game.canResize) {
+        Tab tile;
+        tile.name = i18n.tr("game.tile_size", "Tile Size");
+        tile.glyph = TabGlyph::TileSize;
+        settings::artwork::appendTileSizeItems(
+            tile.items, m_game.sizeIndex,
+            [this](int index) {
+                m_game.sizeIndex = index;
+                if (m_resizeCb) m_resizeCb(m_game.sizeIndex);
+            },
+            m_tileSizePreview,
+            [this](bool enabled) {
+                m_tileSizePreview = enabled;
+                if (m_tileSizePreviewCb)
+                    m_tileSizePreviewCb(enabled);
+                rebuildTabsPreservingFocus();
+            },
+            m_gridColumns, m_gridRows);
+        m_tabs.push_back(std::move(tile));
+    }
 
     if (m_game.sideRailChrome) {
         Tab rail;

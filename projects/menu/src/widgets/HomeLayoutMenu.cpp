@@ -488,6 +488,8 @@ void HomeLayoutMenu::activateSelected() {
         return;
     }
     if (item.kind == Kind::Toggle) {
+        if (!item.enabled)
+            return;
         item.boolVal = !item.boolVal;
         applyItemChange(m_selected);
     } else if (item.kind == Kind::DualStepper) {
@@ -855,13 +857,14 @@ void HomeLayoutMenu::render(nxui::Renderer& renderer) {
             const float textHeight = measure.y * scale;
             renderer.drawText(item.label,
                 {row.x + 12.f, row.y + (row.height - textHeight) * 0.5f},
-                itemFont, primary.withAlpha(reveal), scale);
+                itemFont, primary.withAlpha(reveal * (item.enabled ? 1.f : 0.42f)), scale);
         }
 
         if (item.kind == Kind::Toggle) {
+            const float toggleReveal = reveal * (item.enabled ? 1.f : 0.42f);
             const nxui::Rect track = toggleTrackRect(row);
-            const nxui::Color onCol = accent.withAlpha(0.92f * reveal);
-            const nxui::Color offCol = secondary.withAlpha(0.28f * reveal);
+            const nxui::Color onCol = accent.withAlpha(0.92f * toggleReveal);
+            const nxui::Color offCol = secondary.withAlpha(0.28f * toggleReveal);
             renderer.drawRoundedRect(track, item.boolVal ? onCol : offCol,
                                      track.height * 0.5f);
             const float knob = track.height - 6.f;
