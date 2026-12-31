@@ -1752,9 +1752,12 @@ void GlossyIcon::onContentRender(nxui::Renderer& ren) {
             (m_folderCover && m_folderCover->valid())
             || m_folderPeekCount > 0
             || m_folderPeekComposite;
-        args.drawName = !m_posterFrame || !hasFolderArt;
         args.posterAspect = posterChrome;
         args.coverIsFolderPoster = m_folderCoverIsPoster;
+        args.coverFillFace = m_folderCover && m_folderCover->valid()
+            && !m_folderPeekComposite && m_folderPeekCount <= 0;
+        // Names only with peeks / empty faces — not over custom art.
+        args.drawName = !args.coverFillFace && (!m_posterFrame || !hasFolderArt);
         args.coverIsPeekComposite = m_folderPeekComposite;
         args.tileColumns = m_widgetColumns;
         args.tileRows = m_widgetRows;
@@ -1859,11 +1862,10 @@ void GlossyIcon::onContentRender(nxui::Renderer& ren) {
         return;
     }
 
-    // 2×2 custom faces are cropped to the live tile. Cover-fit so HOME fills
-    // the card the same way the cropper preview does. Stock icons stay contain.
-    if (m_entryKind == GridEntryKind::Application
-        && m_widgetColumns == 2 && m_widgetRows == 2
-        && m_tex && m_tex->valid()) {
+    // Square custom faces (1×1 parent / 2×2 child) cover-fit the inset card.
+    if (m_entryKind == GridEntryKind::Application && m_tex && m_tex->valid()
+        && ((m_widgetColumns == 1 && m_widgetRows == 1)
+            || (m_widgetColumns == 2 && m_widgetRows == 2))) {
         const nxui::Rect card = r.shrunk(std::max(8.f, 10.f * s));
         const float contentRadius = std::max(8.f, rad - 5.f);
         ren.drawTextureSubRounded(

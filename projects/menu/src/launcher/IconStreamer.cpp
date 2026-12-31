@@ -48,11 +48,8 @@ IconStreamer::DecodedIcon decodeSquareFace(std::uint64_t titleId, int cols, int 
         cropped = true;
         presentation = SteamGridDbManager::slotPresentation(titleId, 1, 1);
     }
-    // Custom 2×2 art opens in Fill. Without a saved crop the shelf still has
-    // to fill the tile, or the cropper preview and HOME disagree.
-    const bool customLarge = large && !path.empty();
-    if (!cropped && !customLarge)
-        return out;
+    // Any custom face file fills its tile (1×1 parent / 2×2 child) even before
+    // a crop is saved — shelf and cropper must agree.
     if (!cropped) {
         presentation.fill = true;
         presentation.focusX = 0.5f;

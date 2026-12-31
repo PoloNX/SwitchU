@@ -147,11 +147,10 @@ private:
     const std::vector<std::uint64_t>& viewLayoutSlots() const;
     /// Landscape slots, separate portrait slots, or the linked portrait view.
     std::vector<std::uint64_t>& mutableLayoutSlots();
-    void refreshDerivedPortraitLayout();
+    void refreshDerivedPortraitLayout(bool forceRebuildFromLandscape = false);
     void ensurePortraitLayoutEditable();
-    /// Write a linked portrait edit back into the landscape slots. Does not
-    /// turn Separate Portrait Layout on.
-    void projectLinkedPortraitLayout();
+    /// Write linked portrait slots into landscape (spatial). Save uses force.
+    void projectLinkedPortraitLayout(bool force = false);
     void setSeparatePortraitLayout(bool enabled);
     bool isTitleOnLandscapeHome(std::uint64_t titleId) const;
     bool isTitleOnPortraitHome(std::uint64_t titleId) const;
@@ -242,8 +241,11 @@ private:
     void renderRewrapHoldProgress(nxui::Renderer& ren);
     std::uint64_t focusedRewappableTitleId();
     // Soft-land streamer + paced hero preload after focus dumps back onto the
-    // poster shelf (folder / keyboard / SGDB / settings leave).
+    // poster shelf (folder / keyboard / SGDB / settings leave / HOME return).
     void paceShelfAfterOverlayClose();
+    // True while D-pad / recent focus motion should keep folder fills and
+    // game-artwork GPU uploads off the navigation frames.
+    bool holdHomeBrowseHeavyWork();
     nxui::Rect folderPanelRect() const;
     // Re-anchor open-folder glass + title after leave-splash / layout settles.
     void refreshOpenFolderChrome();
@@ -483,6 +485,7 @@ private:
     nxui::Rect deletePageButtonRect() const;
     void kickPageArrow(int dir);
     bool flipPage(int dir);
+    void retargetEditDropAfterPageFlip(int page);
     // Hold ZL/ZR: first / last page (or shelf ends in single-row).
     // Skips last-page ZR when add-page owns that hold.
     bool jumpToPageEdge(int dir);
