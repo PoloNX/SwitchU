@@ -14412,6 +14412,8 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
     if (app().input().isDown(nxui::Button::RStick)
         && !leaveSplashActive() && !m_lockViewActive
         && !(m_controllerTest && m_controllerTest->isActive())
+        && !(m_folderOptions && m_folderOptions->isActive()
+            && m_folderOptions->isSoftwareTab())
         && !(m_heroCustomize && m_heroCustomize->isActive()
             && m_heroCustomize->isAdjusting())
         && !(m_paletteCustomize && m_paletteCustomize->isActive()
@@ -15816,11 +15818,15 @@ std::vector<WiiUMenuApp::ActionHint> WiiUMenuApp::buildActionHints() {
         && m_heroCustomize->isAdjusting();
     const bool paletteAdjust = m_paletteCustomize && m_paletteCustomize->isActive()
         && m_paletteCustomize->isAdjusting();
+    // Software tab shortcuts live in the legend, so keep it open there too.
+    const bool folderSoftware = m_folderOptions && m_folderOptions->isActive()
+        && m_folderOptions->isSoftwareTab();
     // Controller Test: always expand Hold close / Touch test. L3/R3 are part of
     // the button grid here, so the Info toggle is unreachable / misleading —
     // a hidden legend soft-locks players who don't know to hold B.
     if (!m_config.actionHintsVisible
-        && !controllerTest && !screenSizeAdjust && !artworkAdjust && !paletteAdjust)
+        && !controllerTest && !screenSizeAdjust && !artworkAdjust && !paletteAdjust
+        && !folderSoftware)
         hints.clear();
     const bool textEntry = m_textEntry && m_textEntry->isActive();
     // Cap screen hints so Info (always last) is not dropped by kHintMaxItems.
@@ -15834,7 +15840,8 @@ std::vector<WiiUMenuApp::ActionHint> WiiUMenuApp::buildActionHints() {
     const bool skipInfo =
         artworkAdjust
         || controllerTest
-        || screenSizeAdjust;
+        || screenSizeAdjust
+        || folderSoftware;
     if (!skipInfo) {
         hints.push_back({buttonGlyph(nxui::Button::RStick),
                          nxui::I18n::instance().tr("hint.info", "Info")});
@@ -16100,6 +16107,20 @@ std::vector<WiiUMenuApp::ActionHint> WiiUMenuApp::buildScreenActionHints() {
     if (m_folderOptions && m_folderOptions->isActive()) {
         add(buttonGlyph(nxui::Button::B), i18n.tr("hint.back", "Back"));
         add(buttonGlyph(nxui::Button::A), i18n.tr("hint.select", "Select"));
+        if (m_folderOptions->isSoftwareTab()) {
+            if (m_folderOptions->softwareDropdownActive())
+                return hints;
+            add(buttonGlyph(nxui::Button::Y),
+                i18n.tr("folder.software_sort_short", "Sort"));
+            add(buttonGlyph(nxui::Button::ZL),
+                i18n.tr("folder.software_filter_short", "Filter"));
+            add(buttonGlyph(nxui::Button::ZR),
+                i18n.tr("folder.software_origin_short", "Type"));
+            add(buttonGlyph(nxui::Button::X), i18n.tr("hint.search", "Search"));
+            if (m_folderOptions->softwareSearchActive())
+                add(buttonGlyph(nxui::Button::Plus),
+                    i18n.tr("folder.software_clear", "Clear"));
+        }
         return hints;
     }
 

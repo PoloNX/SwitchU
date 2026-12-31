@@ -108,6 +108,12 @@ bool AppConfig::load() {
     launchAnimationStyle = std::clamp(launchAnimationStyle, 0, 1);
     readJsonOpt(j, "folderListSort", folderListSort);
     folderListSort = std::clamp(folderListSort, 0, 5);
+    readJsonOpt(j, "folderSoftwareSort", folderSoftwareSort);
+    folderSoftwareSort = std::clamp(folderSoftwareSort, 0, 5);
+    readJsonOpt(j, "folderSoftwareFilter", folderSoftwareFilter);
+    folderSoftwareFilter = std::clamp(folderSoftwareFilter, 0, 3);
+    readJsonOpt(j, "folderSoftwareOrigin", folderSoftwareOrigin);
+    folderSoftwareOrigin = std::clamp(folderSoftwareOrigin, 0, 2);
     readJsonOpt(j, "actionHintStyle", actionHintStyle);
     readJsonOpt(j, "cursorMotionMode", cursorMotionMode);
     readJsonOpt(j, "pageTransitionMode", pageTransitionMode);
@@ -376,6 +382,9 @@ bool AppConfig::save() const {
     j["fastCloseSoftware"] = fastCloseSoftware;
     j["launchAnimationStyle"] = std::clamp(launchAnimationStyle, 0, 1);
     j["folderListSort"] = std::clamp(folderListSort, 0, 5);
+    j["folderSoftwareSort"] = std::clamp(folderSoftwareSort, 0, 5);
+    j["folderSoftwareFilter"] = std::clamp(folderSoftwareFilter, 0, 3);
+    j["folderSoftwareOrigin"] = std::clamp(folderSoftwareOrigin, 0, 2);
     j["actionHintStyle"] = actionHintStyle == "panel" ? "panel" : "capsules";
     j["cursorMotionMode"] = std::clamp(cursorMotionMode, 0, 1);
     j["pageTransitionMode"] = std::clamp(pageTransitionMode, 0, 1);

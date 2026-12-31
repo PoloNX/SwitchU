@@ -390,6 +390,12 @@ protected:
     virtual bool handleCustomPressA() { return false; }
     virtual bool handleCustomPressB() { return false; }
     virtual bool handleCustomPressX() { return false; }
+    virtual bool handleCustomPressY() { return false; }
+    virtual bool handleCustomPressMinus() { return false; }
+    virtual bool handleCustomPressPlus() { return false; }
+    virtual bool handleCustomPressZL() { return false; }
+    virtual bool handleCustomPressZR() { return false; }
+    virtual nxui::Rect focusCursorClipRect(const nxui::Rect& panel) const;
     virtual bool handleCustomNavUp() { return false; }
     virtual bool handleCustomNavDown() { return false; }
     virtual bool handleCustomNavLeft() { return false; }
@@ -399,6 +405,7 @@ protected:
     virtual bool modalActive() const { return false; }
     virtual void handleModalButton(nxui::Button) {}
     virtual void handleModalDirection(nxui::FocusDirection) {}
+    virtual bool handleModalTouch(nxui::Input&) { return false; }
     virtual bool handleCustomTouch(nxui::Input&, const nxui::Rect&, const nxui::Rect&, const nxui::Rect&) { return false; }
     virtual float overlayHeaderHeight() const { return 0.f; }
     virtual float overlayTabWidth() const { return kTabWidth; }

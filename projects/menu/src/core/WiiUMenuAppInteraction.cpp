@@ -7,6 +7,7 @@
 #ifdef SWITCHU_MENU
 #include <switchu/control_cache.hpp>
 #include <switchu/pctl_honor.hpp>
+#include <switch/services/pdm.h>
 #endif
 
 #include <algorithm>
@@ -3711,6 +3712,53 @@ bool WiiUMenuApp::enterEditModeFromRail() {
     return true;
 }
 
+bool WiiUMenuApp::setTitleFolderMembership(std::uint32_t folderId,
+                                           std::uint64_t titleId,
+                                           bool member,
+                                           bool restoreHomeIfLast) {
+    if (folderId == 0 || titleId == 0)
+        return false;
+    const bool wasMember = m_folderStore.containsTitle(folderId, titleId);
+    if (wasMember == member)
+        return true;
+    if (!member && !restoreHomeIfLast
+        && m_folderStore.membershipCount(titleId, m_config.separatePortraitLayout) <= 1)
+        return false;
+    if (member && m_folderStore.isFolderFull(folderId))
+        return false;
+
+    const auto land = switchu::folders::FolderStore::HomeSurface::Landscape;
+    const auto port = switchu::folders::FolderStore::HomeSurface::Portrait;
+    // addTitle/removeTitle change the default HOME rule (on HOME iff in 0 folders).
+    const bool wasOnLand = m_folderStore.isOnHome(titleId, land);
+    const bool wasOnPort = m_folderStore.isOnHome(titleId, port);
+    const bool ok = member
+        ? m_folderStore.addTitle(folderId, titleId)
+        : m_folderStore.removeTitle(folderId, titleId);
+    if (!ok)
+        return false;
+
+    m_folderStore.setOnHome(titleId, land, wasOnLand);
+    m_folderStore.setOnHome(titleId, port, wasOnPort);
+    if (!member && restoreHomeIfLast
+        && m_folderStore.membershipCount(titleId, m_config.separatePortraitLayout) <= 0) {
+        if (m_config.separatePortraitLayout) {
+            if (m_homeLayout.isPortrait())
+                m_folderStore.setOnHome(titleId, port, true);
+            else
+                m_folderStore.setOnHome(titleId, land, true);
+        } else {
+            m_folderStore.setOnHome(titleId, land, true);
+            m_folderStore.setOnHome(titleId, port, true);
+        }
+    }
+    if (!saveFoldersOrReport("folder_membership"))
+        return false;
+    refreshFolderPeekComposite(folderId);
+    m_layoutDirty = true;
+    return true;
+}
+
 void WiiUMenuApp::bindGameOptionsFolderControls(std::uint64_t titleId, bool railPin) {
     if (!m_gameOptions || titleId == 0)
         return;
@@ -3783,33 +3831,9 @@ void WiiUMenuApp::bindGameOptionsFolderControls(std::uint64_t titleId, bool rail
     });
     m_gameOptions->onFolderMembershipChange(
         [this, titleId, pushFolderState](std::uint32_t folderId, bool member) {
-            const auto land = switchu::folders::FolderStore::HomeSurface::Landscape;
-            const auto port = switchu::folders::FolderStore::HomeSurface::Portrait;
-            const bool wasMember = m_folderStore.containsTitle(folderId, titleId);
-            if (wasMember == member) {
-                pushFolderState();
-                return;
-            }
-            if (!member && m_folderStore.membershipCount(
-                    titleId, m_config.separatePortraitLayout) <= 1) {
-                pushFolderState();
-                return;
-            }
-            // Keep Landscape/Portrait HOME checkboxes independent of folder count.
-            const bool wasOnLand = m_folderStore.isOnHome(titleId, land);
-            const bool wasOnPort = m_folderStore.isOnHome(titleId, port);
-            const bool ok = member
-                ? m_folderStore.addTitle(folderId, titleId)
-                : m_folderStore.removeTitle(folderId, titleId);
-            if (ok) {
-                m_folderStore.setOnHome(titleId, land, wasOnLand);
-                m_folderStore.setOnHome(titleId, port, wasOnPort);
-                if (saveFoldersOrReport("folder_membership")) {
-                    refreshFolderPeekComposite(folderId);
-                    m_layoutDirty = true;
-                    m_gameOptionsMembershipChanged = true;
-                }
-            }
+            if (setTitleFolderMembership(folderId, titleId, member,
+                                         /*restoreHomeIfLast=*/false))
+                m_gameOptionsMembershipChanged = true;
             pushFolderState();
         });
 }
@@ -4645,6 +4669,9 @@ void WiiUMenuApp::tickHomeChordShortcutGuards(float dt) {
         if (leaveSplashActive() || m_lockViewActive)
             return;
         if (m_controllerTest && m_controllerTest->isActive())
+            return;
+        if (m_folderOptions && m_folderOptions->isActive()
+            && m_folderOptions->isSoftwareTab())
             return;
         if (m_settings && m_settings->isScreenSizeAdjusting())
             return;
@@ -5652,6 +5679,13 @@ void WiiUMenuApp::showFolderContextMenu(std::uint32_t folderId) {
         focusManager().setFocus(m_dialog.get());
     });
 
+    m_folderOptionsMembershipChanged = false;
+    fillFolderSoftwareCatalog(folderId);
+    bindFolderOptionsSoftwareControls(folderId);
+    m_folderOptions->setSoftwareSortFilter(m_config.folderSoftwareSort,
+                                           m_config.folderSoftwareFilter,
+                                           m_config.folderSoftwareOrigin);
+
     m_audio.playSfx(Sfx::ModalShow);
     m_folderOptionsId = folderId;
     m_navigator.navigate(switchu::navigation::Route::FolderOptions);
@@ -5659,6 +5693,228 @@ void WiiUMenuApp::showFolderContextMenu(std::uint32_t folderId) {
         m_config.rememberMenuPosition ? m_config.rememberedFolderOptionsTab : -1);
     m_folderOptions->show();
     focusManager().setFocus(m_folderOptions.get());
+}
+
+void WiiUMenuApp::fillFolderSoftwareCatalog(std::uint32_t folderId) {
+    if (!m_folderOptions)
+        return;
+    std::vector<FolderOptionsScreen::SoftwareEntry> entries;
+    entries.reserve(m_allApps.size());
+    for (const auto& app : m_allApps) {
+        if (!app.isApplication() || app.titleId == 0)
+            continue;
+        if (isFolderTitleId(app.titleId) || switchu::widgets::isWidgetTitleId(app.titleId))
+            continue;
+        FolderOptionsScreen::SoftwareEntry entry;
+        entry.titleId = app.titleId;
+        entry.name = app.title;
+        entry.gameCard = app.isGameCard();
+        // Official Switch titles use 0100… IDs. Game cards are official too.
+        // Installed homebrew / forwarders use other prefixes (often 05…).
+        entry.homebrew = !entry.gameCard && ((app.titleId >> 48) != 0x0100u);
+        entry.member = m_folderStore.containsTitle(folderId, app.titleId);
+        const auto cacheIt = m_folderSoftwarePlayCache.find(app.titleId);
+        if (cacheIt != m_folderSoftwarePlayCache.end()) {
+            entry.lastPlayedLoaded = cacheIt->second.lastPlayedLoaded;
+            entry.playtimeLoaded = cacheIt->second.playtimeLoaded;
+            entry.lastPlayedMinutes = cacheIt->second.lastPlayedMinutes;
+            entry.playtimeSeconds = cacheIt->second.playtimeSeconds;
+        }
+        entries.push_back(std::move(entry));
+    }
+    m_folderOptions->setSoftwareCatalog(std::move(entries));
+}
+
+void WiiUMenuApp::bindFolderOptionsSoftwareControls(std::uint32_t folderId) {
+    if (!m_folderOptions)
+        return;
+    m_folderOptions->onSoftwareToggle(
+        [this, folderId](std::uint64_t titleId, bool member) {
+            if (!setTitleFolderMembership(folderId, titleId, member,
+                                          /*restoreHomeIfLast=*/true))
+                return false;
+            m_folderOptionsMembershipChanged = true;
+            const auto* folder = m_folderStore.find(folderId);
+            if (folder && m_folderOptions) {
+                m_folderOptions->refreshSoftwareMembership(
+                    folderId,
+                    static_cast<int>(folder->titleCount()),
+                    static_cast<int>(switchu::folders::maxFolderSlots(*folder)),
+                    m_folderStore.isFolderFull(folderId),
+                    [this, folderId](std::uint64_t id) {
+                        return m_folderStore.containsTitle(folderId, id);
+                    });
+            }
+            return true;
+        });
+    m_folderOptions->onSoftwareSortChange([this](int sort) {
+        m_config.folderSoftwareSort = std::clamp(sort, 0, 5);
+        m_config.save();
+    });
+    m_folderOptions->onSoftwareFilterChange([this](int filter) {
+        m_config.folderSoftwareFilter = std::clamp(filter, 0, 3);
+        m_config.save();
+    });
+    m_folderOptions->onSoftwareOriginChange([this](int origin) {
+        m_config.folderSoftwareOrigin = std::clamp(origin, 0, 2);
+        m_config.save();
+    });
+    m_folderOptions->onSoftwareNeedPlayStats(
+        [this](bool lastPlayed, bool playtime) {
+            queryFolderSoftwarePlayStats(lastPlayed, playtime);
+        });
+    m_folderOptions->onSoftwareNeedPublisher(
+        [](FolderOptionsScreen::SoftwareEntry& entry) {
+            if (entry.publisherLoaded)
+                return;
+            entry.publisherLoaded = true;
+#ifdef SWITCHU_MENU
+            switchu::control_cache::Meta meta{};
+            if (switchu::control_cache::readMeta(entry.titleId, meta)
+                && meta.publisher[0] != '\0')
+                entry.publisher = meta.publisher;
+#endif
+        });
+}
+
+void WiiUMenuApp::queryFolderSoftwarePlayStats(bool lastPlayed, bool playtime) {
+    if (!m_folderOptions)
+        return;
+#ifdef SWITCHU_MENU
+    if (lastPlayed && !m_pdmQueryReady)
+        m_pdmQueryReady = R_SUCCEEDED(pdmqryInitialize());
+    if (!m_folderSoftwarePlayStatsLogging) {
+        m_folderSoftwarePlayStatsLogging = true;
+        m_folderSoftwarePlayStatsStartTick = armGetSystemTick();
+        m_folderSoftwarePlayStatsTotal = 0;
+        DebugLog::log("[folder-software] playstats start last=%d playtime=%d",
+                      lastPlayed ? 1 : 0, playtime ? 1 : 0);
+    }
+
+    auto& entries = m_folderOptions->softwareEntries();
+    constexpr int kBatch = 32;
+    u64 ids[kBatch]{};
+    int batchCount = 0;
+    int remaining = 0;
+    bool changed = false;
+
+    for (auto& entry : entries) {
+        const bool needLast = lastPlayed && !entry.lastPlayedLoaded;
+        const bool needPlay = playtime && !entry.playtimeLoaded;
+        if (!needLast && !needPlay)
+            continue;
+        auto& cache = m_folderSoftwarePlayCache[entry.titleId];
+        if (needLast && cache.lastPlayedLoaded) {
+            entry.lastPlayedMinutes = cache.lastPlayedMinutes;
+            entry.lastPlayedLoaded = true;
+            changed = true;
+        }
+        if (needPlay && cache.playtimeLoaded) {
+            entry.playtimeSeconds = cache.playtimeSeconds;
+            entry.playtimeLoaded = true;
+            changed = true;
+        }
+        const bool stillNeed = (lastPlayed && !entry.lastPlayedLoaded)
+            || (playtime && !entry.playtimeLoaded);
+        if (!stillNeed)
+            continue;
+        if (batchCount < kBatch)
+            ids[batchCount++] = entry.titleId;
+        else
+            ++remaining;
+    }
+
+    const u64 batchStart = armGetSystemTick();
+    if (batchCount > 0) {
+        if (lastPlayed && m_pdmQueryReady) {
+            PdmLastPlayTime plays[kBatch]{};
+            s32 total = 0;
+            if (R_SUCCEEDED(pdmqryQueryLastPlayTime(
+                    true, plays, ids, batchCount, &total))) {
+                for (s32 i = 0; i < total; ++i) {
+                    if (plays[i].flag == 0)
+                        continue;
+                    auto& cache = m_folderSoftwarePlayCache[plays[i].application_id];
+                    cache.lastPlayedMinutes = plays[i].last_played_minutes;
+                    cache.lastPlayedLoaded = true;
+                }
+            }
+        }
+        if (playtime) {
+            PdmApplicationPlayStatistics stats[kBatch]{};
+            s32 total = 0;
+            if (R_SUCCEEDED(appletQueryApplicationPlayStatistics(
+                    stats, ids, batchCount, &total))) {
+                for (s32 i = 0; i < total; ++i) {
+                    auto& cache = m_folderSoftwarePlayCache[stats[i].application_id];
+                    cache.playtimeSeconds = stats[i].playtime / 1000000000ULL;
+                    cache.playtimeLoaded = true;
+                }
+            }
+        }
+        for (int i = 0; i < batchCount; ++i) {
+            auto& cache = m_folderSoftwarePlayCache[ids[i]];
+            if (lastPlayed)
+                cache.lastPlayedLoaded = true;
+            if (playtime)
+                cache.playtimeLoaded = true;
+            for (auto& entry : entries) {
+                if (entry.titleId != ids[i])
+                    continue;
+                if (lastPlayed) {
+                    entry.lastPlayedMinutes = cache.lastPlayedMinutes;
+                    entry.lastPlayedLoaded = true;
+                }
+                if (playtime) {
+                    entry.playtimeSeconds = cache.playtimeSeconds;
+                    entry.playtimeLoaded = true;
+                }
+                break;
+            }
+        }
+        m_folderSoftwarePlayStatsTotal += batchCount;
+        changed = true;
+    }
+
+    if (changed)
+        m_folderOptions->refreshSoftwareView();
+
+    const u64 batchMs = armTicksToNs(armGetSystemTick() - batchStart) / 1000000ULL;
+    if (batchCount > 0 && batchMs >= 20) {
+        DebugLog::log("[folder-software] playstats batch queried=%d remaining=%d %llums",
+                      batchCount, remaining, static_cast<unsigned long long>(batchMs));
+    }
+    if (remaining == 0 && batchCount == 0 && m_folderSoftwarePlayStatsLogging) {
+        const u64 totalMs = armTicksToNs(
+            armGetSystemTick() - m_folderSoftwarePlayStatsStartTick) / 1000000ULL;
+        DebugLog::log("[folder-software] playstats done titles=%d %llums cache=%zu",
+                      m_folderSoftwarePlayStatsTotal,
+                      static_cast<unsigned long long>(totalMs),
+                      m_folderSoftwarePlayCache.size());
+        m_folderSoftwarePlayStatsLogging = false;
+    } else if (remaining == 0 && batchCount > 0) {
+        bool pending = false;
+        for (const auto& entry : entries) {
+            if ((lastPlayed && !entry.lastPlayedLoaded)
+                || (playtime && !entry.playtimeLoaded)) {
+                pending = true;
+                break;
+            }
+        }
+        if (!pending && m_folderSoftwarePlayStatsLogging) {
+            const u64 totalMs = armTicksToNs(
+                armGetSystemTick() - m_folderSoftwarePlayStatsStartTick) / 1000000ULL;
+            DebugLog::log("[folder-software] playstats done titles=%d %llums cache=%zu",
+                          m_folderSoftwarePlayStatsTotal,
+                          static_cast<unsigned long long>(totalMs),
+                          m_folderSoftwarePlayCache.size());
+            m_folderSoftwarePlayStatsLogging = false;
+        }
+    }
+#else
+    (void)lastPlayed;
+    (void)playtime;
+#endif
 }
 #endif
 
@@ -6000,7 +6256,9 @@ void WiiUMenuApp::handleTouch() {
             if (std::abs(dx) < 20.f && std::abs(dy) < 20.f
                 && m_hintInfoHitRect.width > 1.f
                 && m_hintInfoHitRect.contains(input.touchX(), input.touchY())
-                && !m_hintCapsules.empty()) {
+                && !m_hintCapsules.empty()
+                && !(m_folderOptions && m_folderOptions->isActive()
+                     && m_folderOptions->isSoftwareTab())) {
                 m_config.actionHintsVisible = !m_config.actionHintsVisible;
                 m_config.save();
                 m_audio.playSfx(Sfx::Navigate);

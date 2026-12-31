@@ -1481,14 +1481,17 @@ void TabbedOverlayScreen::onRender(nxui::Renderer& ren) {
     // Clip the focus ring to the rail / content / panel. Side-rail tabs can
     // scroll the selected row out of view; without a scissor the blue ring
     // keeps drawing above the dialog.
-    if (m_focusArea == FocusArea::Tabs && !useTopTabRail())
-        ren.pushClipRect(tabsRect(p));
-    else if (m_focusArea == FocusArea::Content)
-        ren.pushClipRect(contentRect(p));
-    else
-        ren.pushClipRect(p);
+    ren.pushClipRect(focusCursorClipRect(p));
     m_focusCursor.render(ren);
     ren.popClipRect();
+}
+
+nxui::Rect TabbedOverlayScreen::focusCursorClipRect(const nxui::Rect& panel) const {
+    if (m_focusArea == FocusArea::Tabs && !useTopTabRail())
+        return tabsRect(panel);
+    if (m_focusArea == FocusArea::Content)
+        return contentRect(panel);
+    return panel;
 }
 
 void TabbedOverlayScreen::onContentRender(nxui::Renderer& ren) {

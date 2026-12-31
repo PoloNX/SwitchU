@@ -764,6 +764,13 @@ private:
     void showSystemRailOptions(switchu::siderail::SystemId sysId);
     void showRailTitleOptions(std::uint64_t titleId, nxui::Texture* icon);
     void bindGameOptionsFolderControls(std::uint64_t titleId, bool railPin);
+    // Shared Game Options / Folder Options membership write. Game Options locks
+    // the last location; Folder Options restores HOME when this folder was last.
+    bool setTitleFolderMembership(std::uint32_t folderId, std::uint64_t titleId,
+                                  bool member, bool restoreHomeIfLast);
+    void bindFolderOptionsSoftwareControls(std::uint32_t folderId);
+    void fillFolderSoftwareCatalog(std::uint32_t folderId);
+    void queryFolderSoftwarePlayStats(bool lastPlayed, bool playtime);
     void openAppliedIconPackTint();
     void fillSideRailSystemVisibility(GameOptionsScreen::GameInfo& game) const;
     void bindSideRailSystemVisibility();
@@ -1445,6 +1452,18 @@ private:
     std::uint64_t m_gameOptionsTitleId = 0;
     bool m_gameOptionsMembershipChanged = false;
     std::uint32_t m_folderOptionsId = 0;
+    bool m_folderOptionsMembershipChanged = false;
+    bool m_pdmQueryReady = false;
+    struct FolderSoftwarePlayCache {
+        bool lastPlayedLoaded = false;
+        bool playtimeLoaded = false;
+        std::uint64_t playtimeSeconds = 0;
+        std::uint32_t lastPlayedMinutes = 0xFFFFFFFFu;
+    };
+    std::unordered_map<std::uint64_t, FolderSoftwarePlayCache> m_folderSoftwarePlayCache;
+    bool m_folderSoftwarePlayStatsLogging = false;
+    std::uint64_t m_folderSoftwarePlayStatsStartTick = 0;
+    int m_folderSoftwarePlayStatsTotal = 0;
     nxui::Widget* m_contextMenuReturnFocus = nullptr;
     nxui::Widget* m_homeLayoutMenuReturnFocus = nullptr;
     nxui::Widget* m_dialogReturnFocus = nullptr;

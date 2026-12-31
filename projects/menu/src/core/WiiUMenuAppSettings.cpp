@@ -1947,6 +1947,9 @@ void WiiUMenuApp::fillFolderOptionsInfo(FolderOptionsScreen::FolderInfo& info,
     }
     info.overrideTitleHeroes = folder.overrideTitleHeroes && info.art.hasHero;
     info.sideRailPin = switchu::siderail::holdsTitle(m_sideRail, pseudo);
+    info.memberCount = static_cast<int>(folder.titleCount());
+    info.capacity = static_cast<int>(switchu::folders::maxFolderSlots(folder));
+    info.folderFull = m_folderStore.isFolderFull(folder.id);
     m_folderOptionsCoverTitleId = resolveFolderCoverTitleId(
         folder, preferSingleRowPosters());
 }
@@ -3194,6 +3197,17 @@ void WiiUMenuApp::createFolderOptions() {
     m_folderOptions->onNavigateSfx([this]() { m_audio.playSfx(Sfx::Navigate); });
     m_folderOptions->onActivateSfx([this]() { m_audio.playSfx(Sfx::Activate); });
     m_folderOptions->onCloseSfx([this]() { m_audio.playSfx(Sfx::ModalHide); });
+    m_folderOptions->onToggleSfx([this](bool on) {
+        m_audio.playSfx(on ? Sfx::ThemeToggle : Sfx::ToggleOff);
+    });
+    m_folderOptions->setRenderContext(&app().gpu(), &app().renderer(), &m_threadPool);
+    m_folderOptions->onTextEntryRequest(
+        [this](const std::string& title, const std::string& guide,
+               const std::string& initial, int maxLength,
+               TabbedOverlayScreen::TextEntryAcceptCb onAccept) {
+            requestTextEntry(title, guide, initial, maxLength, false,
+                             std::move(onAccept));
+        });
     m_folderOptions->onAccessibilityAnnouncement([this](const std::string& text) {
         m_accessibility.announce(text);
     });
@@ -3222,6 +3236,16 @@ void WiiUMenuApp::createFolderOptions() {
     m_folderOptions->onClosed([this]() {
         m_navigator.routeDidClose(switchu::navigation::Route::FolderOptions);
         paceShelfAfterOverlayClose();
+        if (m_folderOptionsMembershipChanged) {
+            m_folderOptionsMembershipChanged = false;
+            saveMenuLayout();
+            if (m_openFolderId == 0) {
+                applyDisplayModel(buildRootFolderModel(),
+                                  folderTitleId(m_folderOptionsId), false);
+            } else {
+                applyDisplayModel(buildOpenFolderModel(m_openFolderId), 0, false);
+            }
+        }
         if (focusTitle(folderTitleId(m_folderOptionsId))) {
             if (auto* focused = m_grid->focusManager().current())
                 focusManager().setFocus(focused);
