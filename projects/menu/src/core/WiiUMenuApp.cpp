@@ -18059,6 +18059,12 @@ bool WiiUMenuApp::flipPage(int dir) {
     m_grid->startPageTransition(p, dir);
     m_audio.playSfx(Sfx::PageChange);
     kickPageArrow(dir);
+    if (m_editMode) {
+        const int perPage = std::max(1, m_grid->iconsPerPage());
+        streamerOnPageChanged(p, perPage, app().gpu(), app().renderer(),
+                              m_grid->allIcons());
+    }
+    updateCursor();
     return true;
 }
 
