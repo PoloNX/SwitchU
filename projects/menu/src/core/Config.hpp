@@ -90,6 +90,13 @@ struct AppConfig {
     // Game Options -> Folders tab sort: 0=A-Z, 1=Z-A, 2=Selected first,
     // 3=Most titles, 4=Fewest titles, 5=Created.
     int   folderListSort = 0;
+    // Folder Options -> Add/Remove Software: 0=A-Z, 1=Z-A, 2=Selected first,
+    // 3=Last played, 4=Total play time, 5=Publisher.
+    int   folderSoftwareSort = 0;
+    // 0=All, 1=In this folder, 2=Not in this folder, 3=Downloaded only.
+    int   folderSoftwareFilter = 0;
+    // 0=All, 1=Official, 2=Homebrew.
+    int   folderSoftwareOrigin = 0;
     // When set to a release tag, skip nagging until a newer tag appears.
     std::string dismissedUpdateVersion;
     bool  accessibilityEnabled = true;

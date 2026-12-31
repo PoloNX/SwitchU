@@ -29,8 +29,23 @@ FolderOptionsScreen::FolderOptionsScreen()
     setRect({(1280.f - width) * 0.5f, 32.f, width, 656.f});
 }
 
+void FolderOptionsScreen::setRenderContext(nxui::GpuDevice* gpu, nxui::Renderer* renderer,
+                                           nxui::ThreadPool* pool) {
+    m_gpu = gpu;
+    m_renderer = renderer;
+    m_threadPool = pool;
+}
+
 void FolderOptionsScreen::setFolder(const FolderInfo& info) {
     m_folder = info;
+    m_softwareSearch.clear();
+    m_softwareIndex = 0;
+    m_softwareScrollRow = 0;
+    m_softwareFocus = SoftwareFocus::Grid;
+    m_softwareHeaderIndex = 0;
+    m_softwareMenu = SoftwareMenu::None;
+    m_softwareMenuHover = 0;
+    m_softwarePlayStatsComplete = false;
     m_folder.colorIndex = std::clamp(m_folder.colorIndex, 0,
                                     switchu::folders::kFolderColorMaxIndex);
     m_folder.gridColumns = switchu::folders::clampFolderGridColumns(m_folder.gridColumns);
@@ -42,6 +57,16 @@ void FolderOptionsScreen::setFolder(const FolderInfo& info) {
     m_tabs.clear();
     m_cachedTabContentWidgets.clear();
     warmup();
+}
+
+void FolderOptionsScreen::refreshArtwork(const settings::artwork::State& art,
+                                         int tileSizeIndex) {
+    m_folder.art = art;
+    m_folder.tileSizeIndex = std::clamp(tileSizeIndex, 0,
+                                        steamgriddb::slots::kGameTileSizeCount - 1);
+    if (!m_active && !m_animating)
+        return;
+    rebuildTabsPreservingFocus();
 }
 
 void FolderOptionsScreen::rebuildTabsPreservingFocus() {
@@ -307,6 +332,7 @@ void FolderOptionsScreen::buildTabs() {
         [this](int index) {
             m_folder.tileSizeIndex = index;
             if (m_tileSizeCb) m_tileSizeCb(m_folder.tileSizeIndex);
+            // Tile Size + Artwork share sizeIndex; HOME preview updates in the cb.
         },
         m_tileSizePreview,
         [this](bool enabled) {
@@ -374,6 +400,13 @@ void FolderOptionsScreen::buildTabs() {
         artwork.items.insert(it, std::move(overrideHeroes));
     }
     m_tabs.push_back(std::move(artwork));
+
+    Tab software;
+    software.name = i18n.tr("folder.software", "Software");
+    software.glyph = TabGlyph::Folders;
+    m_tabs.push_back(std::move(software));
+
+
     m_cachedTabContentWidgets.clear();
     m_cachedTabContentWidgets.resize(m_tabs.size());
     rebuildTabBar();
