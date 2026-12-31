@@ -805,6 +805,10 @@ private:
     bool frameTapArtSuppressed() const;
     // NeedHeadroom that free memory already covers (logs when true).
     bool frameTapHeadroomCoveredWithoutReclaim(std::uint32_t needMb) const;
+    // Shrink unused heap first, then test whether free memory covers FT.
+    // A heavy title can leave ~80 MB free; returning the unused tail often
+    // covers 42 MB + margin without dropping cards, art, or the leave splash.
+    bool prepareFrameTapHeadroom(std::uint32_t needMb);
     // Present at start: a connected viewer always gets the hard reclaim again.
     static constexpr const char* kFtViewerReclaimFlag =
         "sdmc:/config/SwitchU/ft_viewer_reclaim";
@@ -1500,8 +1504,11 @@ private:
     static constexpr float kCloseReturnSplashFadeDur = 0.45f;
     // After min hold, keep cover up until visible tiles + sidebar have art.
     static constexpr float kLeaveSplashIconWaitMaxSec = 0.90f;
+    bool heavyReturnPace() const {
+        return m_heavyAppExitReturn || m_lowMemoryHomeReturn;
+    }
     float leaveSplashHoldDur() const {
-        return m_heavyAppExitReturn ? kCloseReturnSplashHoldDur : kLeaveSplashHoldDur;
+        return heavyReturnPace() ? kCloseReturnSplashHoldDur : kLeaveSplashHoldDur;
     }
     float leaveSplashFadeDur() const {
         return m_heavyAppExitReturn ? kCloseReturnSplashFadeDur : kLeaveSplashFadeDur;
@@ -1513,6 +1520,9 @@ private:
     bool m_fastReturnRequested = false;
     // True for AppletReturn after the title fully exited (not HOME suspend).
     bool m_heavyAppExitReturn = false;
+    // HOME suspend return that still had to reclaim for Frame Tap headroom.
+    // Keeps splash/pacing conservative without changing the normal zoom path.
+    bool m_lowMemoryHomeReturn = false;
     bool m_startLocked = false; // MenuStartMode::LockScreen with suspended game
     bool m_parentalLockActive = false; // PlayGuard / stock pctl play-timer lockout
     void requestParentalUnlock(switchu::smi::ParentalAuthMode mode,
