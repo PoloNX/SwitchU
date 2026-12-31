@@ -134,9 +134,9 @@ void appendArtworkItems(std::vector<Item>& items, const State& state,
             row.description = state.hasCurrentSlotOverride
                 || state.hasCurrentSlotPresentation
                 ? i18n.tr("game.artwork.current_wide_custom_desc",
-                          "Override for this wide size.")
+                          "Wide size override.")
                 : i18n.tr("game.artwork.current_wide_desc",
-                          "Inherits Wide Poster until customized.");
+                          "Inherits Wide Poster.");
             hasArt = state.hasCurrentSlotOverride || state.hasGridWide || state.hasHero;
             thumb = state.wideFaceThumb ? state.wideFaceThumb
                 : (state.wideThumb ? state.wideThumb : state.heroThumb);
@@ -172,26 +172,30 @@ void appendArtworkItems(std::vector<Item>& items, const State& state,
             thumb = state.square2x2Thumb ? state.square2x2Thumb
                 : (state.squareThumb ? state.squareThumb : state.systemIconThumb);
             canEdit = state.hasSquare2x2 || state.hasGridSquare || state.hasIcon;
-            canClear = state.hasCurrentSlotPresentation || state.hasSquare2x2;
-            target = {ArtworkKind::GridSquare, 0, 0};
+            // 2×2 only clears its own override/crop — Icon row owns 1×1 art.
+            canClear = state.hasCurrentSlotOverride || state.hasCurrentSlotPresentation
+                || state.hasSquare2x2;
+            target = adjustTargetForCurrent(state.currentSizeIndex);
         }
 
         row.previewThumb = thumb;
-        row.extraHeight = 4.f;
         row.recessedWell = true;
+        row.extraHeight = 4.f;
+        // One-line subtitle + compact row height (wide tiles share short copy).
+        row.compactRow = true;
         applyChips(row, canEdit, canClear);
         bindTarget(row, target, callbacks);
-        // Well keeps normal padding; Icon/Poster/Hero/Logo stay compact below.
-        row.compactRow = false;
         // Edit crops in the live tile aspect (1x2, 4x1, …), not a shared proxy.
         {
             const ArtTarget adjust = adjustTargetForCurrent(state.currentSizeIndex);
             row.onTertiary = [adjustCb = callbacks.adjust, adjust](Item&) {
                 if (adjustCb) adjustCb(adjust);
             };
-            row.onSecondary = [clearCb = callbacks.clear, adjust](Item&) {
-                if (clearCb) clearCb(adjust);
-            };
+            if (family != ArtFamily::Square) {
+                row.onSecondary = [clearCb = callbacks.clear, adjust](Item&) {
+                    if (clearCb) clearCb(adjust);
+                };
+            }
         }
         items.push_back(std::move(row));
     }
