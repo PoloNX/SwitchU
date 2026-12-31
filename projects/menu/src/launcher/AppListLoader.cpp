@@ -1,6 +1,7 @@
 #include "AppListLoader.hpp"
 #include "core/ChunkedIo.hpp"
 #include "core/DebugLog.hpp"
+#include "core/ReturnSnapshot.hpp"
 #include "steamgriddb/SteamGridDbManager.hpp"
 #include "smi_commands.hpp"
 #include <switch.h>
@@ -344,7 +345,10 @@ std::vector<uint8_t> AppListLoader::loadIconData(uint64_t titleId, bool preferPo
         return iconData;
 
 #ifdef SWITCHU_MENU
-    auto readFile = [](const std::string& path, std::vector<uint8_t>& out) -> bool {
+    const bool onReturn = switchu::return_snapshot::active();
+    auto readFile = [onReturn](const std::string& path, std::vector<uint8_t>& out) -> bool {
+        if (onReturn && switchu::return_snapshot::fileStamp(path) == 0)
+            return false;
         std::ifstream custom(path, std::ios::binary | std::ios::ate);
         if (!custom.is_open())
             return false;
@@ -370,7 +374,8 @@ std::vector<uint8_t> AppListLoader::loadIconData(uint64_t titleId, bool preferPo
         return iconData;
     if (readFile(SteamGridDbManager::iconPath(titleId), iconData))
         return iconData;
-    iconData = switchu::control_cache::readIcon(titleId);
+    if (!onReturn || switchu::return_snapshot::fileStamp(switchu::control_cache::iconPath(titleId)) != 0)
+        iconData = switchu::control_cache::readIcon(titleId);
 #endif
 
     return iconData;

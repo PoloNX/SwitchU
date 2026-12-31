@@ -2022,6 +2022,24 @@ void ThemeShopScreen::trimCommunityPreviewCache(bool pressure) {
         if (m_detailOpen)
             prefer(currentDetailCommunityPreviewPath());
     }
+    // Icon Shop stores catalog covers in this same cache. Pin the visible
+    // shelf so Community neighborhood warm cannot evict Atmos / Default
+    // every frame (logs: ready 56↔58 soft-trim thrash + flicker).
+    if (isIconsTab()) {
+        const int iconScroll = std::max(0, m_iconPackScrollRow);
+        const int iconFirst = std::max(0, (iconScroll - 1) * kCommunityPreviewGridCols);
+        const int iconLast = (iconScroll + 2) * kCommunityPreviewGridCols;
+        for (int i = iconFirst;
+             i < iconLast && i < static_cast<int>(m_iconPackEntries.size()); ++i) {
+            const auto& pack = m_iconPackEntries[static_cast<std::size_t>(i)];
+            if (!pack.coverUrl.empty())
+                prefer(pack.coverUrl);
+        }
+        if (const auto* selected = selectedThemeShopEntry()) {
+            if (!selected->coverUrl.empty())
+                prefer(selected->coverUrl);
+        }
+    }
 
     int erased = 0;
     for (auto it = m_communityPreviewCache.begin();

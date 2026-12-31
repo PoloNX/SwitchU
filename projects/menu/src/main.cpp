@@ -6,6 +6,7 @@
 #include "screen_fit.hpp"
 #include "usb/Mtp.hpp"
 #include "services/SystemTime.hpp"
+#include "steamgriddb/ArtworkCache.hpp"
 #include <nxui/Application.hpp>
 #include <nxui/core/GpuDevice.hpp>
 #include <fmt/format.h>
@@ -37,7 +38,7 @@ extern "C" {
     size_t __nx_heap_size = 0xD000000;
 #else
     u32 __nx_applet_type = AppletType_LibraryApplet;
-    u32 __nx_fs_num_sessions = 1;
+    u32 __nx_fs_num_sessions = 3;
 
     size_t __nx_heap_size = kMenuAppletHeapSize;
 
@@ -853,6 +854,7 @@ int main(int argc, char* argv[]) {
         app.shutdown();
 #endif
     }
+    steamgriddb::artwork::stopCompressedWriter();
 
     TTF_Quit();
     SDL_Quit();

@@ -127,7 +127,7 @@ public:
                                       int slotCols = 0, int slotRows = 0);
     /// Clear cached art. Pass ArtworkKind::None to clear all kinds.
     static bool clearArtwork(std::uint64_t titleId, ArtworkKind kind);
-    /// Delete *.rgba-cache / *.fit*.rgba-cache under kCacheRoot (art files kept).
+    /// Delete *.rgba-cache / *.bc7-cache under kCacheRoot (art files kept).
     static int clearDecodeCaches();
     /// Delete title folders whose id is not in keepTitleIds.
     static int clearUnusedArtwork(const std::vector<std::uint64_t>& keepTitleIds);
