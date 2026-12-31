@@ -53,6 +53,7 @@
 #include "core/SideRail.hpp"
 #include "core/FolderStore.hpp"
 #include "core/GiftWrapStore.hpp"
+#include "core/TitleNameStore.hpp"
 #include "core/FolderPeekComposite.hpp"
 #include "core/WidgetStore.hpp"
 #include "core/ThemePreset.hpp"
@@ -258,6 +259,7 @@ private:
     void showAddContextMenu(int targetSlot, const nxui::Rect& anchor);
     // Touch hold on a HOME tile: compact popup (Move / Rewrap / Options).
     void showTileHoldContextMenu();
+    void renameTitle(std::uint64_t titleId);
     // Album button: default action (Applet / Full RAM / Menu), popup, and settings.
     void handleAlbumAction();
     void launchAlbumAppletMode();
@@ -359,6 +361,9 @@ private:
     void updateLeaveSplashHandoff(float dt);
     bool leaveSplashActive() const;
     void renameFolder(std::uint32_t folderId);
+    std::string catalogTitleFor(std::uint64_t titleId) const;
+    std::string displayTitleFor(std::uint64_t titleId, const std::string& catalogTitle) const;
+    void applyTitleDisplayName(std::uint64_t titleId);
     void showFolderContextMenu(std::uint32_t folderId);
     bool saveFoldersOrReport(const char* operation);
     void createTextEntry();
@@ -1224,6 +1229,8 @@ private:
     std::unordered_set<std::uint64_t> m_folderPeekBorrowed;
     switchu::folders::FolderStore m_folderStore;
     switchu::gifts::GiftWrapStore m_giftStore;
+    switchu::names::TitleNameStore m_titleNameStore;
+    std::unordered_map<std::uint64_t, std::string> m_catalogTitles;
     switchu::widgets::WidgetStore m_widgetStore;
     std::uint64_t m_recentWidgetAssetTitleId = 0;
     std::uint64_t m_recentWidgetLoadedTitleId = 0;

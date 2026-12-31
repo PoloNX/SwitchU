@@ -5,6 +5,7 @@
 #include <nxui/core/Texture.hpp>
 #include <algorithm>
 #include <cstdint>
+#include <string>
 
 class FolderOptionsScreen final : public TabbedOverlayScreen {
 public:
@@ -31,6 +32,7 @@ public:
     void setFolder(const FolderInfo& info);
     void refreshArtwork(const settings::artwork::State& art, int tileSizeIndex);
     void setCoverTexture(nxui::Texture* cover) { m_folder.cover = cover; }
+    void setFolderName(std::string name) { m_folder.name = std::move(name); }
     void onOpen(VoidCb cb) { m_openCb = std::move(cb); }
     void onRename(VoidCb cb) { m_renameCb = std::move(cb); }
     void onDelete(VoidCb cb) { m_deleteCb = std::move(cb); }

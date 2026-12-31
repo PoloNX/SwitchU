@@ -6876,6 +6876,9 @@ void WiiUMenuApp::forgetUninstalledTitle(std::uint64_t titleId) {
 
     m_pendingUninstalledIds.insert(titleId);
     m_giftStore.forget(titleId);
+    if (m_titleNameStore.forget(titleId) && !m_titleNameStore.save())
+        DebugLog::log("[title-names] forget save failed");
+    m_catalogTitles.erase(titleId);
 
     m_allApps.erase(std::remove_if(m_allApps.begin(), m_allApps.end(),
         [titleId](const AppEntry& entry) { return entry.titleId == titleId; }),

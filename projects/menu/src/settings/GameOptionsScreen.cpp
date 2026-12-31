@@ -229,6 +229,17 @@ void GameOptionsScreen::buildTabs() {
     data.name = i18n.tr("game.data_management", "Data Management");
     data.glyph = TabGlyph::Storage;
 
+    {
+        SettingItem rename;
+        rename.label = i18n.tr("game.rename", "Rename");
+        rename.buttonLabel = i18n.tr("button.rename", "Rename");
+        rename.description = i18n.tr(
+            "game.rename_desc", "Change the name shown on HOME.");
+        rename.type = ItemType::Action;
+        rename.onChange = [this](SettingItem&) { if (m_renameCb) m_renameCb(); };
+        data.items.push_back(std::move(rename));
+    }
+
     if (m_game.canMove) {
         SettingItem move;
         move.label = i18n.tr("game.move_title", "Move software");
@@ -237,6 +248,27 @@ void GameOptionsScreen::buildTabs() {
         move.type = ItemType::Action;
         move.onChange = [this](SettingItem&) { if (m_moveCb) m_moveCb(); };
         data.items.push_back(std::move(move));
+    }
+
+    SettingItem erase;
+    erase.label = i18n.tr("game.delete_software", "Delete Software");
+    erase.buttonLabel = i18n.tr("button.uninstall", "Uninstall");
+    erase.description = m_game.gameCard
+        ? i18n.tr("game.delete_gamecard_unavailable", "Game card software cannot be deleted from the console.")
+        : i18n.tr("game.delete_software_desc", "Delete software from the console.");
+    erase.type = m_game.gameCard ? ItemType::Info : ItemType::Action;
+    erase.destructive = !m_game.gameCard;
+    erase.onChange = [this](SettingItem&) { if (m_deleteSoftwareCb) m_deleteSoftwareCb(); };
+    data.items.push_back(std::move(erase));
+
+    if (m_game.suspended) {
+        SettingItem close;
+        close.label = i18n.tr("game.close_title", "Close software");
+        close.buttonLabel = i18n.tr("button.close", "Close");
+        close.description = i18n.tr("game.close_desc", "Close the running software. Unsaved progress may be lost.");
+        close.type = ItemType::Action;
+        close.onChange = [this](SettingItem&) { if (m_closeSoftwareCb) m_closeSoftwareCb(); };
+        data.items.push_back(std::move(close));
     }
 
     {
@@ -312,27 +344,6 @@ void GameOptionsScreen::buildTabs() {
         };
         data.items.push_back(std::move(rewrap));
     }
-
-    if (m_game.suspended) {
-        SettingItem close;
-        close.label = i18n.tr("game.close_title", "Close software");
-        close.buttonLabel = i18n.tr("button.close", "Close");
-        close.description = i18n.tr("game.close_desc", "Close the running software. Unsaved progress may be lost.");
-        close.type = ItemType::Action;
-        close.onChange = [this](SettingItem&) { if (m_closeSoftwareCb) m_closeSoftwareCb(); };
-        data.items.push_back(std::move(close));
-    }
-
-    SettingItem erase;
-    erase.label = i18n.tr("game.delete_software", "Delete Software");
-    erase.buttonLabel = i18n.tr("button.uninstall", "Uninstall");
-    erase.description = m_game.gameCard
-        ? i18n.tr("game.delete_gamecard_unavailable", "Game card software cannot be deleted from the console.")
-        : i18n.tr("game.delete_software_desc", "Delete software from the console.");
-    erase.type = m_game.gameCard ? ItemType::Info : ItemType::Action;
-    erase.destructive = !m_game.gameCard;
-    erase.onChange = [this](SettingItem&) { if (m_deleteSoftwareCb) m_deleteSoftwareCb(); };
-    data.items.push_back(std::move(erase));
     m_tabs.push_back(std::move(data));
 
     if (m_game.canResize) {
