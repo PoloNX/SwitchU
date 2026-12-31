@@ -44,6 +44,16 @@ void FolderOptionsScreen::setFolder(const FolderInfo& info) {
     warmup();
 }
 
+void FolderOptionsScreen::refreshArtwork(const settings::artwork::State& art,
+                                         int tileSizeIndex) {
+    m_folder.art = art;
+    m_folder.tileSizeIndex = std::clamp(tileSizeIndex, 0,
+                                        steamgriddb::slots::kGameTileSizeCount - 1);
+    if (!m_active && !m_animating)
+        return;
+    rebuildTabsPreservingFocus();
+}
+
 void FolderOptionsScreen::rebuildTabsPreservingFocus() {
     const int tab = m_tabIndex;
     const int content = m_contentIdx;
@@ -298,6 +308,7 @@ void FolderOptionsScreen::buildTabs() {
         [this](int index) {
             m_folder.tileSizeIndex = index;
             if (m_tileSizeCb) m_tileSizeCb(m_folder.tileSizeIndex);
+            // Tile Size + Artwork share sizeIndex; HOME preview updates in the cb.
         },
         m_tileSizePreview,
         [this](bool enabled) {
