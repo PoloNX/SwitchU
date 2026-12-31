@@ -1349,6 +1349,9 @@ private:
     // Last page the user was on inside a given folder (restored on reopen).
     std::uint32_t m_folderResumePageId = 0;
     int m_folderResumePage = 0;
+    // HOME page when a folder was opened; rail closes restore this because
+    // the pin is not a grid tile that focusTitle can jump back to.
+    int m_homePageBeforeFolder = 0;
     std::uint64_t m_folderOpenFocusTitleId = 0;
     /// Leave-splash folder restore deferred until HUD/layers exist (frosted capture).
     std::uint32_t m_leaveRestoreFolderId = 0;

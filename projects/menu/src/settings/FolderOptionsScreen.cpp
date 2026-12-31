@@ -181,6 +181,7 @@ void FolderOptionsScreen::buildTabs() {
     columns.description = i18n.tr(
         "folder.grid_desc", "Grid size for this folder.");
     columns.type = ItemType::Slider;
+    columns.compactRow = true;
     columns.sliderSteps = switchu::folders::kFolderGridColumnsMax
         - switchu::folders::kFolderGridColumnsMin;
     columns.floatVal = sliderFromValue(
@@ -212,6 +213,7 @@ void FolderOptionsScreen::buildTabs() {
     SettingItem rows;
     rows.label = i18n.tr("folder.rows", "Rows");
     rows.type = ItemType::Slider;
+    rows.compactRow = true;
     rows.sliderSteps = switchu::folders::kFolderGridRowsMax
         - switchu::folders::kFolderGridRowsMin;
     rows.floatVal = sliderFromValue(

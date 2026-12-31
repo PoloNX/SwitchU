@@ -4049,35 +4049,19 @@ IconStreamer::DecodedIcon WiiUMenuApp::decodeRailTitleFace(std::uint64_t titleId
     if (!folderFace || (!decoded.rgba.empty() && decoded.w > 0 && decoded.h > 0))
         return decoded;
 
-    switchu::folders::peek_composite::BakedImage peek;
-    if (!switchu::folders::peek_composite::load(*folder, peek))
-        peek = switchu::folders::peek_composite::bake(*folder);
-    if (peek.rgba.empty() || peek.width <= 0 || peek.height <= 0)
+    // Rail pins are always 1×1. A 2×3 single-row mosaic would fill the
+    // 160×160 button with six tiny icons; match a 1×1 HOME folder instead.
+    const std::uint64_t coverId = switchu::folders::firstCoverTitleId(*folder);
+    if (coverId == 0)
         return decoded;
-    constexpr int kSide = 160;
-    decoded.w = kSide;
-    decoded.h = kSide;
-    decoded.rgba.assign(static_cast<std::size_t>(kSide * kSide * 4), 0);
-    const float scale = std::min(static_cast<float>(kSide) / peek.width,
-                                 static_cast<float>(kSide) / peek.height);
-    const int dw = std::max(1, static_cast<int>(peek.width * scale));
-    const int dh = std::max(1, static_cast<int>(peek.height * scale));
-    const int ox = (kSide - dw) / 2;
-    const int oy = (kSide - dh) / 2;
-    for (int y = 0; y < dh; ++y) {
-        const int sy = std::min(peek.height - 1, y * peek.height / dh);
-        for (int x = 0; x < dw; ++x) {
-            const int sx = std::min(peek.width - 1, x * peek.width / dw);
-            const std::size_t di =
-                (static_cast<std::size_t>(oy + y) * kSide + (ox + x)) * 4;
-            const std::size_t si =
-                (static_cast<std::size_t>(sy) * peek.width + sx) * 4;
-            decoded.rgba[di + 0] = peek.rgba[si + 0];
-            decoded.rgba[di + 1] = peek.rgba[si + 1];
-            decoded.rgba[di + 2] = peek.rgba[si + 2];
-            decoded.rgba[di + 3] = peek.rgba[si + 3];
-        }
+    compressed = AppListLoader::loadIconData(coverId, false);
+    if (compressed.empty()) {
+        const std::string iconPath = SteamGridDbManager::iconPath(coverId);
+        if (!iconPath.empty())
+            compressed = readFile(iconPath);
     }
+    if (!compressed.empty())
+        decoded = IconStreamer::decodeIconData(compressed);
     return decoded;
 }
 
@@ -7466,6 +7450,11 @@ void WiiUMenuApp::renameTitle(std::uint64_t titleId) {
 
 void WiiUMenuApp::requestOpenFolder(std::uint32_t folderId, std::uint64_t focusTitleId) {
     if (!m_folderStore.find(folderId) || m_folderCaptureRequested) return;
+    // Folder open reuses the HOME grid and forces page 0. Closing a grid
+    // folder refocuses its tile; a rail pin has no HOME tile, so remember
+    // the page the user was actually on.
+    if (m_openFolderId == 0 && m_grid)
+        m_homePageBeforeFolder = m_grid->currentPage();
     m_requestedFolderId = folderId;
     m_folderOpenFocusTitleId = focusTitleId;
     m_folderCaptureRequested = true;
@@ -9258,8 +9247,17 @@ void WiiUMenuApp::finishCloseFolder(std::uint32_t oldId, bool preserveEditMode) 
         switchu::siderail::holdsTitle(m_sideRail, closedFolderTid);
     applyDisplayModel(buildRootFolderModel(),
                       closedFolderOnRail ? 0 : closedFolderTid, false, {}, true);
-    if (closedFolderOnRail)
+    if (closedFolderOnRail) {
+        if (m_grid && m_appLayoutMode == AppLayoutMode::Grid) {
+            const int last = std::max(0, m_grid->totalPages() - 1);
+            m_grid->setPage(std::clamp(m_homePageBeforeFolder, 0, last));
+            for (GlossyIcon* icon : m_grid->pageIcons()) {
+                if (icon)
+                    icon->forceVisible();
+            }
+        }
         focusSideRailTitle(closedFolderTid);
+    }
     m_parkedHomeIcons.clear();
     if (m_iconStreamer.hasParkedTextures()) {
         app().gpu().waitIdle();
