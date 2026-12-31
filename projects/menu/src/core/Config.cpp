@@ -114,6 +114,7 @@ bool AppConfig::load() {
     folderSoftwareFilter = std::clamp(folderSoftwareFilter, 0, 3);
     readJsonOpt(j, "folderSoftwareOrigin", folderSoftwareOrigin);
     folderSoftwareOrigin = std::clamp(folderSoftwareOrigin, 0, 2);
+    readJsonOpt(j, "overlayTabLayoutVersion", overlayTabLayoutVersion);
     readJsonOpt(j, "actionHintStyle", actionHintStyle);
     readJsonOpt(j, "cursorMotionMode", cursorMotionMode);
     readJsonOpt(j, "pageTransitionMode", pageTransitionMode);
@@ -141,6 +142,21 @@ bool AppConfig::load() {
     rememberedThemeShopTab = std::max(0, rememberedThemeShopTab);
     rememberedGameOptionsTab = std::max(0, rememberedGameOptionsTab);
     rememberedFolderOptionsTab = std::max(0, rememberedFolderOptionsTab);
+    if (overlayTabLayoutVersion < 2) {
+        // Public 1.6.1 folder: Management, Appearance, Tile Size, Artwork.
+        // 1.6.2: Management, Appearance, Artwork, Tile Size, Software.
+        static constexpr int kFolderTabMap[] = {0, 1, 3, 2};
+        if (rememberedFolderOptionsTab >= 0 && rememberedFolderOptionsTab < 4)
+            rememberedFolderOptionsTab = kFolderTabMap[rememberedFolderOptionsTab];
+        rememberedFolderOptionsTab = std::clamp(rememberedFolderOptionsTab, 0, 4);
+        // Old title: Data, Tile Size, Artwork, … — swap Tile Size and Artwork.
+        if (rememberedGameOptionsTab == 1)
+            rememberedGameOptionsTab = 2;
+        else if (rememberedGameOptionsTab == 2)
+            rememberedGameOptionsTab = 1;
+        overlayTabLayoutVersion = 2;
+        migrationSavePending = true;
+    }
     readJsonOpt(j, "webClockSyncEnabled", webClockSyncEnabled);
     readJsonOpt(j, "checkForUpdatesEnabled", checkForUpdatesEnabled);
     readJsonOpt(j, "dismissedUpdateVersion", dismissedUpdateVersion);
@@ -385,6 +401,7 @@ bool AppConfig::save() const {
     j["folderSoftwareSort"] = std::clamp(folderSoftwareSort, 0, 5);
     j["folderSoftwareFilter"] = std::clamp(folderSoftwareFilter, 0, 3);
     j["folderSoftwareOrigin"] = std::clamp(folderSoftwareOrigin, 0, 2);
+    j["overlayTabLayoutVersion"] = overlayTabLayoutVersion;
     j["actionHintStyle"] = actionHintStyle == "panel" ? "panel" : "capsules";
     j["cursorMotionMode"] = std::clamp(cursorMotionMode, 0, 1);
     j["pageTransitionMode"] = std::clamp(pageTransitionMode, 0, 1);

@@ -28,6 +28,7 @@ public:
         /// DualStepper: second label (e.g. "Rows").
         std::string label2;
         bool boolVal = false;
+        bool enabled = true;
         int intVal = 0;
         int intMin = 0;
         int intMax = 1;

@@ -2969,6 +2969,47 @@ void WiiUMenuApp::showHomeLayoutMenu() {
         };
         items.push_back(std::move(it));
     }
+    auto syncSteamGridDbViewFlags = [this]() {
+        if (m_settings) {
+            m_settings->setSteamGridDbState(
+                m_config.steamGridDbEnabled,
+                !m_config.steamGridDbApiKey.empty(),
+                m_config.steamGridDbShowInGrid,
+                m_config.steamGridDbShowInDynamicLine,
+                m_config.steamGridDbShowInFolders,
+                m_config.steamGridDbShowPosterInDynamicLine,
+                m_config.steamGridDbShowLogoInDynamicLine,
+                m_config.steamGridDbHeroQuality,
+                m_config.steamGridDbHeroBlur,
+                m_config.steamGridDbScanHeroes,
+                m_config.steamGridDbScanLogos,
+                m_config.steamGridDbScanPosters,
+                m_config.steamGridDbScanGridWide);
+        }
+        m_config.save();
+        if (m_steamGridDbBackdrop) {
+            m_steamGridDbBackdrop->invalidateArtworkCaches();
+            m_steamGridDbBackdrop->setEnabled(m_config.steamGridDbEnabled
+                                              && steamGridDbArtworkAllowedHere());
+        }
+        showFocusedSteamGridDbArtwork(true);
+    };
+    auto appendShowHero = [&](bool* flag) {
+        HomeLayoutMenu::Item it;
+        it.kind = HomeLayoutMenu::Kind::Toggle;
+        it.label = i18n.tr("clock.show_hero", "Heroes");
+        it.boolVal = *flag;
+        it.enabled = m_config.steamGridDbEnabled;
+        it.onChange = [this, flag, syncSteamGridDbViewFlags](HomeLayoutMenu::Item& self) {
+            if (!m_config.steamGridDbEnabled) {
+                self.boolVal = *flag;
+                return;
+            }
+            *flag = self.boolVal;
+            syncSteamGridDbViewFlags();
+        };
+        items.push_back(std::move(it));
+    };
     if (!line) {
         // Page arrows with the other toggles; Columns+Rows DualStepper last on
         // its own full-width row (never paired under / over a 2-col neighbor).
@@ -2982,6 +3023,29 @@ void WiiUMenuApp::showHomeLayoutMenu() {
                 if (m_themeShop)
                     m_themeShop->setShowPageArrowsState(self.boolVal);
                 m_config.save();
+            };
+            items.push_back(std::move(it));
+        }
+        appendShowHero(inFolder ? &m_config.steamGridDbShowInFolders
+                                : &m_config.steamGridDbShowInGrid);
+        if (inFolder && openFolder) {
+            const bool hasHero = SteamGridDbManager::hasHeroFile(folderTitleId(openFolder->id));
+            HomeLayoutMenu::Item it;
+            it.kind = HomeLayoutMenu::Kind::Toggle;
+            it.label = i18n.tr("clock.override_title_heroes", "Override title heroes");
+            it.boolVal = openFolder->overrideTitleHeroes && hasHero;
+            it.enabled = hasHero;
+            it.onChange = [this, folderId = openFolder->id, hasHero](HomeLayoutMenu::Item& self) {
+                if (!hasHero) {
+                    self.boolVal = false;
+                    return;
+                }
+                if (!m_folderStore.setOverrideTitleHeroes(folderId, self.boolVal)
+                    || !saveFoldersOrReport("folder_override_heroes")) {
+                    self.boolVal = !self.boolVal;
+                    return;
+                }
+                showFocusedSteamGridDbArtwork(true);
             };
             items.push_back(std::move(it));
         }
@@ -3034,6 +3098,29 @@ void WiiUMenuApp::showHomeLayoutMenu() {
             items.push_back(std::move(it));
         }
     } else {
+        appendShowHero(inFolder ? &m_config.steamGridDbShowInFolders
+                                : &m_config.steamGridDbShowInDynamicLine);
+        if (inFolder && openFolder) {
+            const bool hasHero = SteamGridDbManager::hasHeroFile(folderTitleId(openFolder->id));
+            HomeLayoutMenu::Item overrideHeroes;
+            overrideHeroes.kind = HomeLayoutMenu::Kind::Toggle;
+            overrideHeroes.label = i18n.tr("clock.override_title_heroes", "Override title heroes");
+            overrideHeroes.boolVal = openFolder->overrideTitleHeroes && hasHero;
+            overrideHeroes.enabled = hasHero;
+            overrideHeroes.onChange = [this, folderId = openFolder->id, hasHero](HomeLayoutMenu::Item& self) {
+                if (!hasHero) {
+                    self.boolVal = false;
+                    return;
+                }
+                if (!m_folderStore.setOverrideTitleHeroes(folderId, self.boolVal)
+                    || !saveFoldersOrReport("folder_override_heroes")) {
+                    self.boolVal = !self.boolVal;
+                    return;
+                }
+                showFocusedSteamGridDbArtwork(true);
+            };
+            items.push_back(std::move(overrideHeroes));
+        }
         HomeLayoutMenu::Item it;
         it.kind = HomeLayoutMenu::Kind::Toggle;
         it.label = i18n.tr("clock.posters", "Posters");
