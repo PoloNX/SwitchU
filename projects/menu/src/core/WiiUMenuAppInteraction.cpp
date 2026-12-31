@@ -3314,6 +3314,14 @@ bool WiiUMenuApp::commitEditToRailTarget() {
             *empty = tid;
         else
             slots.push_back(tid);
+        if (m_config.separatePortraitLayout) {
+            auto portEmpty = std::find(m_portraitLayoutSlots.begin(),
+                                       m_portraitLayoutSlots.end(), 0ULL);
+            if (portEmpty != m_portraitLayoutSlots.end())
+                *portEmpty = tid;
+            else
+                m_portraitLayoutSlots.push_back(tid);
+        }
         if (!isFolderTitleId(tid)) {
             m_folderStore.setOnHome(
                 tid, switchu::folders::FolderStore::HomeSurface::Landscape, true);
