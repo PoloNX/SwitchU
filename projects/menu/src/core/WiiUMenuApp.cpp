@@ -1374,13 +1374,13 @@ bool WiiUMenuApp::onCreate() {
         }
     }
     if (m_frameTapStatus.needsHeadroom()) {
-        const bool covered = frameTapHeadroomCoveredWithoutReclaim(
+        // Shrink unused heap before the cover check. On a heavy-title return
+        // free memory can sit just under the viewer margin; returning the
+        // unused tail often covers FT without dropping HOME art.
+        const bool covered = prepareFrameTapHeadroom(
             m_frameTapStatus.headroomNeedMb());
         if (!covered)
             reclaimForFrameTapLaunch("need-headroom");
-        // Return unused Applet-heap to the pool so FT's donor (~42 MB) can map.
-        // No-op when FT is absent; normal SwitchU never takes this path.
-        switchu::menu::tryShrinkHeapForFrameTapAggressive(m_frameTapStatus.headroomNeedMb());
         u32 freeKb = 0;
 #ifdef NXUI_BACKEND_DEKO3D
         u64 total = 0, used = 0;
@@ -1401,10 +1401,9 @@ bool WiiUMenuApp::onCreate() {
         enterFrameTapLightPath("viewer-prefill");
         const std::uint32_t needMb = m_frameTapStatus.headroomNeedMb()
             ? m_frameTapStatus.headroomNeedMb() : 42u;
-        const bool covered = frameTapHeadroomCoveredWithoutReclaim(needMb);
+        const bool covered = prepareFrameTapHeadroom(needMb);
         if (!covered)
             reclaimForFrameTapLaunch("need-headroom");
-        switchu::menu::tryShrinkHeapForFrameTapAggressive(needMb);
         m_ftHeadroomHoldActive = true;
         m_ftHeadroomHoldSec = 0.f;
         m_ftRemountBrowseRestored = covered;
@@ -7770,6 +7769,13 @@ bool WiiUMenuApp::preferPosterForMode(AppLayoutMode mode) const {
         && m_config.steamGridDbShowPosterInDynamicLine;
 }
 
+bool WiiUMenuApp::prepareFrameTapHeadroom(std::uint32_t needMb) {
+    if (needMb == 0)
+        needMb = 42u;
+    switchu::menu::tryShrinkHeapForFrameTapAggressive(needMb);
+    return frameTapHeadroomCoveredWithoutReclaim(needMb);
+}
+
 bool WiiUMenuApp::frameTapHeadroomCoveredWithoutReclaim(std::uint32_t needMb) const {
     // FT asks on every HOME return, viewer or not. When free memory already
     // covers the request, dropping every card and the hero only blanked HOME
@@ -9142,19 +9148,20 @@ void WiiUMenuApp::paceShelfAfterOverlayClose() {
     // focus onto the poster shelf and used to schedule streamer + hero
     // neighbour I/O together. Tight radius + deferred/paced preload first.
     // Heavy app-exit return: longer hold — title teardown still thrashing SD.
-    const float deferSec = m_heavyAppExitReturn ? 3.5f : 2.0f;
-    const float paceSec = m_heavyAppExitReturn ? 6.0f : 4.0f;
+    const float deferSec = heavyReturnPace() ? 3.5f : 2.0f;
+    const float paceSec = heavyReturnPace() ? 6.0f : 4.0f;
     m_deferBackdropPreloadSec = std::max(m_deferBackdropPreloadSec, deferSec);
     m_returnPreloadPaceSec = std::max(m_returnPreloadPaceSec, paceSec);
     m_frameTapStatus.probe(0.f, 0.f);
     // Grid already streams ±1 page. Soft-land is for the poster shelf / FT cap.
-    if (preferSingleRowPosters() || m_heavyAppExitReturn
+    if (preferSingleRowPosters() || heavyReturnPace()
         || m_frameTapStatus.viewerConnected()) {
         if (m_frameTapStatus.viewerConnected()) {
             m_iconStreamer.startSoftLanding(2.0f, 2, 0.f, kFrameTapLightBrowseRadius);
-        } else if (m_heavyAppExitReturn) {
+        } else if (heavyReturnPace()) {
             m_iconStreamer.startSoftLanding(4.0f, 1, 3.0f, 2);
-            DebugLog::log("[leave] heavy app-exit soft-land 4.0+3.0");
+            DebugLog::log("[leave] heavy return soft-land 4.0+3.0 lowMem=%d",
+                          m_lowMemoryHomeReturn ? 1 : 0);
         } else {
             m_iconStreamer.startSoftLanding(2.0f, 2, 1.75f, 3);
         }
@@ -9162,7 +9169,7 @@ void WiiUMenuApp::paceShelfAfterOverlayClose() {
         DebugLog::log("[leave] grid return pace=%.2f defer=%.2f", paceSec, deferSec);
     }
     if (m_steamGridDbBackdrop)
-        m_steamGridDbBackdrop->setPreloadMinInterval(m_heavyAppExitReturn ? 0.70f : 0.45f);
+        m_steamGridDbBackdrop->setPreloadMinInterval(heavyReturnPace() ? 0.70f : 0.45f);
 }
 
 void WiiUMenuApp::finishCloseFolder(std::uint32_t oldId, bool preserveEditMode) {
@@ -11835,11 +11842,12 @@ void WiiUMenuApp::buildGrid() {
         // Application updates once before presenting its first frame. Two ticks
         // keep sidebar uploads off the pre-first-frame critical path.
         // App-exit return: a few more frames — SD is often still busy.
-        m_deferredInitialAssetFrames = m_heavyAppExitReturn ? 5 : 2;
+        m_deferredInitialAssetFrames = heavyReturnPace() ? 5 : 2;
         DebugLog::log("[init] return path: deferring initial icon/sidebar uploads "
-                      "frames=%d heavyExit=%d",
-                      m_deferredInitialAssetFrames, m_heavyAppExitReturn ? 1 : 0);
-        if (m_heavyAppExitReturn && m_grid && !leaveSplashActive())
+                      "frames=%d heavyExit=%d lowMem=%d",
+                      m_deferredInitialAssetFrames, m_heavyAppExitReturn ? 1 : 0,
+                      m_lowMemoryHomeReturn ? 1 : 0);
+        if (heavyReturnPace() && m_grid && !leaveSplashActive())
             paceShelfAfterOverlayClose();
     } else if (m_grid) {
         // Load textures for the initial visible page.
@@ -12821,6 +12829,12 @@ void WiiUMenuApp::leaveSystemSleep() {
 }
 
 void WiiUMenuApp::ensureLockArtPrefetch() {
+    // Low-memory HOME return: keep the 1280 lock hero off the SD while the
+    // grid is still rebuilding under a short free-memory window.
+    if (m_lowMemoryHomeReturn
+        && (leaveSplashActive() || m_deferredInitialAssetFrames > 0
+            || m_returnPreloadPaceSec > 0.f))
+        return;
     const auto suspendedId = m_launcher.suspendedTitleId();
     if (suspendedId == 0) {
         if (m_lockArtPrefetch)
@@ -13788,7 +13802,19 @@ void WiiUMenuApp::reclaimForFrameTapLaunch(const char* reason) {
     m_iconStreamer.cancelPending();
     m_frameTapLightActive = true;
     syncFrameTapVisualLite();
-    releaseLeaveSplashGpu("ft-reclaim");
+    // NeedHeadroom on HOME return used to drop the leave cover (~0.2 MB) while
+    // FT asked for 42 MB. Keep that splash so a slow rebuild stays hidden.
+    if (needHeadroom && leaveSplashActive() && m_leaveSplashTex.valid()) {
+        if (m_fastReturnRequested) {
+            m_lowMemoryHomeReturn = true;
+            m_leaveSplashHoldRemaining = std::max(m_leaveSplashHoldRemaining,
+                                                  kCloseReturnSplashHoldDur);
+        }
+        DebugLog::log("[leave] splash kept during need-headroom lowMem=%d",
+                      m_lowMemoryHomeReturn ? 1 : 0);
+    } else {
+        releaseLeaveSplashGpu("ft-reclaim");
+    }
 
     if (m_steamGridDbBackdrop) {
         m_steamGridDbBackdrop->setPreloadPaused(true);
@@ -14291,7 +14317,7 @@ void WiiUMenuApp::tickFrameTapLightPath(float dt) {
         // One hard reclaim per hold window. Re-ACK without destroy/reload so
         // icons do not flash (soak: restore±2 then hard-release 9 every ~0.5s).
         if (!m_ftHeadroomHoldActive) {
-            if (frameTapHeadroomCoveredWithoutReclaim(needMb)) {
+            if (prepareFrameTapHeadroom(needMb)) {
                 m_ftRemountBrowseRestored = true;
             } else {
                 reclaimForFrameTapLaunch("need-headroom");
@@ -14299,10 +14325,10 @@ void WiiUMenuApp::tickFrameTapLightPath(float dt) {
             }
             m_ftHeadroomHoldActive = true;
             m_ftHeadroomHoldSec = 0.f;
-        }
-        // Shrink Applet heap once free space exists (viewer/NeedHeadroom only).
-        if (!switchu::menu::heapShrunkForFrameTap())
+        } else if (!switchu::menu::heapShrunkForFrameTap()) {
+            // Hold already served; keep the later shrink-only retry.
             switchu::menu::tryShrinkHeapForFrameTapAggressive(needMb);
+        }
         std::uint32_t freeKb = 0;
 #ifdef NXUI_BACKEND_DEKO3D
         u64 total = 0, used = 0;
@@ -15215,7 +15241,7 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
                 || m_audioFuture.valid() || m_audioPlaybackRestorePending
                 || m_audioSeekAfterHoldoff || m_wakeMusicResumeFrames > 0
                 || (m_audioStarted && m_audio.seekInProgress());
-            const bool busy = audioBusy || m_themePresetScanFuture.valid() || m_heavyAppExitReturn
+            const bool busy = audioBusy || m_themePresetScanFuture.valid() || heavyReturnPace()
                 || m_returnPreloadPaceSec > 0.f || leaveSplashActive();
             m_returnSnapshotWaitSec += dt;
             m_returnSnapshotQuietSec = busy ? 0.f : m_returnSnapshotQuietSec + dt;
@@ -15240,8 +15266,16 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
         m_heavyAppExitReturn = false;
         DebugLog::log("[leave] heavy app-exit settled");
     }
-    const bool closeReturnSettling = m_heavyAppExitReturn
-        && (m_returnPreloadPaceSec > 0.f || m_iconStreamer.softLandingActive());
+    if (m_lowMemoryHomeReturn && !leaveSplashActive()
+        && m_returnPreloadPaceSec <= 0.f
+        && !m_iconStreamer.softLandingActive()
+        && m_ftRemountBrowseRestored) {
+        m_lowMemoryHomeReturn = false;
+        DebugLog::log("[leave] low-memory HOME return settled");
+    }
+    const bool closeReturnSettling = heavyReturnPace()
+        && (m_returnPreloadPaceSec > 0.f || m_iconStreamer.softLandingActive()
+            || (m_lowMemoryHomeReturn && !m_ftRemountBrowseRestored));
     if (!m_posterPresenceWarmStarted && m_deferredInitialAssetFrames == 0
         && !leaveSplashActive() && m_model.count() > 0
         && !closeReturnSettling) {
@@ -15264,7 +15298,8 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
     if (!m_themeShopScanWarmStarted && m_posterPresenceWarmStarted
         && !m_audioPlaybackRestorePending && !m_audioSeekAfterHoldoff
         && !m_themePresetScanFuture.valid()
-        && !m_allPresets.empty()) {
+        && !m_allPresets.empty()
+        && !m_lowMemoryHomeReturn) {
         if (m_themeShopScanWarmDelay > 0)
             --m_themeShopScanWarmDelay;
         else
