@@ -872,7 +872,7 @@ void HomeLayoutMenu::render(nxui::Renderer& renderer) {
                 ? track.right() - 3.f - knob
                 : track.x + 3.f;
             renderer.drawRoundedRect({kx, track.y + 3.f, knob, knob},
-                nxui::Color::white().withAlpha(0.94f * reveal), knob * 0.5f);
+                nxui::Color::white().withAlpha(0.94f * toggleReveal), knob * 0.5f);
         } else {
             drawStepperControls(row, item.intVal);
         }

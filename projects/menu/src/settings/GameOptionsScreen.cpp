@@ -625,7 +625,7 @@ void GameOptionsScreen::buildTabs() {
         m_tabs.push_back(std::move(foldersTab));
     }
 
-    // Information last — metadata after the everyday Data / Tile / SteamGridDB / Folders tabs.
+    // Information last — metadata after Data / Artwork / Tile Size / Folders.
     Tab info;
     info.name = i18n.tr("game.information", "Information");
     info.glyph = TabGlyph::About;
