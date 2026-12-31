@@ -354,17 +354,23 @@ void FolderOptionsScreen::buildTabs() {
     overrideHeroes.boolVal = m_folder.overrideTitleHeroes;
     overrideHeroes.anim01 = overrideHeroes.boolVal ? 1.f : 0.f;
     overrideHeroes.enabled = m_folder.art.hasHero;
+    // Line the label up with the Hero row, which starts after its thumbnail.
+    overrideHeroes.compactRow = true;
+    overrideHeroes.showPreviewThumb = true;
+    overrideHeroes.previewThumbSize = 64.f;
     overrideHeroes.onChange = [this](SettingItem& self) {
         m_folder.overrideTitleHeroes = self.boolVal;
         if (m_overrideTitleHeroesCb) m_overrideTitleHeroesCb(m_folder.overrideTitleHeroes);
     };
-    // Backdrop settings belong right after the Hero / Logo rows.
+    // Keep Override Title Heroes directly under the Hero row.
     {
+        const std::string heroLabel = i18n.tr("game.steamgriddb.hero", "Hero");
         auto it = std::find_if(artwork.items.begin(), artwork.items.end(),
-                               [](const SettingItem& item) {
-            return item.type == ItemType::Section
-                && item.label == nxui::I18n::instance().tr("game.artwork.tile_art", "Tile art");
+                               [&heroLabel](const SettingItem& item) {
+            return item.label == heroLabel;
         });
+        if (it != artwork.items.end())
+            ++it;
         artwork.items.insert(it, std::move(overrideHeroes));
     }
     m_tabs.push_back(std::move(artwork));
