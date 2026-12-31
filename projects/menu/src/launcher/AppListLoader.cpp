@@ -101,7 +101,8 @@ unsigned long loaderElapsedMs(uint64_t startTick) {
         armTicksToNs(armGetSystemTick() - startTick) / 1'000'000ULL);
 }
 
-bool fetchDaemonCatalog(std::vector<PendingApp>& out, bool prefetchIcons) {
+bool fetchDaemonCatalog(std::vector<PendingApp>& out, bool prefetchIcons,
+                        bool leanCatalog) {
 #ifdef SWITCHU_MENU
     std::vector<switchu::menu::smi_cmd::AppEntry> catalog;
     switchu::menu::smi_cmd::AppCatalogReadStats stats{};
@@ -149,7 +150,8 @@ bool fetchDaemonCatalog(std::vector<PendingApp>& out, bool prefetchIcons) {
         // field is only consumed by SteamGridDB searches, which resolve it
         // lazily (AppEntry::steamGridDbTitle) from the same .meta file.
         bool metaRead = false;
-        if (needsMetadata && switchu::control_cache::readMeta(ent.titleId, meta)) {
+        if (needsMetadata && !leanCatalog
+            && switchu::control_cache::readMeta(ent.titleId, meta)) {
             metaRead = true;
             a.englishTitle = meta.english_name;
             if (meta.name[0] != '\0')
@@ -176,12 +178,13 @@ bool fetchDaemonCatalog(std::vector<PendingApp>& out, bool prefetchIcons) {
     if (out.empty())
         return false;
 
-    DebugLog::log("[loader] loaded %d apps from daemon catalog convert_ms=%lu",
-                  (int)out.size(), loaderElapsedMs(convertStart));
+    DebugLog::log("[loader] loaded %d apps from daemon catalog convert_ms=%lu lean=%d",
+                  (int)out.size(), loaderElapsedMs(convertStart), leanCatalog ? 1 : 0);
     return true;
 #else
     (void)out;
     (void)prefetchIcons;
+    (void)leanCatalog;
     return false;
 #endif
 }
@@ -225,7 +228,8 @@ void registerEntries(std::vector<PendingApp>& apps,
 
 }
 
-void AppListLoader::fetchApps(std::vector<PendingApp>& output, bool prefetchIcons) {
+void AppListLoader::fetchApps(std::vector<PendingApp>& output, bool prefetchIcons,
+                              bool leanCatalog) {
     char tidBuf[17];
     output.clear();
 
@@ -273,7 +277,7 @@ void AppListLoader::fetchApps(std::vector<PendingApp>& output, bool prefetchIcon
     DebugLog::log("[loader] generated %d dummy apps", kDummyCount);
 
 #else
-    if (fetchDaemonCatalog(output, prefetchIcons)) {
+    if (fetchDaemonCatalog(output, prefetchIcons, leanCatalog)) {
         DebugLog::log("[loader] fetched %d apps via daemon catalog",
                       (int)output.size());
         return;
@@ -381,7 +385,7 @@ std::vector<uint8_t> AppListLoader::loadIconData(uint64_t titleId, bool preferPo
 void AppListLoader::load(GridModel& model, IconStreamer& streamer) {
     const uint64_t fetchStart = armGetSystemTick();
     try {
-        fetchApps(m_pending, m_prefetchIcons);
+        fetchApps(m_pending, m_prefetchIcons, m_leanCatalog);
     } catch (const std::exception& ex) {
         DebugLog::log("[loader] synchronous load failed: %s", ex.what());
         m_pending.clear();
@@ -418,9 +422,10 @@ void AppListLoader::startAsync(nxui::ThreadPool& pool) {
     auto state = std::make_shared<AsyncLoadState>();
     m_asyncState = state;
     const bool prefetchIcons = m_prefetchIcons;
-    m_future = pool.submit([state, prefetchIcons]() {
+    const bool leanCatalog = m_leanCatalog;
+    m_future = pool.submit([state, prefetchIcons, leanCatalog]() {
         try {
-            fetchApps(state->pending, prefetchIcons);
+            fetchApps(state->pending, prefetchIcons, leanCatalog);
         } catch (...) {
             state->error = std::current_exception();
             state->pending.clear();
