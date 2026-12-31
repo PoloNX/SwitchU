@@ -5240,8 +5240,11 @@ void WiiUMenuApp::showFolderContextMenu(std::uint32_t folderId) {
         }
         applyFolderCoversToIcons();
         showFocusedSteamGridDbArtwork(true);
-        if (m_folderOptions && m_folderOptions->isActive())
+        if (m_folderOptions && m_folderOptions->isActive()) {
+            m_folderOptions->refreshArtwork(buildArtworkState(pseudo, sizeIndex),
+                                            sizeIndex);
             focusManager().setFocus(m_folderOptions.get());
+        }
         updateCursor();
     });
     auto applyFolderStyleVisual = [this](int styleIndex) {
