@@ -6489,6 +6489,12 @@ void WiiUMenuApp::syncWidgetPageAssets() {
         if (auto* cur = m_grid->focusManager().current();
             cur && cur->tag() == "glossy_icon")
             focusTid = static_cast<GlossyIcon*>(cur)->titleId();
+        // Single-row unbinds tall/wide faces, but the GPU textures can stay.
+        // Releasing them here made every return to grid re-decode the same
+        // cards; the browse hold then delayed those uploads so tiles stayed
+        // empty across revisits. Icons already drop the pointers below.
+        for (const auto& entry : m_gameArtwork)
+            retainedGameArtwork.insert(entry.first);
     }
     if (focusTid != 0 && m_openFolderId == 0) {
         const auto size = gameGridSize(focusTid, AppLayoutMode::Grid);
@@ -7883,14 +7889,22 @@ void WiiUMenuApp::commitPendingLayoutVisuals() {
         std::chrono::steady_clock::now() - rebuildStarted).count();
     // Entering grid: bind tall/wide faces *before* the jpeg/icon shadow so the
     // first morph frame never cover-fits the single-row Poster into a 2x3 cell.
-    if (m_appLayoutMode == AppLayoutMode::Grid && focused != 0)
-        syncGameArtworkTextures(focused);
+    if (m_appLayoutMode == AppLayoutMode::Grid) {
+        for (const auto& icon : m_grid->allIcons()) {
+            if (icon && icon->titleId() != 0)
+                syncGameArtworkTextures(icon->titleId());
+        }
+    }
     // Attach the focused title's prefetched art; everything else streams in.
     m_iconStreamer.installShadowPrefetch(m_grid->allIcons());
     // Re-bind after shadow in case install stole the icon's m_tex pointer —
     // tall/wide draw paths still prefer the dedicated face.
-    if (m_appLayoutMode == AppLayoutMode::Grid && focused != 0)
-        syncGameArtworkTextures(focused);
+    if (m_appLayoutMode == AppLayoutMode::Grid) {
+        for (const auto& icon : m_grid->allIcons()) {
+            if (icon && icon->titleId() != 0)
+                syncGameArtworkTextures(icon->titleId());
+        }
+    }
     // Entering single-row: keep the tall 2x3 crop on the card through the morph
     // (Poster presentation is a separate crop — swapping now flashes).
     if (m_appLayoutMode == AppLayoutMode::DynamicLine) {
