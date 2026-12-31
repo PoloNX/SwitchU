@@ -3826,8 +3826,6 @@ void WiiUMenuApp::showRailTitleOptions(std::uint64_t titleId, nxui::Texture* ico
     m_gameOptions->setGridLayoutState(m_config.gridColumns, m_config.gridRows);
     m_gameOptions->setGame(game);
     m_gameOptions->onRename([this, titleId]() {
-        if (m_gameOptions) m_gameOptions->hide();
-        m_navigator.resetToHome();
         renameTitle(titleId);
     });
     m_gameOptions->onMove([this, titleId]() {
@@ -5251,8 +5249,6 @@ void WiiUMenuApp::showGameContextMenu(GlossyIcon* icon) {
 
     bindGameOptionsFolderControls(titleId, false);
     m_gameOptions->onRename([this, titleId]() {
-        if (m_gameOptions) m_gameOptions->hide();
-        m_navigator.resetToHome();
         renameTitle(titleId);
     });
     m_gameOptions->onMove([this]() {
@@ -5390,8 +5386,6 @@ void WiiUMenuApp::showFolderContextMenu(std::uint32_t folderId) {
         requestOpenFolder(folderId);
     });
     m_folderOptions->onRename([this, folderId]() {
-        if (m_folderOptions) m_folderOptions->hide();
-        m_navigator.resetToHome();
         renameFolder(folderId);
     });
     m_folderOptions->onColorChange([this, folderId](int colorIndex) {
