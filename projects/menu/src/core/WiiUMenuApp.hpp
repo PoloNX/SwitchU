@@ -53,6 +53,7 @@
 #include "core/SideRail.hpp"
 #include "core/FolderStore.hpp"
 #include "core/GiftWrapStore.hpp"
+#include "core/TitleNameStore.hpp"
 #include "core/FolderPeekComposite.hpp"
 #include "core/WidgetStore.hpp"
 #include "core/ThemePreset.hpp"
@@ -136,6 +137,7 @@ private:
     std::pair<int, int> folderGridDimensions(std::uint32_t folderId) const;
     /// Portrait display dims for an open folder (storage dims stay landscape).
     std::pair<int, int> folderViewDimensions(std::uint32_t folderId) const;
+    bool applyFolderGridLayout(std::uint32_t folderId, int columns, int rows);
     void reflowHomeGrid();
     void reflowHomeShell();
     int activeGridColumns() const;
@@ -147,11 +149,10 @@ private:
     const std::vector<std::uint64_t>& viewLayoutSlots() const;
     /// Landscape slots, separate portrait slots, or the linked portrait view.
     std::vector<std::uint64_t>& mutableLayoutSlots();
-    void refreshDerivedPortraitLayout();
+    void refreshDerivedPortraitLayout(bool forceRebuildFromLandscape = false);
     void ensurePortraitLayoutEditable();
-    /// Write a linked portrait edit back into the landscape slots. Does not
-    /// turn Separate Portrait Layout on.
-    void projectLinkedPortraitLayout();
+    /// Write linked portrait slots into landscape (spatial). Save uses force.
+    void projectLinkedPortraitLayout(bool force = false);
     void setSeparatePortraitLayout(bool enabled);
     bool isTitleOnLandscapeHome(std::uint64_t titleId) const;
     bool isTitleOnPortraitHome(std::uint64_t titleId) const;
@@ -223,6 +224,8 @@ private:
     void setHideSideRails(bool hidden);
     bool sideRailsShown() const;
     void applySideRailVisibility();
+    // Live portrait rail bottom so page arrows follow 1–5 occupied slots.
+    float portraitRailBottomY() const;
     void reloadGiftTexture();
     void rebindGiftTextures();
     bool hasCustomGiftImage() const;
@@ -242,8 +245,11 @@ private:
     void renderRewrapHoldProgress(nxui::Renderer& ren);
     std::uint64_t focusedRewappableTitleId();
     // Soft-land streamer + paced hero preload after focus dumps back onto the
-    // poster shelf (folder / keyboard / SGDB / settings leave).
+    // poster shelf (folder / keyboard / SGDB / settings leave / HOME return).
     void paceShelfAfterOverlayClose();
+    // True while D-pad / recent focus motion should keep folder fills and
+    // game-artwork GPU uploads off the navigation frames.
+    bool holdHomeBrowseHeavyWork();
     nxui::Rect folderPanelRect() const;
     // Re-anchor open-folder glass + title after leave-splash / layout settles.
     void refreshOpenFolderChrome();
@@ -252,8 +258,14 @@ private:
     void syncFolderHeader();
     void createFolder(int targetSlot = -1);
     void showAddContextMenu(int targetSlot, const nxui::Rect& anchor);
-    // Touch hold on a HOME tile: compact popup (Move / Rewrap / Options).
+    // Touch hold / hold Plus: compact popup for tiles, folders, and rail buttons.
     void showTileHoldContextMenu();
+    void showRailHoldContextMenu();
+    void showHoldActionMenu();
+    void renameTitle(std::uint64_t titleId);
+    void confirmDeleteSoftware(std::uint64_t titleId, const std::string& title,
+                               bool closeGameOptionsOnSuccess);
+    void confirmDeleteFolder(std::uint32_t folderId);
     // Album button: default action (Applet / Full RAM / Menu), popup, and settings.
     void handleAlbumAction();
     void launchAlbumAppletMode();
@@ -355,6 +367,9 @@ private:
     void updateLeaveSplashHandoff(float dt);
     bool leaveSplashActive() const;
     void renameFolder(std::uint32_t folderId);
+    std::string catalogTitleFor(std::uint64_t titleId) const;
+    std::string displayTitleFor(std::uint64_t titleId, const std::string& catalogTitle) const;
+    void applyTitleDisplayName(std::uint64_t titleId);
     void showFolderContextMenu(std::uint32_t folderId);
     bool saveFoldersOrReport(const char* operation);
     void createTextEntry();
@@ -483,6 +498,7 @@ private:
     nxui::Rect deletePageButtonRect() const;
     void kickPageArrow(int dir);
     bool flipPage(int dir);
+    void retargetEditDropAfterPageFlip(int page);
     // Hold ZL/ZR: first / last page (or shelf ends in single-row).
     // Skips last-page ZR when add-page owns that hold.
     bool jumpToPageEdge(int dir);
@@ -510,9 +526,9 @@ private:
     int   m_editEdgeHoldDir = 0; // -1 left, +1 right, 0 idle
     bool  m_editEdgeHoldPaged = false;
     bool  m_editEdgeHoldArmed = false;
-    // Hold Plus (Start) on an unwrapped title → rewrap with Add Page-style ring.
-    // m_rewrapPressSec tracks raw Plus time; ring progress starts only after
-    // kHomeChordTapMaxSec so a tap that opens options never paints the gift ring.
+    // Hold Minus (Select) on an unwrapped title → rewrap with Add Page-style ring.
+    // m_rewrapPressSec tracks raw Minus time; ring progress starts only after
+    // kHomeChordTapMaxSec so a tap that switches view never paints the gift ring.
     float m_rewrapHold = 0.f;
     float m_rewrapPressSec = 0.f;
     std::uint64_t m_rewrapHoldTitleId = 0;
@@ -748,6 +764,13 @@ private:
     void showSystemRailOptions(switchu::siderail::SystemId sysId);
     void showRailTitleOptions(std::uint64_t titleId, nxui::Texture* icon);
     void bindGameOptionsFolderControls(std::uint64_t titleId, bool railPin);
+    // Shared Game Options / Folder Options membership write. Game Options locks
+    // the last location; Folder Options restores HOME when this folder was last.
+    bool setTitleFolderMembership(std::uint32_t folderId, std::uint64_t titleId,
+                                  bool member, bool restoreHomeIfLast);
+    void bindFolderOptionsSoftwareControls(std::uint32_t folderId);
+    void fillFolderSoftwareCatalog(std::uint32_t folderId);
+    void queryFolderSoftwarePlayStats(bool lastPlayed, bool playtime);
     void openAppliedIconPackTint();
     void fillSideRailSystemVisibility(GameOptionsScreen::GameInfo& game) const;
     void bindSideRailSystemVisibility();
@@ -1223,6 +1246,8 @@ private:
     std::unordered_set<std::uint64_t> m_folderPeekBorrowed;
     switchu::folders::FolderStore m_folderStore;
     switchu::gifts::GiftWrapStore m_giftStore;
+    switchu::names::TitleNameStore m_titleNameStore;
+    std::unordered_map<std::uint64_t, std::string> m_catalogTitles;
     switchu::widgets::WidgetStore m_widgetStore;
     std::uint64_t m_recentWidgetAssetTitleId = 0;
     std::uint64_t m_recentWidgetLoadedTitleId = 0;
@@ -1431,6 +1456,18 @@ private:
     std::uint64_t m_gameOptionsTitleId = 0;
     bool m_gameOptionsMembershipChanged = false;
     std::uint32_t m_folderOptionsId = 0;
+    bool m_folderOptionsMembershipChanged = false;
+    bool m_pdmQueryReady = false;
+    struct FolderSoftwarePlayCache {
+        bool lastPlayedLoaded = false;
+        bool playtimeLoaded = false;
+        std::uint64_t playtimeSeconds = 0;
+        std::uint32_t lastPlayedMinutes = 0xFFFFFFFFu;
+    };
+    std::unordered_map<std::uint64_t, FolderSoftwarePlayCache> m_folderSoftwarePlayCache;
+    bool m_folderSoftwarePlayStatsLogging = false;
+    std::uint64_t m_folderSoftwarePlayStatsStartTick = 0;
+    int m_folderSoftwarePlayStatsTotal = 0;
     nxui::Widget* m_contextMenuReturnFocus = nullptr;
     nxui::Widget* m_homeLayoutMenuReturnFocus = nullptr;
     nxui::Widget* m_dialogReturnFocus = nullptr;

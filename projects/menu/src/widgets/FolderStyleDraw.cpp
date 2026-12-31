@@ -151,6 +151,26 @@ void drawCoverPlaceholder(nxui::Renderer& ren, const nxui::Rect& photo,
                         std::max(4.f, radius * 0.45f));
 }
 
+nxui::Rect centeredCoverSource(const nxui::Texture& texture,
+                               const nxui::Rect& destination) {
+    const float sourceWidth = static_cast<float>(texture.width());
+    const float sourceHeight = static_cast<float>(texture.height());
+    if (sourceWidth <= 0.f || sourceHeight <= 0.f ||
+        destination.width <= 0.f || destination.height <= 0.f)
+        return {0.f, 0.f, sourceWidth, sourceHeight};
+
+    const float sourceAspect = sourceWidth / sourceHeight;
+    const float targetAspect = destination.width / destination.height;
+    if (sourceAspect > targetAspect) {
+        const float croppedWidth = sourceHeight * targetAspect;
+        return {(sourceWidth - croppedWidth) * 0.5f, 0.f,
+                croppedWidth, sourceHeight};
+    }
+    const float croppedHeight = sourceWidth / targetAspect;
+    return {0.f, (sourceHeight - croppedHeight) * 0.5f,
+            sourceWidth, croppedHeight};
+}
+
 void drawCoverPhoto(nxui::Renderer& ren, const nxui::Rect& photo, float radius,
                     const nxui::Texture* cover, const nxui::Color& accent,
                     float opacity, bool posterAspect) {
@@ -296,7 +316,7 @@ void drawFolderStyle(const FolderStyleDrawArgs& args) {
     // title-pill-only (drawName false). Empty single-row still names.
     const bool named = args.drawName && args.font && args.title
         && !args.title->empty();
-    const bool customFolderFace = args.coverIsFolderPoster && cover;
+    const bool customFolderFace = args.coverFillFace && cover;
     // Style None used to ignore the covers toggle (always painted attached art).
     // Respect showCover like other non-Classic styles so "covers off" is real.
     const bool useCover = hasArt && (
@@ -366,22 +386,7 @@ void drawFolderStyle(const FolderStyleDrawArgs& args) {
                              float bottomPad) -> float {
         const float bandBottom =
             host.y + topPad + std::max(18.f, host.height - topPad - bottomPad);
-        if (args.coverIsFolderPoster && cover) {
-            if (poster) {
-                // Single-row / tall 2×3: inset 2:3 poster inside folder chrome.
-                const nxui::Rect photo = coverPhotoRect(host, topPad, bottomPad, true);
-                drawCoverPhoto(ren, photo, std::max(6.f, photo.width * 0.12f),
-                               cover, accent, opacity, true);
-                return photo.bottom();
-            }
-            if (tileCols == tileRows) {
-                // Square tiles (1×1 / 2×2): centered square face, even margins.
-                const nxui::Rect photo = coverPhotoRect(host, topPad, bottomPad, false);
-                drawCoverPhoto(ren, photo, std::max(6.f, photo.width * 0.16f),
-                               cover, accent, opacity, false);
-                return photo.bottom();
-            }
-            // Wide grid (2×1 / 4×2): landscape art fills the content band.
+        if (args.coverFillFace && cover) {
             const float side = std::max(4.f, 6.f * s);
             const nxui::Rect content{
                 host.x + side,
@@ -390,7 +395,9 @@ void drawFolderStyle(const FolderStyleDrawArgs& args) {
                 std::max(18.f, host.height - topPad - bottomPad)};
             const float rad = std::max(6.f,
                 std::min(content.width, content.height) * 0.08f);
-            drawCoverPhoto(ren, content, rad, cover, accent, opacity, false);
+            ren.drawTextureSubRounded(
+                cover, centeredCoverSource(*cover, content), content, rad,
+                nxui::Color::white().withAlpha(opacity));
             return content.bottom();
         }
         if (poster && peekComposite) {
@@ -459,7 +466,7 @@ void drawFolderStyle(const FolderStyleDrawArgs& args) {
         ren.drawRoundedRect(shell, plateWash, shellRadius);
         ren.drawRoundedRectOutline(shell.shrunk(1.f * s), theme.outline,
                                    std::max(8.f, shellRadius - 1.f * s), 1.5f * s);
-        if (livePeekGrid || peekComposite || (args.coverIsFolderPoster && cover)) {
+        if (livePeekGrid || peekComposite || (args.coverFillFace && cover)) {
             const nxui::Rect host = inner.shrunk(8.f * s);
             const float bottomPad = namedGutter;
             const float visualBottom = drawArtInHost(host, 0.f, bottomPad);

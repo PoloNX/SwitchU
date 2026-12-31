@@ -1080,6 +1080,7 @@ void WiiUMenuApp::openQuickSettings() {
                                       m_consoleBatteryCharging);
     m_quickSettings->setBatterySaver(m_config.batterySaver);
     m_quickSettings->setFrameTapLiteEngaged(false);
+    m_quickSettings->warmupIcons(app().renderer());
     m_quickSettings->show();
     focusManager().setFocus(m_quickSettings.get());
     if (m_cursor) m_cursor->setVisible(false);
@@ -1617,38 +1618,89 @@ settings::artwork::State WiiUMenuApp::buildArtworkState(std::uint64_t titleId,
 #endif
     m_artworkThumbs.clear();
 
-    auto uploadRgba = [this](const steamgriddb::artwork::DecodedImage& decoded)
-        -> nxui::Texture* {
-        if (decoded.rgba.empty() || decoded.width <= 0 || decoded.height <= 0)
-            return nullptr;
-        auto texture = std::make_unique<nxui::Texture>();
-        if (!texture->loadFromPixels(app().gpu(), app().renderer(),
-                                     decoded.rgba.data(), decoded.width,
-                                     decoded.height))
+    auto adoptThumb = [this](std::unique_ptr<nxui::Texture> texture) -> nxui::Texture* {
+        if (!texture || !texture->valid())
             return nullptr;
         nxui::Texture* raw = texture.get();
         m_artworkThumbs.push_back(std::move(texture));
         return raw;
     };
 
-    auto loadRawThumb = [this](const std::string& path) -> nxui::Texture* {
+    auto uploadThumbFace = [this, &adoptThumb](
+                               const steamgriddb::artwork::CompressedImage& compressed,
+                               const steamgriddb::artwork::DecodedImage& decoded)
+        -> nxui::Texture* {
+        auto texture = std::make_unique<nxui::Texture>();
+        if (!compressed.blocks.empty()
+            && steamgriddb::artwork::uploadCompressedFace(
+                *texture, app().gpu(), app().renderer(), compressed))
+            return adoptThumb(std::move(texture));
+        if (decoded.rgba.empty() || decoded.width <= 0 || decoded.height <= 0)
+            return nullptr;
+        if (!texture->loadFromPixels(app().gpu(), app().renderer(),
+                                     decoded.rgba.data(), decoded.width,
+                                     decoded.height))
+            return nullptr;
+        return adoptThumb(std::move(texture));
+    };
+
+    auto loadHomeBc7 = [](const std::string& path) {
+        steamgriddb::artwork::CompressedImage compressed;
+        // Exact HOME prepare boxes — square fit probes miss poster 320x490,
+        // hero 640x360 fill, logo 384x192, and grid-wide 460x215.
+        static constexpr int kFit[][2] = {
+            {160, 160}, {192, 192}, {256, 256}, {320, 490},
+            {512, 512}, {720, 720},
+        };
+        for (const auto& box : kFit) {
+            compressed = steamgriddb::artwork::loadCompressedFit(path, box[0], box[1]);
+            if (!compressed.blocks.empty())
+                return compressed;
+        }
+        static constexpr int kFill[][2] = {
+            {640, 360}, {1280, 720}, {720, 1280},
+            {384, 192}, {460, 215}, {512, 512},
+            {264, 600}, {640, 180},
+        };
+        for (const auto& box : kFill) {
+            compressed = steamgriddb::artwork::loadCompressed(
+                path, box[0], box[1], true);
+            if (!compressed.blocks.empty())
+                return compressed;
+            // Logos prepare as contain, not fill: logo.img.384x192.contain.bc7-cache
+            compressed = steamgriddb::artwork::loadCompressed(
+                path, box[0], box[1], false);
+            if (!compressed.blocks.empty())
+                return compressed;
+        }
+        return compressed;
+    };
+
+    auto loadRawThumb = [this, &uploadThumbFace, &loadHomeBc7](const std::string& path) -> nxui::Texture* {
         if (path.empty()) return nullptr;
         std::error_code ec;
         if (!std::filesystem::exists(path, ec)) return nullptr;
-        auto texture = std::make_unique<nxui::Texture>();
-        const auto decoded = steamgriddb::artwork::decodeFit(
-            path, 160, 160, /*writeCache=*/false);
-        if (!decoded.rgba.empty()) {
-            if (!texture->loadFromPixels(app().gpu(), app().renderer(),
-                                         decoded.rgba.data(), decoded.width,
-                                         decoded.height))
-                return nullptr;
-        } else if (!texture->loadFromFile(app().gpu(), app().renderer(), path, 160)) {
-            return nullptr;
+        // Reuse HOME BC7 before JPEG-decoding the source on the UI thread
+        // (Plus used to hitch 300ms+).
+        auto compressed = loadHomeBc7(path);
+        steamgriddb::artwork::DecodedImage decoded;
+        if (compressed.blocks.empty()) {
+            decoded = steamgriddb::artwork::decodeFit(
+                path, 160, 160, /*writeCache=*/false);
+            if (decoded.rgba.empty()) {
+                auto texture = std::make_unique<nxui::Texture>();
+                if (!texture->loadFromFile(app().gpu(), app().renderer(), path, 160))
+                    return nullptr;
+                nxui::Texture* raw = texture.get();
+                m_artworkThumbs.push_back(std::move(texture));
+                return raw;
+            }
+            compressed = steamgriddb::artwork::compressRgba(
+                decoded.rgba.data(), decoded.width, decoded.height);
+            if (!compressed.blocks.empty())
+                steamgriddb::artwork::persistCompressedFit(path, 160, 160, compressed);
         }
-        nxui::Texture* raw = texture.get();
-        m_artworkThumbs.push_back(std::move(texture));
-        return raw;
+        return uploadThumbFace(compressed, decoded);
     };
 
     // Bake presentation into a small preview so Artwork thumbs match HOME.
@@ -1660,11 +1712,43 @@ settings::artwork::State WiiUMenuApp::buildArtworkState(std::uint64_t titleId,
         if (!std::filesystem::exists(path, ec)) return nullptr;
         if (!usePresentation)
             return loadRawThumb(path);
-        // Ephemeral: Artwork tab thumbs must not write SD rgba-caches (that was
-        // the multi-hundred-ms stall after every crop save).
-        return uploadRgba(steamgriddb::artwork::decode(
-            path, outW, outH, p.fill, p.focusX, p.focusY, p.activeZoom(),
-            /*writeCache=*/false));
+        // Prefer an existing crop BC7 (thumb size, then HOME poster/face sizes).
+        // Do not write RGBA decode caches — that was the stall after crop save.
+        steamgriddb::artwork::CompressedImage compressed =
+            steamgriddb::artwork::loadCompressed(
+                path, outW, outH, p.fill, p.focusX, p.focusY, p.activeZoom());
+        if (compressed.blocks.empty()) {
+            static constexpr int kCropW[] = {320, 192, 256, 720, 1280, 264, 460};
+            static constexpr int kCropH[] = {490, 192, 256, 720, 720, 600, 215};
+            for (int i = 0; i < 7; ++i) {
+                if (kCropW[i] == outW && kCropH[i] == outH)
+                    continue;
+                compressed = steamgriddb::artwork::loadCompressed(
+                    path, kCropW[i], kCropH[i], p.fill, p.focusX, p.focusY,
+                    p.activeZoom());
+                if (!compressed.blocks.empty())
+                    break;
+            }
+        }
+        // HOME tall/wide faces keep a fit BC7 even when this thumb wants a
+        // different crop box. Prefer that over a UI-thread JPEG.
+        if (compressed.blocks.empty())
+            compressed = loadHomeBc7(path);
+        steamgriddb::artwork::DecodedImage decoded;
+        if (compressed.blocks.empty()) {
+            decoded = steamgriddb::artwork::decode(
+                path, outW, outH, p.fill, p.focusX, p.focusY, p.activeZoom(),
+                /*writeCache=*/false);
+            if (!decoded.rgba.empty()) {
+                compressed = steamgriddb::artwork::compressRgba(
+                    decoded.rgba.data(), decoded.width, decoded.height);
+                if (!compressed.blocks.empty())
+                    steamgriddb::artwork::persistCompressed(
+                        path, outW, outH, p.fill, p.focusX, p.focusY, p.activeZoom(),
+                        compressed);
+            }
+        }
+        return uploadThumbFace(compressed, decoded);
     };
 
     settings::artwork::State state;
@@ -1834,7 +1918,8 @@ void WiiUMenuApp::fillFolderOptionsInfo(FolderOptionsScreen::FolderInfo& info,
     info.name = folder.name;
     info.itemCount = static_cast<int>(folder.titleCount());
     info.colorIndex = folder.colorIndex;
-    info.sizeIndex = folder.sizeIndex;
+    info.gridColumns = folder.gridColumns;
+    info.gridRows = folder.gridRows;
     info.styleIndex = switchu::folders::normalizeFolderStyle(m_config.folderStyle);
     info.defaultViewIndex = std::clamp(m_config.folderDefaultView, 0, 2);
     info.showCover = m_config.folderShowCover;
@@ -1842,7 +1927,29 @@ void WiiUMenuApp::fillFolderOptionsInfo(FolderOptionsScreen::FolderInfo& info,
     const auto tile = gameGridSize(pseudo, AppLayoutMode::Grid);
     info.tileSizeIndex = steamgriddb::slots::sizeIndexForSpan(tile.columns, tile.rows);
     info.art = buildArtworkState(pseudo, info.tileSizeIndex);
+    if (!info.art.hasGridSquare && !info.art.hasIcon && !info.art.squareThumb) {
+        for (const std::uint64_t memberId : folder.titleIds) {
+            if (memberId == 0)
+                continue;
+            const auto bytes = AppListLoader::loadIconData(memberId, false, 1, 1);
+            if (bytes.empty())
+                continue;
+            auto texture = std::make_unique<nxui::Texture>();
+            if (!texture->loadFromMemory(app().gpu(), app().renderer(),
+                                         bytes.data(), bytes.size(), 160))
+                continue;
+            nxui::Texture* raw = texture.get();
+            m_artworkThumbs.push_back(std::move(texture));
+            info.art.systemIconThumb = raw;
+            info.art.squareThumb = raw;
+            break;
+        }
+    }
     info.overrideTitleHeroes = folder.overrideTitleHeroes && info.art.hasHero;
+    info.sideRailPin = switchu::siderail::holdsTitle(m_sideRail, pseudo);
+    info.memberCount = static_cast<int>(folder.titleCount());
+    info.capacity = static_cast<int>(switchu::folders::maxFolderSlots(folder));
+    info.folderFull = m_folderStore.isFolderFull(folder.id);
     m_folderOptionsCoverTitleId = resolveFolderCoverTitleId(
         folder, preferSingleRowPosters());
 }
@@ -1867,11 +1974,51 @@ void WiiUMenuApp::refreshGameOptionsHeaderIcon(std::uint64_t titleId) {
         if (!std::filesystem::exists(path, ec))
             return false;
         auto texture = std::make_unique<nxui::Texture>();
-        const auto decoded = steamgriddb::artwork::decodeFit(path, 160, 160);
-        if (decoded.rgba.empty()
-            || !texture->loadFromPixels(app().gpu(), app().renderer(),
-                                        decoded.rgba.data(), decoded.width,
-                                        decoded.height))
+        steamgriddb::artwork::CompressedImage compressed;
+        static constexpr int kFit[][2] = {
+            {160, 160}, {192, 192}, {256, 256}, {320, 490},
+            {512, 512}, {720, 720},
+        };
+        for (const auto& box : kFit) {
+            compressed = steamgriddb::artwork::loadCompressedFit(path, box[0], box[1]);
+            if (!compressed.blocks.empty())
+                break;
+        }
+        if (compressed.blocks.empty()) {
+            static constexpr int kFill[][2] = {
+                {640, 360}, {1280, 720}, {720, 1280},
+                {384, 192}, {460, 215}, {512, 512},
+                {264, 600}, {640, 180},
+            };
+            for (const auto& box : kFill) {
+                compressed = steamgriddb::artwork::loadCompressed(
+                    path, box[0], box[1], true);
+                if (!compressed.blocks.empty())
+                    break;
+                compressed = steamgriddb::artwork::loadCompressed(
+                    path, box[0], box[1], false);
+                if (!compressed.blocks.empty())
+                    break;
+            }
+        }
+        steamgriddb::artwork::DecodedImage decoded;
+        if (compressed.blocks.empty()) {
+            decoded = steamgriddb::artwork::decodeFit(path, 160, 160, /*writeCache=*/false);
+            if (decoded.rgba.empty())
+                return false;
+            compressed = steamgriddb::artwork::compressRgba(
+                decoded.rgba.data(), decoded.width, decoded.height);
+            if (!compressed.blocks.empty())
+                steamgriddb::artwork::persistCompressedFit(path, 160, 160, compressed);
+        }
+        const bool uploaded = (!compressed.blocks.empty()
+            && steamgriddb::artwork::uploadCompressedFace(
+                *texture, app().gpu(), app().renderer(), compressed))
+            || (!decoded.rgba.empty()
+                && texture->loadFromPixels(app().gpu(), app().renderer(),
+                                           decoded.rgba.data(), decoded.width,
+                                           decoded.height));
+        if (!uploaded)
             return false;
         m_gameOptionsHeaderIcon = std::move(texture);
         m_gameOptions->setGameIcon(m_gameOptionsHeaderIcon.get());
@@ -1928,7 +2075,7 @@ void WiiUMenuApp::refreshArtworkOptions(std::uint64_t titleId) {
                 fillFolderOptionsInfo(info, *folder, titleId);
                 refreshFolderOptionsHeaderIcon();
                 info.cover = m_folderOptionsHeaderIcon.get();
-                m_folderOptions->setFolder(info);
+                m_folderOptions->refreshArtwork(info.art, info.tileSizeIndex);
                 m_folderOptions->setCoverTexture(m_folderOptionsHeaderIcon.get());
             }
         }
@@ -2201,9 +2348,8 @@ void WiiUMenuApp::clearSteamGridDbArtwork(std::uint64_t titleId, const ArtTarget
                                        app().gpu(), app().renderer(), m_grid->allIcons());
         }
         applyFolderCoversToIcons();
-        if (!isFolderArt
-            && (isSystemArt
-                || switchu::siderail::holdsTitle(m_sideRail, titleId))) {
+        if (isSystemArt
+            || switchu::siderail::holdsTitle(m_sideRail, titleId)) {
             app().gpu().waitIdle();
             m_sideRailTitleIcons.erase(titleId);
             m_sideRailTitleContrastMasks.erase(titleId);
@@ -2653,7 +2799,6 @@ void WiiUMenuApp::syncSteamGridDb() {
                  || result.kind == SteamGridDbManager::ArtworkKind::GridSquare
                  || result.kind == SteamGridDbManager::ArtworkKind::Poster
                  || result.kind == SteamGridDbManager::ArtworkKind::Rail)
-                && !isFolderTitleId(result.titleId)
                 && (switchu::siderail::holdsTitle(m_sideRail, result.titleId)
                     || (switchu::siderail::isSystemTitleId(result.titleId)
                         && switchu::siderail::holdsSystem(
@@ -3052,6 +3197,17 @@ void WiiUMenuApp::createFolderOptions() {
     m_folderOptions->onNavigateSfx([this]() { m_audio.playSfx(Sfx::Navigate); });
     m_folderOptions->onActivateSfx([this]() { m_audio.playSfx(Sfx::Activate); });
     m_folderOptions->onCloseSfx([this]() { m_audio.playSfx(Sfx::ModalHide); });
+    m_folderOptions->onToggleSfx([this](bool on) {
+        m_audio.playSfx(on ? Sfx::ThemeToggle : Sfx::ToggleOff);
+    });
+    m_folderOptions->setRenderContext(&app().gpu(), &app().renderer(), &m_threadPool);
+    m_folderOptions->onTextEntryRequest(
+        [this](const std::string& title, const std::string& guide,
+               const std::string& initial, int maxLength,
+               TabbedOverlayScreen::TextEntryAcceptCb onAccept) {
+            requestTextEntry(title, guide, initial, maxLength, false,
+                             std::move(onAccept));
+        });
     m_folderOptions->onAccessibilityAnnouncement([this](const std::string& text) {
         m_accessibility.announce(text);
     });
@@ -3080,6 +3236,16 @@ void WiiUMenuApp::createFolderOptions() {
     m_folderOptions->onClosed([this]() {
         m_navigator.routeDidClose(switchu::navigation::Route::FolderOptions);
         paceShelfAfterOverlayClose();
+        if (m_folderOptionsMembershipChanged) {
+            m_folderOptionsMembershipChanged = false;
+            saveMenuLayout();
+            if (m_openFolderId == 0) {
+                applyDisplayModel(buildRootFolderModel(),
+                                  folderTitleId(m_folderOptionsId), false);
+            } else {
+                applyDisplayModel(buildOpenFolderModel(m_openFolderId), 0, false);
+            }
+        }
         if (focusTitle(folderTitleId(m_folderOptionsId))) {
             if (auto* focused = m_grid->focusManager().current())
                 focusManager().setFocus(focused);
@@ -6734,6 +6900,9 @@ void WiiUMenuApp::forgetUninstalledTitle(std::uint64_t titleId) {
 
     m_pendingUninstalledIds.insert(titleId);
     m_giftStore.forget(titleId);
+    if (m_titleNameStore.forget(titleId) && !m_titleNameStore.save())
+        DebugLog::log("[title-names] forget save failed");
+    m_catalogTitles.erase(titleId);
 
     m_allApps.erase(std::remove_if(m_allApps.begin(), m_allApps.end(),
         [titleId](const AppEntry& entry) { return entry.titleId == titleId; }),

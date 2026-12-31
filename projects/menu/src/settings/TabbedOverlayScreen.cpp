@@ -31,7 +31,8 @@ static bool isListChromeFree(TabbedOverlayScreen::ItemType type) {
 static float contentRowInsetY(const TabbedOverlayScreen::SettingItem& item) {
     if (item.type == TabbedOverlayScreen::ItemType::Section)
         return 1.f;
-    if (item.type == TabbedOverlayScreen::ItemType::InfoDeck || item.recessedWell)
+    if (item.type == TabbedOverlayScreen::ItemType::InfoDeck
+        || (item.recessedWell && !item.compactRow))
         return item.compactRow ? 2.f : 4.f;
     if (item.type == TabbedOverlayScreen::ItemType::Loading)
         return 8.f;
@@ -43,7 +44,8 @@ static float contentRowInsetY(const TabbedOverlayScreen::SettingItem& item) {
 static float contentRowShrink(const TabbedOverlayScreen::SettingItem& item) {
     if (item.type == TabbedOverlayScreen::ItemType::Section)
         return 2.f;
-    if (item.type == TabbedOverlayScreen::ItemType::InfoDeck || item.recessedWell)
+    if (item.type == TabbedOverlayScreen::ItemType::InfoDeck
+        || (item.recessedWell && !item.compactRow))
         return item.compactRow ? 4.f : 8.f;
     if (item.type == TabbedOverlayScreen::ItemType::Loading)
         return 0.f;
@@ -335,11 +337,13 @@ public:
             }
         }
 
+        // Artwork custom size: well chrome only — inner padding matches other rows.
+        const bool compactArtWell = isWell && compact && !isDeck;
         float insetX = isSection ? 6.f
-            : (isWell ? (compact ? 12.f : 18.f)
+            : (isWell ? (compactArtWell ? 8.f : (compact ? 12.f : 18.f))
                       : (isLoading ? 0.f : (isHalf ? 6.f : (compact ? 8.f : 10.f))));
         float insetY = isSection ? 4.f
-            : (isWell ? (compact ? 8.f : 16.f)
+            : (isWell ? (compactArtWell ? 2.f : (compact ? 8.f : 16.f))
                       : (isLoading ? 0.f : (isHalf ? 3.f : (compact ? 2.f : 4.f))));
         m_content->setRect({
             rect().x + insetX,
@@ -1477,14 +1481,17 @@ void TabbedOverlayScreen::onRender(nxui::Renderer& ren) {
     // Clip the focus ring to the rail / content / panel. Side-rail tabs can
     // scroll the selected row out of view; without a scissor the blue ring
     // keeps drawing above the dialog.
-    if (m_focusArea == FocusArea::Tabs && !useTopTabRail())
-        ren.pushClipRect(tabsRect(p));
-    else if (m_focusArea == FocusArea::Content)
-        ren.pushClipRect(contentRect(p));
-    else
-        ren.pushClipRect(p);
+    ren.pushClipRect(focusCursorClipRect(p));
     m_focusCursor.render(ren);
     ren.popClipRect();
+}
+
+nxui::Rect TabbedOverlayScreen::focusCursorClipRect(const nxui::Rect& panel) const {
+    if (m_focusArea == FocusArea::Tabs && !useTopTabRail())
+        return tabsRect(panel);
+    if (m_focusArea == FocusArea::Content)
+        return contentRect(panel);
+    return panel;
 }
 
 void TabbedOverlayScreen::onContentRender(nxui::Renderer& ren) {
