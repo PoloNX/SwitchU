@@ -1155,8 +1155,16 @@ bool WiiUMenuApp::leaveSplashVisibleIconsReady() const {
     }
     for (int i = begin; i < end; ++i) {
         const auto& icon = icons[static_cast<size_t>(i)];
-        if (!icon || icon->titleId() == 0
-            || icon->entryKind() != GridEntryKind::Application)
+        if (!icon || icon->titleId() == 0)
+            continue;
+        if (icon->entryKind() == GridEntryKind::Folder) {
+            // Folder peeks used to fill only after the splash lifted, so HOME
+            // came back with blank folder tiles for a second or more.
+            if (!frameTapArtSuppressed() && folderTileNeedsArt(i))
+                return false;
+            continue;
+        }
+        if (icon->entryKind() != GridEntryKind::Application)
             continue;
         const std::uint64_t titleId = icon->titleId();
         const bool facePending =
@@ -1205,6 +1213,13 @@ void WiiUMenuApp::updateLeaveSplashHandoff(float dt) {
         // Loads run under opaque Hold; Fade stays upload-free + dt-clamped so
         // the dissolve/punch stays smooth.
         if (m_fastReturnRequested && !leaveSplashVisibleIconsReady()) {
+            // Decode folder peeks under the opaque hold so the reveal is not
+            // a blank Tools tile. Game faces already upload during splash.
+            if (m_grid && m_openFolderId == 0
+                && m_appLayoutMode == AppLayoutMode::Grid
+                && !preferSingleRowPosters()
+                && !frameTapArtSuppressed())
+                warmFolderCoversOnCurrentPage(/*allowColdLoad=*/true);
             m_leaveSplashIconWaitSec += splashDt;
             if (m_leaveSplashIconWaitSec < kLeaveSplashIconWaitMaxSec)
                 return;
@@ -4285,11 +4300,15 @@ void WiiUMenuApp::composeRootPending(std::vector<PendingApp>& apps) {
     for (auto& app : apps) {
         if (app.titleId == 0)
             continue;
-        if (isTitleOnLandscapeHome(app.titleId)) {
+        // Rail pins stay On HOME but are exclusive of the grid. Catalog compose
+        // used to treat them as missing tiles, grow a page, then the root model
+        // stripped them — HOME return always came back with a blank extra page.
+        const bool onRail = switchu::siderail::holdsTitle(m_sideRail, app.titleId);
+        if (isTitleOnLandscapeHome(app.titleId) && !onRail) {
             landAllowed.insert(app.titleId);
             landItemOrder.push_back(app.titleId);
         }
-        if (isTitleOnActiveHome(app.titleId)) {
+        if (isTitleOnActiveHome(app.titleId) && !onRail) {
             const auto gameSize = switchu::widgets::demoteGameTileToFit(
                 gameGridSize(app.titleId, m_appLayoutMode), cols, rows);
             app.widgetColumns = gameSize.columns;
@@ -5709,8 +5728,32 @@ void WiiUMenuApp::startNextGameArtworkDecode() {
     if (m_gameArtworkFuture.valid() || m_gameArtworkDecode || m_gameArtworkReady ||
         m_gameArtworkDecodeQueue.empty())
         return;
-    const std::uint64_t titleId = m_gameArtworkDecodeQueue.front();
-    m_gameArtworkDecodeQueue.erase(m_gameArtworkDecodeQueue.begin());
+    // Visible-page faces jump the neighbour warm queue so a page turn after
+    // HOME is not stuck behind off-screen posters.
+    std::size_t pick = 0;
+    if (m_grid && m_appLayoutMode == AppLayoutMode::Grid) {
+        const int perPage = std::max(1, m_grid->iconsPerPage());
+        const int page = m_grid->currentPage();
+        const int begin = page * perPage;
+        const int end = std::min(m_model.count(), begin + perPage);
+        for (std::size_t q = 0; q < m_gameArtworkDecodeQueue.size(); ++q) {
+            const std::uint64_t queued = m_gameArtworkDecodeQueue[q];
+            bool visible = false;
+            for (int i = begin; i < end; ++i) {
+                if (m_model.at(i).titleId == queued) {
+                    visible = true;
+                    break;
+                }
+            }
+            if (visible) {
+                pick = q;
+                break;
+            }
+        }
+    }
+    const std::uint64_t titleId = m_gameArtworkDecodeQueue[pick];
+    m_gameArtworkDecodeQueue.erase(m_gameArtworkDecodeQueue.begin()
+                                   + static_cast<std::ptrdiff_t>(pick));
     auto state = std::make_shared<GameArtworkDecodeState>();
     state->titleId = titleId;
     const auto size = gameGridSize(titleId, AppLayoutMode::Grid);
@@ -9997,7 +10040,7 @@ void WiiUMenuApp::warmFolderPeeksAroundFocus(int radius) {
 void WiiUMenuApp::warmFolderCoversOnCurrentPage(bool allowColdLoad) {
     if (!m_grid || frameTapArtSuppressed())
         return;
-    if (m_grid->isLayoutMorphing() || leaveSplashActive())
+    if (m_grid->isLayoutMorphing())
         return;
 
     if (preferSingleRowPosters() && m_appLayoutMode == AppLayoutMode::DynamicLine) {
