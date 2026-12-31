@@ -79,6 +79,9 @@ struct FolderStyleDrawArgs {
     bool posterAspect = false;
     /// True when `cover` is the folder's own SteamGridDB poster (single inset).
     bool coverIsFolderPoster = false;
+    /// Custom SGDB face (icon / poster / wide): cover-fit inside chrome, not a
+    /// centered peek-sized icon.
+    bool coverFillFace = false;
     /// True when `cover` is a baked 2×3 peek mosaic (draw into peek content rect).
     bool coverIsPeekComposite = false;
     /// HOME tile span (1×1, 2×1, 2×2, 4×2, 2×3, …) for layout/title scale.
