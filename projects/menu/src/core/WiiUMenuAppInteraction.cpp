@@ -4359,6 +4359,9 @@ void WiiUMenuApp::tickHomeChordShortcutGuards(float dt) {
             return;
         if (m_controllerTest && m_controllerTest->isActive())
             return;
+        if (m_folderOptions && m_folderOptions->isActive()
+            && m_folderOptions->isSoftwareTab())
+            return;
         if (m_settings && m_settings->isScreenSizeAdjusting())
             return;
         if (m_heroCustomize && m_heroCustomize->isActive()
@@ -5931,7 +5934,9 @@ void WiiUMenuApp::handleTouch() {
             if (std::abs(dx) < 20.f && std::abs(dy) < 20.f
                 && m_hintInfoHitRect.width > 1.f
                 && m_hintInfoHitRect.contains(input.touchX(), input.touchY())
-                && !m_hintCapsules.empty()) {
+                && !m_hintCapsules.empty()
+                && !(m_folderOptions && m_folderOptions->isActive()
+                     && m_folderOptions->isSoftwareTab())) {
                 m_config.actionHintsVisible = !m_config.actionHintsVisible;
                 m_config.save();
                 m_audio.playSfx(Sfx::Navigate);
