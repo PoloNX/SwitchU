@@ -162,7 +162,8 @@ private:
     void finishSeekWorkerIfReady();
     void joinSeekWorker();
     bool ensureTrackLoadedUnlocked(int index);
-    void evictLoadedExceptUnlocked(int keepIndex);
+    void evictLoadedExceptUnlocked(int keepIndex, int keepIndex2 = -1);
+    void preloadNextTrackIfPending();
     bool currentTrackFileExistsUnlocked() const;
     bool currentTrackIsMp3Unlocked() const;
     static std::string cleanedFilenameTitle(const std::string& filename);
@@ -196,6 +197,9 @@ private:
     MusicRepeatMode m_repeat = MusicRepeatMode::All;
     bool  m_initialized = false;
     bool  m_suppressFinishedHook = false;
+    // Mixer callback only flags the advance; Mix_LoadMUS runs on the UI thread.
+    std::atomic<bool> m_advanceFromHook{false};
+    bool  m_preloadNextPending = false;
 
     std::mutex m_sfxMutex;
     std::unordered_map<int, Mix_Chunk*> m_sfx;
