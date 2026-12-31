@@ -4138,6 +4138,27 @@ bool WiiUMenuApp::sideRailsShown() const {
     return !m_config.hideSideRails && m_openFolderId == 0;
 }
 
+float WiiUMenuApp::portraitRailBottomY() const {
+    if (!sideRailsShown())
+        return m_homeLayout.sidebarBottomY();
+    float bottom = 0.f;
+    bool any = false;
+    auto consider = [&](const std::vector<std::shared_ptr<AppletButton>>& buttons) {
+        for (const auto& btn : buttons) {
+            if (!btn || !btn->isVisible())
+                continue;
+            const nxui::Rect r = btn->rect();
+            if (r.height < 1.f)
+                continue;
+            bottom = std::max(bottom, r.y + r.height);
+            any = true;
+        }
+    };
+    consider(m_sidebar.leftButtons());
+    consider(m_sidebar.rightButtons());
+    return any ? bottom : m_homeLayout.sidebarBottomY();
+}
+
 void WiiUMenuApp::applySideRailVisibility() {
     const bool show = sideRailsShown();
     if (m_leftSidebar)
@@ -16597,10 +16618,15 @@ nxui::Rect WiiUMenuApp::pageArrowRect(bool left) {
         const float cx = left ? leftGutterMid : rightGutterMid;
 
         // Folders: vertically mid on the plate. Home grid: just under the
-        // centred side-icon columns (not beside them).
-        const float cy = (m_openFolderId != 0)
+        // live side-rail columns so arrows stay aligned as rails grow/shrink.
+        float cy = (m_openFolderId != 0)
             ? contentMidY
-            : (m_homeLayout.sidebarBottomY() + 18.f + kPageArrowH * 0.5f);
+            : (portraitRailBottomY() + 18.f + kPageArrowH * 0.5f);
+        if (m_openFolderId == 0) {
+            const float minCy = portraitRailBottomY() + 8.f + kPageArrowH * 0.5f;
+            const float maxCy = m_homeLayout.pageIndicator().y - 8.f - kPageArrowH * 0.5f;
+            cy = std::max(minCy, std::min(cy, maxCy));
+        }
         return {cx - kPageArrowW * 0.5f, cy - kPageArrowH * 0.5f, kPageArrowW, kPageArrowH};
     }
 
