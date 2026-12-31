@@ -1071,7 +1071,7 @@ bool WiiUMenuApp::commitEditModePlacement() {
 
         const auto heldSize = layoutSlotSpan(m_editHeldTitleId);
         const int columns = std::max(1, m_grid->columns());
-        const int rowsPerPage = std::clamp(m_config.gridRows, 1, 5);
+        const int rowsPerPage = std::max(1, m_grid->rowsPerPage());
         const int perPage = std::max(1, columns * rowsPerPage);
 
         // Resolve on a copy so a refused placement leaves the layout untouched.
@@ -1143,25 +1143,47 @@ bool WiiUMenuApp::commitEditModePlacement() {
             }
         };
 
-        // Always clear tiles under any held-size footprint that covers the
-        // ghost anchor first. A 4x2 moved down only advances its top-left by
-        // one row; without this, layoutDropAnchorFor happily re-fits the tile
-        // into the vacated rows above and never sees the shelf on the row
-        // below (placeAt == from → silent no-op).
-        clearAnchors(collectBlockingAnchors());
+        auto resolvePlaceAt = [&]() {
+            int resolved = layoutDropAnchorFor(slots, target, heldSize);
+            if (resolved == from && target != from) {
+                slots[static_cast<std::size_t>(from)] = m_editHeldTitleId;
+                const int shifted = layoutDropAnchorFor(slots, target, heldSize);
+                slots[static_cast<std::size_t>(from)] = 0;
+                if (shifted >= 0)
+                    resolved = shifted;
+            }
+            return resolved;
+        };
 
-        // Snap held to a legal top-left covering the drop cell (so a 4x2 can
-        // land on a 2x1 that is not itself a valid 4-wide origin). Prefer a
-        // real move over snapping back to `from` when the ghost has moved.
-        int placeAt = layoutDropAnchorFor(slots, target, heldSize);
-        if (placeAt == from && target != from) {
-            // Temporarily occupy from so the search must pick a shifted seat.
-            slots[static_cast<std::size_t>(from)] = m_editHeldTitleId;
-            const int shifted = layoutDropAnchorFor(slots, target, heldSize);
-            slots[static_cast<std::size_t>(from)] = 0;
-            if (shifted >= 0)
-                placeAt = shifted;
+        // Prefer a seat that already fits. Clearing every origin that *could*
+        // cover the drop cell evicted neighbours (2×3 beside a 2×2) even when
+        // the empty cell beside them was a legal landing.
+        int placeAt = resolvePlaceAt();
+        if (placeAt >= 0 && placeAt != from) {
+            slots[static_cast<std::size_t>(placeAt)] = m_editHeldTitleId;
+            detachEditSourceIcon();
+            unbindEditActions();
+            mutableLayoutSlots() = std::move(slots);
+            m_editSourceIndex = placeAt;
+            m_editOriginRootSlot = placeAt;
+            m_layoutDirty = true;
+            DebugLog::log("[edit] place from=%d target=%d placeAt=%d displaced=0 held=%016lX",
+                          from, target, placeAt,
+                          static_cast<unsigned long>(m_editHeldTitleId));
+            applyDisplayModel(buildRootFolderModel(), m_editHeldTitleId, false);
+            reattachEditSourceIcon();
+            if (auto* focused = m_grid->focusManager().current()) {
+                focusManager().setFocus(focused);
+                if (focused->tag() == "glossy_icon")
+                    bindEditActions(static_cast<GlossyIcon*>(focused));
+            }
+            return true;
         }
+
+        // Same-tile nudge (4x2 down one row): only then clear occupants of
+        // covering footprints so the drop is not a silent snap-back.
+        clearAnchors(collectBlockingAnchors());
+        placeAt = resolvePlaceAt();
         if (placeAt < 0)
             return false;
 
@@ -1184,9 +1206,25 @@ bool WiiUMenuApp::commitEditModePlacement() {
         if (placeAt == from && displaced.empty())
             return false;
 
+        const int fromPage = from >= 0 ? (from / perPage) * perPage : -1;
+        const int placePage = placeAt >= 0 ? (placeAt / perPage) * perPage : -1;
+        const bool crossPageMove =
+            fromPage >= 0 && placePage >= 0 && fromPage != placePage;
+        DebugLog::log("[edit] place from=%d(page%d) placeAt=%d(page%d) cross=%d displaced=%zu held=%016lX",
+                      from, from >= 0 ? from / perPage : -1,
+                      placeAt, placeAt >= 0 ? placeAt / perPage : -1,
+                      crossPageMove ? 1 : 0, displaced.size(),
+                      static_cast<unsigned long>(m_editHeldTitleId));
+        for (const auto& [tid, anchor] : displaced) {
+            DebugLog::log("[edit] displace tid=%016lX from=%d",
+                          static_cast<unsigned long>(tid), anchor);
+        }
+
         // Prefer a clean trade: held → placeAt, single displacee → from.
         // Avoids shoving tiles into corners / other pages when a swap works.
-        if (displaced.size() == 1 && from >= 0 && from != placeAt) {
+        // Cross-page: never trade onto the vacated anchor — demoted spans
+        // (2×3→2×2) fit in the hole and evict the shelf tile to the old page.
+        if (displaced.size() == 1 && from >= 0 && from != placeAt && !crossPageMove) {
             const auto otherSize = layoutSlotSpan(displaced.front().first);
             // Tentatively occupy placeAt so the trade target cannot overlap it.
             slots[static_cast<std::size_t>(placeAt)] = m_editHeldTitleId;
@@ -1340,18 +1378,35 @@ bool WiiUMenuApp::commitEditModePlacement() {
                 int best = -1;
                 int bestScore = std::numeric_limits<int>::max();
                 const int homePage = (previous / perPage) * perPage;
-                const int homeEnd = std::min(homePage + perPage,
-                                             static_cast<int>(slots.size()));
-                for (int candidate = homePage; candidate < homeEnd; ++candidate) {
-                    if (!fitsPark(candidate, size))
-                        continue;
-                    // Prefer vacated hole, then closeness to previous seat.
-                    const int score =
-                        (containedInVacated(candidate, size) ? 0 : 10000)
-                        + std::abs(candidate - previous);
-                    if (score < bestScore) {
-                        bestScore = score;
-                        best = candidate;
+                auto scanParkPage = [&](int pageStart, int pageBias) {
+                    const int pageEnd = std::min(pageStart + perPage,
+                                                 static_cast<int>(slots.size()));
+                    for (int candidate = pageStart; candidate < pageEnd;
+                         ++candidate) {
+                        if (!fitsPark(candidate, size))
+                            continue;
+                        const int score =
+                            pageBias
+                            + (containedInVacated(candidate, size) ? 0 : 1000)
+                            + std::abs(candidate - previous);
+                        if (score < bestScore) {
+                            bestScore = score;
+                            best = candidate;
+                        }
+                    }
+                };
+                scanParkPage(homePage, 0);
+                if (best < 0 && vacPage >= 0 && vacPage != homePage)
+                    scanParkPage(vacPage, 20000);
+                if (best < 0) {
+                    const int pageCount =
+                        std::max(1, (static_cast<int>(slots.size()) + perPage - 1)
+                                      / perPage);
+                    for (int pi = 0; pi < pageCount && best < 0; ++pi) {
+                        const int pageStart = pi * perPage;
+                        if (pageStart == vacPage || pageStart == homePage)
+                            continue;
+                        scanParkPage(pageStart, 50000);
                     }
                 }
                 if (best < 0)
@@ -5189,8 +5244,11 @@ void WiiUMenuApp::showFolderContextMenu(std::uint32_t folderId) {
         }
         applyFolderCoversToIcons();
         showFocusedSteamGridDbArtwork(true);
-        if (m_folderOptions && m_folderOptions->isActive())
+        if (m_folderOptions && m_folderOptions->isActive()) {
+            m_folderOptions->refreshArtwork(buildArtworkState(pseudo, sizeIndex),
+                                            sizeIndex);
             focusManager().setFocus(m_folderOptions.get());
+        }
         updateCursor();
     });
     auto applyFolderStyleVisual = [this](int styleIndex) {
