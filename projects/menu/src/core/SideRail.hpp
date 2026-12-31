@@ -7,7 +7,7 @@
 #include <vector>
 
 /// HOME left/right side rails: up to 5 ordered slots per side.
-/// Slots hold system chrome buttons and/or title/forwarder pins.
+/// Slots hold system chrome buttons and/or title, forwarder, or folder pins.
 namespace switchu::siderail {
 
 inline constexpr int kSlotsPerSide = 5;

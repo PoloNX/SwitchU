@@ -85,11 +85,12 @@ ArtTarget adjustTargetForCurrent(int sizeIndex) {
 }
 
 void appendArtworkItems(std::vector<Item>& items, const State& state,
-                        const Callbacks& callbacks, bool iconOnly, bool railOnly) {
+                        const Callbacks& callbacks, bool iconOnly, bool railOnly,
+                        bool includeRail) {
     auto& i18n = nxui::I18n::instance();
     using namespace steamgriddb::slots;
 
-    if (railOnly) {
+    auto appendRailRow = [&]() {
         Item rail;
         rail.label = i18n.tr("siderail.artwork", "Side rail");
         rail.description = state.hasRail || state.hasRailPresentation
@@ -107,8 +108,14 @@ void appendArtworkItems(std::vector<Item>& items, const State& state,
         applyChips(rail, canEdit, canClear);
         bindTarget(rail, {ArtworkKind::Rail, 0, 0}, callbacks);
         items.push_back(std::move(rail));
+    };
+
+    if (railOnly) {
+        appendRailRow();
         return;
     }
+    if (includeRail)
+        appendRailRow();
 
     const TileSpan current = spanForSizeIndex(state.currentSizeIndex);
     const ArtFamily family = familyForSpan(current.cols, current.rows);

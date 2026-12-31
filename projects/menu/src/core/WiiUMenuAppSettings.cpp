@@ -1946,6 +1946,7 @@ void WiiUMenuApp::fillFolderOptionsInfo(FolderOptionsScreen::FolderInfo& info,
         }
     }
     info.overrideTitleHeroes = folder.overrideTitleHeroes && info.art.hasHero;
+    info.sideRailPin = switchu::siderail::holdsTitle(m_sideRail, pseudo);
     m_folderOptionsCoverTitleId = resolveFolderCoverTitleId(
         folder, preferSingleRowPosters());
 }
@@ -2344,9 +2345,8 @@ void WiiUMenuApp::clearSteamGridDbArtwork(std::uint64_t titleId, const ArtTarget
                                        app().gpu(), app().renderer(), m_grid->allIcons());
         }
         applyFolderCoversToIcons();
-        if (!isFolderArt
-            && (isSystemArt
-                || switchu::siderail::holdsTitle(m_sideRail, titleId))) {
+        if (isSystemArt
+            || switchu::siderail::holdsTitle(m_sideRail, titleId)) {
             app().gpu().waitIdle();
             m_sideRailTitleIcons.erase(titleId);
             m_sideRailTitleContrastMasks.erase(titleId);
@@ -2796,7 +2796,6 @@ void WiiUMenuApp::syncSteamGridDb() {
                  || result.kind == SteamGridDbManager::ArtworkKind::GridSquare
                  || result.kind == SteamGridDbManager::ArtworkKind::Poster
                  || result.kind == SteamGridDbManager::ArtworkKind::Rail)
-                && !isFolderTitleId(result.titleId)
                 && (switchu::siderail::holdsTitle(m_sideRail, result.titleId)
                     || (switchu::siderail::isSystemTitleId(result.titleId)
                         && switchu::siderail::holdsSystem(
