@@ -2050,6 +2050,11 @@ void QuickSettingsOverlay::setFrameTapLiteEngaged(bool engaged) {
     m_frameTapLiteEngaged = engaged;
 }
 
+void QuickSettingsOverlay::warmupIcons(nxui::Renderer& ren) {
+    ensureMusicControlIcons(ren);
+    ensureToggleIcons(ren);
+}
+
 void QuickSettingsOverlay::show() {
     m_active = true;
     m_animating = true;
