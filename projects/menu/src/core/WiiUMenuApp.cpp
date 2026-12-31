@@ -6900,6 +6900,9 @@ void WiiUMenuApp::renameFolder(std::uint32_t folderId) {
                 m_folderHeaderLabel->setText(name);
             else
                 applyDisplayModel(buildRootFolderModel(), folderTitleId(folderId), false);
+            if (m_folderOptions && m_folderOptions->isActive()
+                && m_folderOptionsId == folderId)
+                m_folderOptions->setFolderName(name);
         });
 }
 
@@ -6920,6 +6923,11 @@ void WiiUMenuApp::renameTitle(std::uint64_t titleId) {
                 return;
             }
             applyTitleDisplayName(titleId);
+            if (m_gameOptions && m_gameOptions->isActive()
+                && m_gameOptionsTitleId == titleId) {
+                const std::string shown = displayTitleFor(titleId, catalog);
+                m_gameOptions->setDisplayName(shown);
+            }
             m_audio.playSfx(Sfx::ConfirmPositive);
         });
 }

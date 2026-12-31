@@ -5,6 +5,7 @@
 #include <nxui/core/Texture.hpp>
 #include <algorithm>
 #include <cstdint>
+#include <string>
 #include <vector>
 
 class GameOptionsScreen final : public TabbedOverlayScreen {
@@ -64,6 +65,7 @@ public:
     GameOptionsScreen();
 
     void setGame(const GameInfo& info);
+    void setDisplayName(std::string name) { m_game.name = std::move(name); }
     void setGameIcon(nxui::Texture* icon) { m_game.icon = icon; }
     /// Rebuild Artwork rows (thumbnails, override / crop presence).
     void refreshArtwork(const settings::artwork::State& art);
