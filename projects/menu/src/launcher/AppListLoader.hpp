@@ -58,9 +58,12 @@ public:
         m_pendingTransform = std::move(transform);
     }
     void setPrefetchIcons(bool enabled) { m_prefetchIcons = enabled; }
+    /// Fast HOME return: trust applist.bin; do not open .meta per title during convert.
+    void setLeanCatalog(bool enabled) { m_leanCatalog = enabled; }
 
 private:
-    static void fetchApps(std::vector<PendingApp>& output, bool prefetchIcons);
+    static void fetchApps(std::vector<PendingApp>& output, bool prefetchIcons,
+                          bool leanCatalog);
 
     struct AsyncLoadState {
         std::vector<PendingApp> pending;
@@ -72,4 +75,5 @@ private:
     std::shared_ptr<AsyncLoadState> m_asyncState;
     PendingTransform        m_pendingTransform;
     bool                    m_prefetchIcons = true;
+    bool                    m_leanCatalog = false;
 };
