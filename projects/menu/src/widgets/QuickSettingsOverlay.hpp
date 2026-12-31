@@ -124,6 +124,8 @@ public:
 
     void show();
     void hide();
+    // Load transport/toggle glyphs before the first visible frame.
+    void warmupIcons(nxui::Renderer& ren);
     bool isActive() const { return m_active || m_animating; }
     bool isFullyVisible() const { return m_active && !m_animating; }
     bool isPlaylistOpen() const { return m_playlistOpen; }
