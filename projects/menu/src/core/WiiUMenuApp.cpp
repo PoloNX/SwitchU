@@ -1961,7 +1961,7 @@ void WiiUMenuApp::applyHomeOrientationState(bool saveConfig) {
     wireProfileLockNavigation();
 
     // Open folders use a different grid (and glass panel) per orientation —
-    // rebuild the model + chrome so portrait 3×N / landscape N×M don't stick.
+    // rebuild the model + chrome so portrait transpose / landscape N×M don't stick.
     // HOME must rebuild too: tile spans demote to the active grid (transpose +
     // fit), and reconfigureLayout alone keeps stale widgetColumns from the
     // previous orientation (overlaps / off-screen large tiles).
@@ -2847,6 +2847,8 @@ void WiiUMenuApp::showHomeLayoutMenu() {
         return;
     auto& i18n = nxui::I18n::instance();
     const bool line = m_appLayoutMode == AppLayoutMode::DynamicLine;
+    const bool inFolder = m_openFolderId != 0;
+    const auto* openFolder = inFolder ? m_folderStore.find(m_openFolderId) : nullptr;
     std::vector<HomeLayoutMenu::Item> items;
     {
         HomeLayoutMenu::Item it;
@@ -2940,7 +2942,7 @@ void WiiUMenuApp::showHomeLayoutMenu() {
         };
         items.push_back(std::move(it));
     }
-    {
+    if (!inFolder) {
         HomeLayoutMenu::Item it;
         it.kind = HomeLayoutMenu::Kind::Toggle;
         it.label = i18n.tr("clock.rail_pack_tint", "Side rail pack tint");
@@ -2956,7 +2958,7 @@ void WiiUMenuApp::showHomeLayoutMenu() {
         };
         items.push_back(std::move(it));
     }
-    {
+    if (!inFolder) {
         HomeLayoutMenu::Item it;
         it.kind = HomeLayoutMenu::Kind::Toggle;
         it.label = i18n.tr("clock.hide_siderails", "Hide Siderails");
@@ -2988,29 +2990,47 @@ void WiiUMenuApp::showHomeLayoutMenu() {
             it.kind = HomeLayoutMenu::Kind::DualStepper;
             it.label = i18n.tr("clock.columns", "Columns");
             it.label2 = i18n.tr("clock.rows", "Rows");
-            it.intVal = std::clamp(m_config.gridColumns, 1, 8);
             it.intMin = 1;
             it.intMax = 8;
-            it.intVal2 = std::clamp(m_config.gridRows, 1, 5);
             it.intMin2 = 1;
             it.intMax2 = 5;
-            it.onChange = [this](HomeLayoutMenu::Item& self) {
-                const int cols = std::clamp(self.intVal, 1, 8);
-                const int rows = std::clamp(self.intVal2, 1, 5);
-                self.intVal = cols;
-                self.intVal2 = rows;
-                if (m_config.gridColumns == cols && m_config.gridRows == rows)
-                    return;
-                m_config.gridColumns = cols;
-                m_config.gridRows = rows;
-                if (m_themeShop)
-                    m_themeShop->setGridLayoutState(m_config.gridColumns, m_config.gridRows);
-                if (m_settings)
-                    m_settings->setGridLayoutState(m_config.gridColumns, m_config.gridRows);
-                reflowHomeGrid();
-                m_config.save();
-                restoreHomeLayoutMenuFocus();
-            };
+            if (inFolder && openFolder) {
+                it.intVal = switchu::folders::clampFolderGridColumns(openFolder->gridColumns);
+                it.intVal2 = switchu::folders::clampFolderGridRows(openFolder->gridRows);
+                it.onChange = [this](HomeLayoutMenu::Item& self) {
+                    const int cols = switchu::folders::clampFolderGridColumns(self.intVal);
+                    const int rows = switchu::folders::clampFolderGridRows(self.intVal2);
+                    self.intVal = cols;
+                    self.intVal2 = rows;
+                    if (!applyFolderGridLayout(m_openFolderId, cols, rows)) {
+                        const auto stored = folderGridDimensions(m_openFolderId);
+                        self.intVal = stored.first;
+                        self.intVal2 = stored.second;
+                        return;
+                    }
+                    restoreHomeLayoutMenuFocus();
+                };
+            } else {
+                it.intVal = std::clamp(m_config.gridColumns, 1, 8);
+                it.intVal2 = std::clamp(m_config.gridRows, 1, 5);
+                it.onChange = [this](HomeLayoutMenu::Item& self) {
+                    const int cols = std::clamp(self.intVal, 1, 8);
+                    const int rows = std::clamp(self.intVal2, 1, 5);
+                    self.intVal = cols;
+                    self.intVal2 = rows;
+                    if (m_config.gridColumns == cols && m_config.gridRows == rows)
+                        return;
+                    m_config.gridColumns = cols;
+                    m_config.gridRows = rows;
+                    if (m_themeShop)
+                        m_themeShop->setGridLayoutState(m_config.gridColumns, m_config.gridRows);
+                    if (m_settings)
+                        m_settings->setGridLayoutState(m_config.gridColumns, m_config.gridRows);
+                    reflowHomeGrid();
+                    m_config.save();
+                    restoreHomeLayoutMenuFocus();
+                };
+            }
             items.push_back(std::move(it));
         }
     } else {
@@ -3068,8 +3088,8 @@ void WiiUMenuApp::showHomeLayoutMenu() {
         items.push_back(std::move(logo));
     }
 
-    // Hidden system buttons — same well in grid and single-row (A launch, Plus options).
-    {
+    // Hidden system buttons — HOME only. Folders already hide the rails.
+    if (!inFolder) {
         HomeLayoutMenu::Item row;
         row.kind = HomeLayoutMenu::Kind::IconRow;
         row.label = m_config.hideSideRails
@@ -3101,9 +3121,14 @@ void WiiUMenuApp::showHomeLayoutMenu() {
 
     if (!m_homeLayoutMenu->isActive())
         m_homeLayoutMenuReturnFocus = focusManager().current();
-    const std::string title = line
+    std::string title = line
         ? i18n.tr("clock.menu_line", "Single-row view")
         : i18n.tr("clock.menu_grid", "Grid view");
+    if (inFolder) {
+        title = (openFolder && !openFolder->name.empty())
+            ? openFolder->name
+            : i18n.tr("clock.menu_folder", "Folder");
+    }
     // Rebuilds (Hide Siderails updates the system-button well) keep the cursor
     // on the option that changed, the same way Columns/Rows reflow does.
     if (m_homeLayoutMenu->isActive())
@@ -3390,7 +3415,7 @@ WiiUMenuApp::GridLayoutMetrics WiiUMenuApp::computeGridLayoutMetrics() const {
 WiiUMenuApp::GridLayoutMetrics WiiUMenuApp::computeGridLayoutMetrics(int cols,
                                                                       int rows) const {
     cols = std::clamp(cols, 1, 8);
-    // Folders in portrait can be 4×6 (Large); HOME stays ≤5 via activeGridRows.
+    // Portrait folder/HOME grids can be taller than landscape rows (transpose).
     rows = std::clamp(rows, 1, 8);
 
     const float baseGridW = cols * kGridBaseCellW + (cols - 1) * kGridBasePadX;
@@ -3425,26 +3450,58 @@ WiiUMenuApp::GridLayoutMetrics WiiUMenuApp::computeGridLayoutMetrics(int cols,
 
 std::pair<int, int> WiiUMenuApp::folderGridDimensions(std::uint32_t folderId) const {
     const auto* folder = m_folderStore.find(folderId);
-    const int size = folder ? std::clamp(folder->sizeIndex, 0, 2) : 1;
-    switch (size) {
-        case 0: return {4, 2};
-        case 2: return {6, 4};
-        default: return {5, 3};
+    if (!folder) {
+        return {switchu::folders::kDefaultFolderGridColumns,
+                switchu::folders::kDefaultFolderGridRows};
     }
+    return {switchu::folders::clampFolderGridColumns(folder->gridColumns),
+            switchu::folders::clampFolderGridRows(folder->gridRows)};
 }
 
 std::pair<int, int> WiiUMenuApp::folderViewDimensions(std::uint32_t folderId) const {
     const auto stored = folderGridDimensions(folderId);
     if (!m_homeLayout.isPortrait())
         return stored;
-    // Landscape 4×2 / 5×3 / 6×4. Large (24 tiles) was 3×8 — too chunky in
-    // portrait; use 4×6. Small/Medium stay 3×N.
-    if (stored.first == 6 && stored.second == 4)
-        return {4, 6};
-    const int tiles = std::max(1, stored.first * stored.second);
-    constexpr int kPortraitCols = 3;
-    const int rows = std::max(2, (tiles + kPortraitCols - 1) / kPortraitCols);
-    return {kPortraitCols, rows};
+    // Same transpose as HOME: swap when landscape is wider than tall so the
+    // page keeps the same slot count across Flip-Grip.
+    if (stored.first > stored.second)
+        return {stored.second, stored.first};
+    return stored;
+}
+
+bool WiiUMenuApp::applyFolderGridLayout(std::uint32_t folderId, int columns, int rows) {
+    const auto* before = m_folderStore.find(folderId);
+    if (!before)
+        return false;
+    columns = switchu::folders::clampFolderGridColumns(columns);
+    rows = switchu::folders::clampFolderGridRows(rows);
+    if (before->gridColumns == columns && before->gridRows == rows)
+        return true;
+    if (!m_folderStore.setGridLayout(folderId, columns, rows)) {
+        auto& i18n = nxui::I18n::instance();
+        m_dialog->show(i18n.tr("folder.error_title", "Folder error"),
+                       i18n.tr("folder.grid_too_small",
+                               "That grid would need more than 8 pages for this folder's titles."),
+                       {{i18n.tr("button.ok", "OK"), {}, true}});
+        focusManager().setFocus(m_dialog.get());
+        return false;
+    }
+    if (!saveFoldersOrReport("folder_grid"))
+        return false;
+    if (m_openFolderId == folderId && m_grid) {
+        std::uint64_t focused = 0;
+        if (auto* current = m_grid->focusManager().current();
+            current && current->tag() == "glossy_icon")
+            focused = static_cast<GlossyIcon*>(current)->titleId();
+        reflowHomeShell();
+        applyDisplayModel(buildOpenFolderModel(folderId), focused, false, {}, true);
+        refreshOpenFolderChrome();
+        configureDynamicLineNavigation();
+        syncPageIndicator();
+        if (focused != 0)
+            focusTitle(focused);
+    }
+    return true;
 }
 
 void WiiUMenuApp::reflowHomeGrid() {

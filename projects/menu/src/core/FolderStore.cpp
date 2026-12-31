@@ -110,12 +110,21 @@ bool FolderStore::load() {
                         folder.id % static_cast<std::uint32_t>(kFolderColorCount))),
                     0, kFolderColorMaxIndex);
                 folder.sizeIndex = std::clamp(item.value("size", 1), 0, 2);
+                if (item.contains("columns") && item.contains("rows")) {
+                    folder.gridColumns = clampFolderGridColumns(item.value("columns", kDefaultFolderGridColumns));
+                    folder.gridRows = clampFolderGridRows(item.value("rows", kDefaultFolderGridRows));
+                } else {
+                    folderGridFromSizeIndex(folder.sizeIndex, folder.gridColumns, folder.gridRows);
+                }
+                folder.sizeIndex = nearestFolderSizeIndex(folder.gridColumns, folder.gridRows);
                 folder.pageCount = std::clamp(item.value("pages", 1), 1, kMaxFolderPages);
                 folder.overrideTitleHeroes = item.value("overrideTitleHeroes", false);
             } catch (...) {
                 folder.colorIndex = static_cast<int>(
                     folder.id % static_cast<std::uint32_t>(kFolderColorCount));
                 folder.sizeIndex = 1;
+                folder.gridColumns = kDefaultFolderGridColumns;
+                folder.gridRows = kDefaultFolderGridRows;
                 folder.pageCount = 1;
                 folder.overrideTitleHeroes = false;
             }
@@ -178,7 +187,9 @@ bool FolderStore::save() const {
         item["id"] = folder.id;
         item["name"] = folder.name;
         item["color"] = folder.colorIndex;
-        item["size"] = folder.sizeIndex;
+        item["size"] = nearestFolderSizeIndex(folder.gridColumns, folder.gridRows);
+        item["columns"] = clampFolderGridColumns(folder.gridColumns);
+        item["rows"] = clampFolderGridRows(folder.gridRows);
         item["pages"] = folder.pageCount;
         if (folder.overrideTitleHeroes)
             item["overrideTitleHeroes"] = true;
@@ -287,6 +298,8 @@ std::uint32_t FolderStore::create(std::string name) {
     folder.colorIndex = static_cast<int>(
         id % static_cast<std::uint32_t>(kFolderColorCount));
     folder.sizeIndex = 1;
+    folder.gridColumns = kDefaultFolderGridColumns;
+    folder.gridRows = kDefaultFolderGridRows;
     m_folders.push_back(std::move(folder));
     return id;
 }
@@ -332,7 +345,7 @@ bool FolderStore::addTitle(std::uint32_t folderId, std::uint64_t titleId) {
         return true;
     auto hole = std::find(folder->titleIds.begin(), folder->titleIds.end(), 0ULL);
     if (hole == folder->titleIds.end() &&
-        folder->titleIds.size() >= maxFolderSlots(folder->sizeIndex))
+        folder->titleIds.size() >= maxFolderSlots(*folder))
         return false;
     if (hole != folder->titleIds.end())
         *hole = titleId;
@@ -349,7 +362,7 @@ bool FolderStore::placeTitle(std::uint32_t folderId, std::uint64_t titleId,
     if (!target)
         return false;
 
-    const std::size_t maximum = maxFolderSlots(target->sizeIndex);
+    const std::size_t maximum = maxFolderSlots(*target);
     if (index >= maximum)
         return false;
 
@@ -464,13 +477,42 @@ bool FolderStore::setColorIndex(std::uint32_t folderId, int colorIndex) {
 }
 
 bool FolderStore::setSizeIndex(std::uint32_t folderId, int sizeIndex) {
+    int columns = kDefaultFolderGridColumns;
+    int rows = kDefaultFolderGridRows;
+    folderGridFromSizeIndex(sizeIndex, columns, rows);
+    return setGridLayout(folderId, columns, rows);
+}
+
+bool FolderStore::setGridLayout(std::uint32_t folderId, int columns, int rows) {
     Folder* folder = find(folderId);
     if (!folder)
         return false;
-    const int clamped = std::clamp(sizeIndex, 0, 2);
-    if (folder->titleIds.size() > maxFolderSlots(clamped))
+    const int nextColumns = clampFolderGridColumns(columns);
+    const int nextRows = clampFolderGridRows(rows);
+    Folder preview = *folder;
+    preview.gridColumns = nextColumns;
+    preview.gridRows = nextRows;
+    // A full page is allowed to shrink: leftover slots reflow onto later pages.
+    // Refuse only when the last occupied slot would fall past the 8-page cap.
+    if (folderOccupiedSpan(*folder) > maxFolderSlots(preview))
         return false;
-    folder->sizeIndex = clamped;
+
+    folder->gridColumns = nextColumns;
+    folder->gridRows = nextRows;
+    folder->sizeIndex = nearestFolderSizeIndex(nextColumns, nextRows);
+
+    const std::size_t maxSlots = maxFolderSlots(*folder);
+    if (folder->titleIds.size() > maxSlots)
+        folder->titleIds.resize(maxSlots);
+
+    const std::size_t newPerPage = folderSlotsPerPage(*folder);
+    const std::size_t spannedSlots = std::max(folder->titleIds.size(),
+                                              folderOccupiedSpan(*folder));
+    int pages = 1;
+    if (newPerPage > 0) {
+        pages = static_cast<int>((std::min(spannedSlots, maxSlots) + newPerPage - 1) / newPerPage);
+    }
+    folder->pageCount = std::clamp(std::max(pages, 1), 1, kMaxFolderPages);
     return true;
 }
 
@@ -509,7 +551,7 @@ bool FolderStore::isFolderFull(std::uint32_t folderId) const {
         return true;
     const auto hole = std::find(folder->titleIds.begin(), folder->titleIds.end(), 0ULL);
     return hole == folder->titleIds.end() &&
-           folder->titleIds.size() >= maxFolderSlots(folder->sizeIndex);
+           folder->titleIds.size() >= maxFolderSlots(*folder);
 }
 
 std::uint32_t FolderStore::folderForTitle(std::uint64_t titleId) const {
