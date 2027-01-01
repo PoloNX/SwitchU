@@ -42,11 +42,16 @@ bool Renderer::initialize() {
     return true;
 }
 
+void Renderer::setTextureGrayscale(float amount) {
+    m_textureGrayscale = std::clamp(amount, 0.f, 1.f);
+}
+
 void Renderer::beginFrame() {
     m_vtxCount = 0;
     m_vtxBatchStart = 0;
     m_curTexSlot = -1;
     m_texturing  = false;
+    m_textureGrayscale = 0.f;
     m_boundTex = nullptr;
     m_clipStack.clear();
 

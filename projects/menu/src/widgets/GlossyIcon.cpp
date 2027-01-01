@@ -71,6 +71,20 @@ bool hasStillImageExtension(std::string path) {
     return path.ends_with(".png") || path.ends_with(".jpg") || path.ends_with(".jpeg");
 }
 
+struct TextureGrayscaleGuard {
+    nxui::Renderer& ren;
+    bool active;
+    TextureGrayscaleGuard(nxui::Renderer& renderer, bool on)
+        : ren(renderer), active(on) {
+        if (active)
+            ren.setTextureGrayscale(1.f);
+    }
+    ~TextureGrayscaleGuard() {
+        if (active)
+            ren.setTextureGrayscale(0.f);
+    }
+};
+
 bool hasWebpExtension(std::string path) {
     std::transform(path.begin(), path.end(), path.begin(),
                    [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
@@ -1273,7 +1287,18 @@ void GlossyIcon::onRender(nxui::Renderer& ren) {
     }
 }
 
+nxui::Color GlossyIcon::faceTint(float alphaScale) const {
+    nxui::Color tint = nxui::Color::white().withAlpha(m_opacity * alphaScale);
+    if (m_notLaunchable) {
+        tint.r = 0.80f;
+        tint.g = 0.80f;
+        tint.b = 0.80f;
+    }
+    return tint;
+}
+
 void GlossyIcon::onContentRender(nxui::Renderer& ren) {
+    TextureGrayscaleGuard grayGuard(ren, m_notLaunchable && !m_gifted);
     float s = scale();
     float rad = cornerRadius();
 
@@ -1779,7 +1804,7 @@ void GlossyIcon::onContentRender(nxui::Renderer& ren) {
             // Cover-fit so poster/icon aspect is never stretched into the cell.
             ren.drawTextureSubRounded(
                 face, centeredCoverSource(*face, card), card,
-                contentRadius, nxui::Color::white().withAlpha(m_opacity));
+                contentRadius, faceTint());
         } else {
             ren.drawRoundedRect(card,
                 m_loadingColor.withAlpha(0.18f * m_opacity), contentRadius);
@@ -1795,7 +1820,7 @@ void GlossyIcon::onContentRender(nxui::Renderer& ren) {
         if (m_wideGameHero && m_wideGameHero->valid()) {
             ren.drawTextureSubRounded(
                 m_wideGameHero, centeredCoverSource(*m_wideGameHero, card), card,
-                contentRadius, nxui::Color::white().withAlpha(m_opacity));
+                contentRadius, faceTint());
         } else {
             // Never fall back to m_tex here — IconStreamer often holds the tall
             // Poster (or square icon) which cover-fits as a wrong flash while
@@ -1817,8 +1842,7 @@ void GlossyIcon::onContentRender(nxui::Renderer& ren) {
             } else {
                 logoRect.width = logoArea.height * aspect;
             }
-            ren.drawTexture(m_wideGameLogo, logoRect,
-                            nxui::Color::white().withAlpha(0.98f * m_opacity));
+            ren.drawTexture(m_wideGameLogo, logoRect, faceTint(0.98f));
         } else if (m_font && !m_title.empty()
                    && !(m_wideGameHero && m_wideGameHero->valid())
                    && !(m_tex && m_tex->valid())) {
@@ -1870,7 +1894,7 @@ void GlossyIcon::onContentRender(nxui::Renderer& ren) {
         const float contentRadius = std::max(8.f, rad - 5.f);
         ren.drawTextureSubRounded(
             m_tex, centeredCoverSource(*m_tex, card), card,
-            contentRadius, nxui::Color::white().withAlpha(m_opacity));
+            contentRadius, faceTint());
         return;
     }
 
@@ -1892,11 +1916,5 @@ void GlossyIcon::onContentRender(nxui::Renderer& ren) {
             texRect.width = w;
         }
     }
-    nxui::Color iconTint = nxui::Color::white().withAlpha(m_opacity);
-    if (m_notLaunchable) {
-        iconTint.r = 0.80f;
-        iconTint.g = 0.80f;
-        iconTint.b = 0.80f;
-    }
-    ren.drawTextureRounded(m_tex, texRect, rad - 3.f, iconTint);
+    ren.drawTextureRounded(m_tex, texRect, rad - 3.f, faceTint());
 }

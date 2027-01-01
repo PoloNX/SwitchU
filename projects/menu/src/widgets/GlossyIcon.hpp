@@ -54,6 +54,7 @@ public:
 
     void setNotLaunchable(bool nl)  { m_notLaunchable = nl; }
     bool isNotLaunchable() const    { return m_notLaunchable; }
+    nxui::Color faceTint(float alphaScale = 1.f) const;
     // 3DS-style wrap: draw a gift face instead of title art (always 1×1).
     void setGifted(bool gifted) { m_gifted = gifted; }
     bool isGifted() const { return m_gifted; }
