@@ -7458,6 +7458,8 @@ void WiiUMenuApp::requestOpenFolder(std::uint32_t folderId, std::uint64_t focusT
     m_requestedFolderId = folderId;
     m_folderOpenFocusTitleId = focusTitleId;
     m_folderCaptureRequested = true;
+    steamgriddb::artwork::noteCacheActivity();
+    steamgriddb::artwork::setCompressedWritesPaused(true);
     m_folderCaptureReady = false;
     m_folderZoomOriginRect = folderTileRect(folderId);
     if (m_cursor) m_cursor->setVisible(false);
@@ -15974,6 +15976,26 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
 
     if (m_editMode && m_editGhostIcon)
         m_editGhostIcon->update(dt);
+
+    // Keep BC7 sidecar writes off the SD while HOME is still filling the
+    // visible shelf, a folder is opening, or the return splash is up.
+    bool cacheWritesPaused = leaveSplashActive()
+        || m_deferredInitialAssetFrames > 0
+        || m_folderCaptureRequested
+        || m_folderCaptureReady
+        || m_openFolderId != 0;
+    if (!cacheWritesPaused && m_grid) {
+        int page = 0, pageSize = 1;
+        if (m_appLayoutMode == AppLayoutMode::DynamicLine) {
+            page = std::max(0, m_grid->focusedGlobalIndex());
+            pageSize = 1;
+        } else {
+            page = m_grid->currentPage();
+            pageSize = std::max(1, m_grid->iconsPerPage());
+        }
+        cacheWritesPaused = m_iconStreamer.needsVisibleLoads(page, pageSize);
+    }
+    steamgriddb::artwork::setCompressedWritesPaused(cacheWritesPaused);
 }
 
 // Legend entries for the current screen, plus the always-visible R3 "Info" chip.
