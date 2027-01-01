@@ -517,7 +517,8 @@ bool cachedArtPresent(std::uint64_t titleId, std::uint8_t bit, PathFn pathFn) {
         if (switchu::return_snapshot::active())
             return switchu::return_snapshot::fileStamp(path) != 0;
         std::error_code ec;
-        return std::filesystem::exists(path, ec);
+        return std::filesystem::is_regular_file(path, ec)
+            && std::filesystem::file_size(path, ec) > 0;
     });
 }
 
@@ -713,6 +714,10 @@ bool probeGameHasArtwork(const std::string& apiKey, long long gameId,
 }
 
 } // namespace
+
+void SteamGridDbManager::invalidateArtPresence() {
+    invalidatePosterPresence();
+}
 
 SteamGridDbManager::~SteamGridDbManager() {
     cancelAndWait();

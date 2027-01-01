@@ -51,6 +51,8 @@ public:
     void onUiLanguageChange(StringCb cb) { m_uiLanguageCb = std::move(cb); }
     void onClockUse12HourChange(BoolCb cb) { m_clockUse12HourCb = std::move(cb); }
     void onFastCloseSoftwareChange(BoolCb cb) { m_fastCloseSoftwareCb = std::move(cb); }
+    void onUnifiedCartridgeTileChange(BoolCb cb) { m_unifiedCartridgeTileCb = std::move(cb); }
+    void onCartridgeAutoArtworkChange(BoolCb cb) { m_cartridgeAutoArtworkCb = std::move(cb); }
     void onWebClockSyncChange(BoolCb cb) { m_webClockSyncCb = std::move(cb); }
     void onCheckForUpdatesChange(BoolCb cb) { m_checkForUpdatesCb = std::move(cb); }
     using DismissUpdateCb = std::function<void(const std::string& version)>;
@@ -134,6 +136,12 @@ public:
     }
     void setFastCloseSoftwareState(bool enabled) {
         m_fastCloseSoftware = enabled;
+    }
+    void setUnifiedCartridgeTileState(bool enabled) {
+        m_unifiedCartridgeTile = enabled;
+    }
+    void setCartridgeAutoArtworkState(bool enabled) {
+        m_cartridgeAutoArtwork = enabled;
     }
     void setWebClockSyncState(bool enabled) {
         m_webClockSyncEnabled = enabled;
@@ -237,6 +245,8 @@ private:
     StringCb m_uiLanguageCb;
     BoolCb m_clockUse12HourCb;
     BoolCb m_fastCloseSoftwareCb;
+    BoolCb m_unifiedCartridgeTileCb;
+    BoolCb m_cartridgeAutoArtworkCb;
     BoolCb m_webClockSyncCb;
     BoolCb m_checkForUpdatesCb;
     DismissUpdateCb m_dismissUpdateCb;
@@ -280,6 +290,8 @@ private:
     std::string m_uiLanguageOverride = "auto";
     bool m_clockUse12Hour = false;
     bool m_fastCloseSoftware = true;
+    bool m_unifiedCartridgeTile = false;
+    bool m_cartridgeAutoArtwork = true;
     bool m_webClockSyncEnabled = false;
     bool m_checkForUpdatesEnabled = true;
     std::string m_dismissedUpdateVersion;

@@ -84,6 +84,12 @@ struct AppConfig {
     // Close Software without leaving HOME. On by default. Turn off for the
     // safer path that exits the menu first, if fast close freezes on a setup.
     bool  fastCloseSoftware = true;
+    // One HOME tile for the cartridge slot instead of a tile per ejected cart.
+    bool  unifiedCartridgeTile = false;
+    // When a cart is inserted and SteamGridDB is on, fetch the missing-art-scan kinds.
+    bool  cartridgeAutoArtwork = true;
+    // Empty unified cartridge tile uses default/custom art. Off keeps the blank slot.
+    bool  cartridgeEmptyArt = true;
     // 0 = current tile zoom, 1 = expand: fade the tile border and open the crop
     // into the source image. Default keeps the current launch.
     int   launchAnimationStyle = 0;

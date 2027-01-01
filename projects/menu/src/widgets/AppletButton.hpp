@@ -75,6 +75,8 @@ public:
                          nxui::VoidCallback onBurst = {});
     bool isGiftUnwrapping() const { return m_giftUnwrapActive; }
     void completeGiftUnwrapNow();
+    void startCartridgeFaceSwap(nxui::Texture* from, bool insert);
+    bool cartridgeFaceSwapActive() const { return m_cartridgeSwapActive; }
 
 protected:
     void onRender(nxui::Renderer& ren) override;
@@ -129,4 +131,12 @@ private:
         nxui::Color color{1.f, 1.f, 1.f, 1.f};
     };
     std::vector<GiftParticle> m_giftParticles;
+
+    bool           m_cartridgeSwapActive = false;
+    bool           m_cartridgeSwapInsert = true;
+    float          m_cartridgeSwapT = 0.f;
+    nxui::Texture* m_cartridgeSwapFrom = nullptr;
+    float cartridgeSwapEase() const;
+    void drawCartridgeSwapOutgoing(nxui::Renderer& ren, const nxui::Rect& iconRect,
+                                   float iconCorner);
 };

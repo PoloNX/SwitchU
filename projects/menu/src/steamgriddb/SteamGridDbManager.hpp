@@ -140,6 +140,8 @@ public:
     static bool hasGridWide(std::uint64_t titleId);
     static bool hasGridSquare(std::uint64_t titleId);
     static bool hasRail(std::uint64_t titleId);
+    /// Drop cached file-presence bits after external copies (empty-slot defaults).
+    static void invalidateArtPresence();
     /// Rail face file: rail.img, else the 1x1 chain (gridsquare, icon). Empty if only the installed icon remains.
     static std::string railFacePath(std::uint64_t titleId);
     static HeroPresentation railPresentation(std::uint64_t titleId);

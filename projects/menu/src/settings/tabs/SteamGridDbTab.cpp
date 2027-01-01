@@ -207,6 +207,22 @@ SettingsScreen::Tab settings::tabs::SteamGridDbTab::build(SettingsScreen& screen
     scanSection.label = i18n.tr("settings.steamgriddb.scan_section", "Missing art scan");
     tab.items.push_back(std::move(scanSection));
 
+    SettingItem cartFetch;
+    cartFetch.type = ItemType::Toggle;
+    cartFetch.label = i18n.tr("settings.steamgriddb.cartridge_auto_artwork",
+                              "Auto-fetch Cartridge Artwork");
+    cartFetch.description = i18n.tr(
+        "settings.steamgriddb.cartridge_auto_artwork_desc",
+        "When a game card is inserted, download the missing kinds selected below.");
+    cartFetch.boolVal = screen.m_cartridgeAutoArtwork;
+    cartFetch.anim01 = cartFetch.boolVal ? 1.f : 0.f;
+    cartFetch.onChange = [&screen](SettingItem& self) {
+        screen.m_cartridgeAutoArtwork = self.boolVal;
+        if (screen.m_cartridgeAutoArtworkCb)
+            screen.m_cartridgeAutoArtworkCb(self.boolVal);
+    };
+    tab.items.push_back(std::move(cartFetch));
+
     SettingItem scan;
     scan.type = ItemType::Action;
     scan.label = i18n.tr("settings.steamgriddb.scan", "Search artwork for missing assets");

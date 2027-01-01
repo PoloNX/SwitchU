@@ -46,12 +46,21 @@ struct State {
     bool hasRailPresentation = false;
     nxui::Texture* railThumb = nullptr;
     int currentSizeIndex = 0;
+    /// Empty unified cartridge tile: show the Art on/off row at the top.
+    bool showEmptySlotArtToggle = false;
+    bool emptySlotArt = true;
+    /// Bundled empty-slot faces: Clear stays off until the user sets custom art.
+    bool bundledDefaultIcon = false;
+    bool bundledDefaultPoster = false;
+    bool bundledDefaultWide = false;
+    bool bundledDefaultHero = false;
 };
 
 struct Callbacks {
     std::function<void(const ArtTarget&)> select;
     std::function<void(const ArtTarget&)> adjust;
     std::function<void(const ArtTarget&)> clear;
+    std::function<void(bool)> emptySlotArt;
 };
 
 void appendArtworkItems(std::vector<TabbedOverlayScreen::SettingItem>& items,

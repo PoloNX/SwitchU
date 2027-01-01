@@ -271,7 +271,7 @@ void GameOptionsScreen::buildTabs() {
         data.items.push_back(std::move(close));
     }
 
-    {
+    if (!m_game.gameCard) {
         SettingItem wrap;
         wrap.label = i18n.tr("themeshop.options.gift_wrap", "Gift wrap new installs");
         wrap.description = i18n.tr(
@@ -292,7 +292,7 @@ void GameOptionsScreen::buildTabs() {
         data.items.push_back(std::move(wrap));
     }
 
-    if (m_game.giftWrapNewInstalls) {
+    if (!m_game.gameCard && m_game.giftWrapNewInstalls) {
         SettingItem gift;
         gift.label = i18n.tr("game.gift_wrap_image", "Gift wrap image");
         gift.description = m_game.hasCustomGiftImage
@@ -327,7 +327,7 @@ void GameOptionsScreen::buildTabs() {
         data.items.push_back(std::move(gift));
     }
 
-    if (m_game.giftWrapNewInstalls && m_game.canRewrapTitle) {
+    if (!m_game.gameCard && m_game.giftWrapNewInstalls && m_game.canRewrapTitle) {
         SettingItem rewrap;
         rewrap.label = i18n.tr("game.rewrap_gift", "Rewrap gift");
         rewrap.buttonLabel = i18n.tr("button.rewrap", "Rewrap");
@@ -355,6 +355,8 @@ void GameOptionsScreen::buildTabs() {
                                             steamgriddb::slots::kGameTileSizeCount - 1);
         if (!state.systemIconThumb && m_game.icon)
             state.systemIconThumb = m_game.icon;
+        state.showEmptySlotArtToggle = m_game.emptyCartridgeSlot;
+        state.emptySlotArt = m_game.emptyCartridgeArt;
         settings::artwork::Callbacks callbacks;
         callbacks.select = [this](const ArtTarget& target) {
             if (m_selectArtworkCb) m_selectArtworkCb(target);
@@ -364,6 +366,11 @@ void GameOptionsScreen::buildTabs() {
         };
         callbacks.clear = [this](const ArtTarget& target) {
             if (m_clearArtworkCb) m_clearArtworkCb(target);
+        };
+        callbacks.emptySlotArt = [this](bool enabled) {
+            m_game.emptyCartridgeArt = enabled;
+            if (m_emptyCartridgeArtCb)
+                m_emptyCartridgeArtCb(enabled);
         };
         settings::artwork::appendArtworkItems(
             artwork.items, state, callbacks, /*iconOnly=*/false, m_game.railArtwork);

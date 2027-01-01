@@ -943,6 +943,18 @@ void GlossyIcon::onContentUpdate(float dt) {
     }
     if (!m_motionPaused)
         m_suspendPulse += dt * 2.8f;
+    if (m_cartridgeSwapActive) {
+        if (m_cartridgeSwapT <= 0.f && !cartridgeIncomingReady()
+            && m_cartridgeSwapHold < 0.45f) {
+            m_cartridgeSwapHold += dt;
+        } else {
+            m_cartridgeSwapT = std::min(1.f, m_cartridgeSwapT + dt / 0.34f);
+            if (m_cartridgeSwapT >= 1.f) {
+                m_cartridgeSwapActive = false;
+                m_cartridgeSwapFrom = nullptr;
+            }
+        }
+    }
     if (!m_motionPaused && m_entryKind == GridEntryKind::Widget && m_widgetAnimation.hasFrames())
         m_widgetAnimation.update(dt, true);
     if (!m_motionPaused && (m_jiggle || m_jiggleAmount.value() > 0.001f))
@@ -1105,7 +1117,8 @@ void GlossyIcon::onRender(nxui::Renderer& ren) {
     setScale(1.f);
     float savedShade = liquidGlassShade();
     // Gift art should stay bright — skip the dimmed "not launchable" glass shade.
-    setLiquidGlassShade((m_notLaunchable && !m_gifted) ? 0.58f : 0.0f);
+    setLiquidGlassShade(
+        (m_notLaunchable && !m_gifted && !m_cartridgeSlot) ? 0.58f : 0.0f);
 
     float savedOp = m_opacity;
     m_opacity = a * savedOp;
@@ -1273,6 +1286,59 @@ void GlossyIcon::onRender(nxui::Renderer& ren) {
     }
 }
 
+nxui::Color GlossyIcon::faceTint(float alphaScale) const {
+    nxui::Color tint = nxui::Color::white().withAlpha(m_opacity * alphaScale);
+    if (m_cartridgeSwapActive && !m_cartridgeSwapInsert)
+        tint.a *= std::clamp((cartridgeSwapEase() - 0.55f) / 0.45f, 0.f, 1.f);
+    return tint;
+}
+
+void GlossyIcon::startCartridgeFaceSwap(nxui::Texture* from, bool insert) {
+    m_cartridgeSwapFrom = from;
+    m_cartridgeSwapInsert = insert;
+    m_cartridgeSwapT = 0.f;
+    m_cartridgeSwapHold = 0.f;
+    m_cartridgeSwapActive = true;
+}
+
+bool GlossyIcon::cartridgeIncomingReady() const {
+    if (m_tallGamePoster && m_tallGamePoster->valid())
+        return true;
+    if (m_wideGameHero && m_wideGameHero->valid())
+        return true;
+    if (m_tex && m_tex->valid())
+        return true;
+    return m_cartridgeEmpty;
+}
+
+float GlossyIcon::cartridgeSwapEase() const {
+    const float t = std::clamp(m_cartridgeSwapT, 0.f, 1.f);
+    return t * t * (3.f - 2.f * t);
+}
+
+void GlossyIcon::drawCartridgeSwapOutgoing(nxui::Renderer& ren, const nxui::Rect& r,
+                                           float rad, float s) {
+    if (!m_cartridgeSwapActive || !m_cartridgeSwapFrom || !m_cartridgeSwapFrom->valid())
+        return;
+    const float ease = cartridgeSwapEase();
+    const nxui::Rect card = r.shrunk(std::max(8.f, 10.f * s));
+    const float contentRadius = std::max(8.f, rad - 5.f);
+    nxui::Rect dest = card;
+    float alpha = m_opacity;
+    if (m_cartridgeSwapInsert) {
+        // Insert seats the new face; the previous art only ducks out quickly.
+        alpha *= std::clamp(1.f - ease * 1.8f, 0.f, 1.f);
+    } else {
+        dest.y -= (dest.height + 8.f * s) * ease;
+        alpha *= std::clamp((1.f - ease) / 0.25f, 0.f, 1.f);
+    }
+    if (alpha <= 0.01f)
+        return;
+    ren.drawTextureSubRounded(
+        m_cartridgeSwapFrom, centeredCoverSource(*m_cartridgeSwapFrom, dest), dest,
+        contentRadius, nxui::Color::white().withAlpha(alpha));
+}
+
 void GlossyIcon::onContentRender(nxui::Renderer& ren) {
     float s = scale();
     float rad = cornerRadius();
@@ -1286,6 +1352,24 @@ void GlossyIcon::onContentRender(nxui::Renderer& ren) {
         r.width  = w;
         r.height = h;
     }
+    const nxui::Rect rest = r;
+    if (m_cartridgeSwapActive && m_cartridgeSwapInsert)
+        r.y -= 34.f * s * (1.f - cartridgeSwapEase());
+    struct CartridgeSwapOutgoing {
+        GlossyIcon* icon;
+        nxui::Renderer& ren;
+        nxui::Rect r;
+        float rad;
+        float s;
+        bool clip;
+        ~CartridgeSwapOutgoing() {
+            icon->drawCartridgeSwapOutgoing(ren, r, rad, s);
+            if (clip)
+                ren.popClipRect();
+        }
+    } cartridgeSwapOutgoing{this, ren, rest, rad, s, m_cartridgeSwapActive};
+    if (m_cartridgeSwapActive)
+        ren.pushClipRect(rest);
 
     if (m_gifted && m_entryKind == GridEntryKind::Application && !m_giftUnwrapRevealed) {
         const float a = m_opacity;
@@ -1779,7 +1863,7 @@ void GlossyIcon::onContentRender(nxui::Renderer& ren) {
             // Cover-fit so poster/icon aspect is never stretched into the cell.
             ren.drawTextureSubRounded(
                 face, centeredCoverSource(*face, card), card,
-                contentRadius, nxui::Color::white().withAlpha(m_opacity));
+                contentRadius, faceTint());
         } else {
             ren.drawRoundedRect(card,
                 m_loadingColor.withAlpha(0.18f * m_opacity), contentRadius);
@@ -1795,7 +1879,7 @@ void GlossyIcon::onContentRender(nxui::Renderer& ren) {
         if (m_wideGameHero && m_wideGameHero->valid()) {
             ren.drawTextureSubRounded(
                 m_wideGameHero, centeredCoverSource(*m_wideGameHero, card), card,
-                contentRadius, nxui::Color::white().withAlpha(m_opacity));
+                contentRadius, faceTint());
         } else {
             // Never fall back to m_tex here — IconStreamer often holds the tall
             // Poster (or square icon) which cover-fits as a wrong flash while
@@ -1817,8 +1901,7 @@ void GlossyIcon::onContentRender(nxui::Renderer& ren) {
             } else {
                 logoRect.width = logoArea.height * aspect;
             }
-            ren.drawTexture(m_wideGameLogo, logoRect,
-                            nxui::Color::white().withAlpha(0.98f * m_opacity));
+            ren.drawTexture(m_wideGameLogo, logoRect, faceTint(0.98f));
         } else if (m_font && !m_title.empty()
                    && !(m_wideGameHero && m_wideGameHero->valid())
                    && !(m_tex && m_tex->valid())) {
@@ -1838,6 +1921,25 @@ void GlossyIcon::onContentRender(nxui::Renderer& ren) {
     if (!m_tex || !m_tex->valid()) {
         if (m_titleId == 0)
             return;
+
+        if (m_cartridgeSlot && m_cartridgeEmpty) {
+            const nxui::Rect card = r.shrunk(std::max(8.f, 10.f * s));
+            const float contentRadius = std::max(8.f, rad - 5.f);
+            ren.drawRoundedRect(card,
+                nxui::Color(0.16f, 0.18f, 0.22f, 0.92f * m_opacity),
+                contentRadius);
+            if (m_gameCardTex && m_gameCardTex->valid()) {
+                const float side = std::min(card.width, card.height) * 0.42f;
+                ren.drawTextureRounded(
+                    m_gameCardTex,
+                    {card.x + (card.width - side) * 0.5f,
+                     card.y + (card.height - side) * 0.5f,
+                     side, side},
+                    8.f * s,
+                    faceTint());
+            }
+            return;
+        }
 
         const nxui::Vec2 center{r.x + r.width * 0.5f, r.y + r.height * 0.5f};
         const float outerRadius = std::clamp(std::min(r.width, r.height) * 0.105f,
@@ -1870,7 +1972,7 @@ void GlossyIcon::onContentRender(nxui::Renderer& ren) {
         const float contentRadius = std::max(8.f, rad - 5.f);
         ren.drawTextureSubRounded(
             m_tex, centeredCoverSource(*m_tex, card), card,
-            contentRadius, nxui::Color::white().withAlpha(m_opacity));
+            contentRadius, faceTint());
         return;
     }
 
@@ -1892,8 +1994,8 @@ void GlossyIcon::onContentRender(nxui::Renderer& ren) {
             texRect.width = w;
         }
     }
-    nxui::Color iconTint = nxui::Color::white().withAlpha(m_opacity);
-    if (m_notLaunchable) {
+    nxui::Color iconTint = faceTint();
+    if (m_notLaunchable && !m_cartridgeSlot) {
         iconTint.r = 0.80f;
         iconTint.g = 0.80f;
         iconTint.b = 0.80f;
