@@ -143,9 +143,48 @@ void AppletButton::completeGiftUnwrapNow() {
     setJiggle(false);
 }
 
+void AppletButton::startCartridgeFaceSwap(nxui::Texture* from, bool insert) {
+    m_cartridgeSwapFrom = from;
+    m_cartridgeSwapInsert = insert;
+    m_cartridgeSwapT = 0.f;
+    m_cartridgeSwapActive = true;
+}
+
+float AppletButton::cartridgeSwapEase() const {
+    const float t = std::clamp(m_cartridgeSwapT, 0.f, 1.f);
+    return t * t * (3.f - 2.f * t);
+}
+
+void AppletButton::drawCartridgeSwapOutgoing(nxui::Renderer& ren,
+                                             const nxui::Rect& iconRect,
+                                             float iconCorner) {
+    if (!m_cartridgeSwapActive || !m_cartridgeSwapFrom || !m_cartridgeSwapFrom->valid())
+        return;
+    const float ease = cartridgeSwapEase();
+    nxui::Rect dest = iconRect;
+    float alpha = m_opacity;
+    if (m_cartridgeSwapInsert)
+        alpha *= std::clamp(1.f - ease * 1.8f, 0.f, 1.f);
+    else {
+        dest.y -= (dest.height + 6.f) * ease;
+        alpha *= std::clamp((1.f - ease) / 0.25f, 0.f, 1.f);
+    }
+    if (alpha <= 0.01f)
+        return;
+    ren.drawTextureRounded(m_cartridgeSwapFrom, dest, iconCorner,
+                           nxui::Color::white().withAlpha(alpha));
+}
+
 void AppletButton::onContentUpdate(float dt) {
     if (m_suspended)
         m_suspendPulse += dt * 2.8f;
+    if (m_cartridgeSwapActive) {
+        m_cartridgeSwapT = std::min(1.f, m_cartridgeSwapT + dt / 0.34f);
+        if (m_cartridgeSwapT >= 1.f) {
+            m_cartridgeSwapActive = false;
+            m_cartridgeSwapFrom = nullptr;
+        }
+    }
 
     if (m_jiggle || m_jiggleAmount > 0.001f) {
         m_jigglePhase += dt;
@@ -440,7 +479,18 @@ void AppletButton::onContentRender(nxui::Renderer& ren) {
     nxui::Texture* tex = m_icon;
     if (m_drawContrastMask && m_iconContrastMask && m_iconContrastMask->valid())
         tex = m_iconContrastMask;
-    if (!tex || !tex->valid()) return;
+    if (!tex || !tex->valid()) {
+        if (!m_cartridgeSwapActive)
+            return;
+        float iconSz = std::min(cr.width, cr.height);
+        nxui::Rect iconRect{cr.x + (cr.width - iconSz) * 0.5f,
+                            cr.y + (cr.height - iconSz) * 0.5f, iconSz, iconSz};
+        const float iconCorner = m_iconCircular ? (iconSz * 0.5f) : (cornerRadius() - 4.f);
+        ren.pushClipRect(m_rect);
+        drawCartridgeSwapOutgoing(ren, iconRect, iconCorner);
+        ren.popClipRect();
+        return;
+    }
 
     float iconSz = std::min(cr.width, cr.height);
     float ix = cr.x + (cr.width  - iconSz) * 0.5f;
@@ -461,7 +511,25 @@ void AppletButton::onContentRender(nxui::Renderer& ren) {
     }
 
     float iconCorner = m_iconCircular ? (iconSz * 0.5f) : (cornerRadius() - 4.f);
-    ren.drawTextureRounded(tex, iconRect,
-                           iconCorner,
-                           m_iconTint.withAlpha(m_iconTint.a * m_opacity));
+    const nxui::Rect restIcon = iconRect;
+    if (m_cartridgeSwapActive && m_cartridgeSwapInsert)
+        iconRect.y -= (iconRect.height + 6.f) * (1.f - cartridgeSwapEase());
+    struct CartridgeSwapOutgoing {
+        AppletButton* button;
+        nxui::Renderer& ren;
+        nxui::Rect iconRect;
+        float iconCorner;
+        bool clip;
+        ~CartridgeSwapOutgoing() {
+            button->drawCartridgeSwapOutgoing(ren, iconRect, iconCorner);
+            if (clip)
+                ren.popClipRect();
+        }
+    } cartridgeSwapOutgoing{this, ren, restIcon, iconCorner, m_cartridgeSwapActive};
+    if (m_cartridgeSwapActive)
+        ren.pushClipRect(m_rect);
+    nxui::Color tint = m_iconTint.withAlpha(m_iconTint.a * m_opacity);
+    if (m_cartridgeSwapActive && !m_cartridgeSwapInsert)
+        tint.a *= std::clamp((cartridgeSwapEase() - 0.55f) / 0.45f, 0.f, 1.f);
+    ren.drawTextureRounded(tex, iconRect, iconCorner, tint);
 }

@@ -319,6 +319,8 @@ void WiiUMenuApp::createSettings() {
     m_settings->setUiLanguageOverride(m_config.uiLanguageOverride);
     m_settings->setClockUse12HourState(m_config.clockUse12Hour);
     m_settings->setFastCloseSoftwareState(m_config.fastCloseSoftware);
+    m_settings->setUnifiedCartridgeTileState(m_config.unifiedCartridgeTile);
+    m_settings->setCartridgeAutoArtworkState(m_config.cartridgeAutoArtwork);
     m_settings->setWebClockSyncState(m_config.webClockSyncEnabled);
     m_settings->setCheckForUpdatesState(m_config.checkForUpdatesEnabled,
                                         m_config.dismissedUpdateVersion);
@@ -448,6 +450,29 @@ void WiiUMenuApp::createSettings() {
             return;
         m_config.fastCloseSoftware = enabled;
         m_config.save();
+    });
+    m_settings->onUnifiedCartridgeTileChange([this](bool enabled) {
+        if (m_config.unifiedCartridgeTile == enabled)
+            return;
+        m_config.unifiedCartridgeTile = enabled;
+        m_config.save();
+        ensureAllTitlesHaveMembership();
+        if (enabled)
+            ensureCartridgeSlotDefaultArtwork();
+        if (m_openFolderId != 0)
+            applyDisplayModel(buildOpenFolderModel(m_openFolderId), 0, false);
+        else
+            applyDisplayModel(buildRootFolderModel(),
+                              enabled ? kCartridgeSlotTitleId : 0, false);
+        maybeFetchCartridgeArtwork();
+    });
+    m_settings->onCartridgeAutoArtworkChange([this](bool enabled) {
+        if (m_config.cartridgeAutoArtwork == enabled)
+            return;
+        m_config.cartridgeAutoArtwork = enabled;
+        m_config.save();
+        if (enabled)
+            maybeFetchCartridgeArtwork();
     });
     m_settings->onWebClockSyncChange([this](bool enabled) {
         if (m_config.webClockSyncEnabled == enabled)
@@ -1208,6 +1233,7 @@ void WiiUMenuApp::confirmSteamGridDbClearUnused() {
                   if (app.isApplication() && app.titleId != 0)
                       keep.push_back(app.titleId);
               }
+              keep.push_back(kCartridgeSlotTitleId);
               const int n = SteamGridDbManager::clearUnusedArtwork(keep);
               if (m_steamGridDbBackdrop) {
                   m_steamGridDbBackdrop->invalidateArtworkCaches();
@@ -1611,6 +1637,8 @@ void WiiUMenuApp::openArtworkCustomize(std::uint64_t titleId,
 
 settings::artwork::State WiiUMenuApp::buildArtworkState(std::uint64_t titleId,
                                                         int sizeIndex) {
+    if (!isFolderTitleId(titleId))
+        titleId = cartridgeArtworkTitleId(titleId);
     // Thumbnails are app-owned; drain in-flight frames before replacing them.
     app().gpu().waitIdle();
 #ifdef NXUI_BACKEND_DEKO3D
@@ -1762,6 +1790,37 @@ settings::artwork::State WiiUMenuApp::buildArtworkState(std::uint64_t titleId,
     state.hasPoster = SteamGridDbManager::hasPoster(titleId);
     state.hasGridWide = SteamGridDbManager::hasGridWide(titleId);
     state.hasGridSquare = SteamGridDbManager::hasGridSquare(titleId);
+    if (isCartridgeSlotTitleId(titleId)) {
+        // Size match is enough: defaults are exact copies of the bundled files.
+        // Full byte compares on every Artwork refresh were hitching Game Options.
+        auto sameSize = [](const std::string& a, const std::string& b) {
+            std::error_code ec;
+            if (!std::filesystem::is_regular_file(a, ec)
+                || !std::filesystem::is_regular_file(b, ec))
+                return false;
+            const auto sizeA = std::filesystem::file_size(a, ec);
+            const auto sizeB = std::filesystem::file_size(b, ec);
+            return !ec && sizeA == sizeB && sizeA > 0;
+        };
+        const std::string bundled = std::string(SD_ASSETS) + "/icons/cartridge-slot/";
+        const bool iconDefault =
+            sameSize(SteamGridDbManager::gridSquarePath(titleId), bundled + "icon.png")
+            || sameSize(SteamGridDbManager::iconPath(titleId), bundled + "icon.png");
+        state.bundledDefaultIcon = iconDefault
+            && !SteamGridDbManager::hasSlotPresentation(
+                   titleId, steamgriddb::slots::kSquareSmallCols,
+                   steamgriddb::slots::kSquareSmallRows);
+        state.bundledDefaultPoster =
+            sameSize(SteamGridDbManager::posterPath(titleId), bundled + "poster.png")
+            && !SteamGridDbManager::hasPosterPresentation(titleId);
+        state.bundledDefaultWide =
+            sameSize(SteamGridDbManager::gridWidePath(titleId), bundled + "wide.png")
+            && !SteamGridDbManager::hasSlotPresentation(
+                   titleId, steamgriddb::slots::kWideCropCols,
+                   steamgriddb::slots::kWideCropRows);
+        state.bundledDefaultHero =
+            sameSize(SteamGridDbManager::heroPath(titleId), bundled + "hero.png");
+    }
     if (state.hasHero) state.heroThumb = loadRawThumb(SteamGridDbManager::heroPath(titleId));
     if (state.hasLogo) state.logoThumb = loadRawThumb(SteamGridDbManager::logoPath(titleId));
     state.hasRail = SteamGridDbManager::hasRail(titleId);
@@ -1957,6 +2016,7 @@ void WiiUMenuApp::fillFolderOptionsInfo(FolderOptionsScreen::FolderInfo& info,
 void WiiUMenuApp::refreshGameOptionsHeaderIcon(std::uint64_t titleId) {
     if (!m_gameOptions || titleId == 0)
         return;
+    titleId = cartridgeArtworkTitleId(titleId);
 
     // The chip is a 1x1 face. Do not borrow Artwork-tab thumbs or the grid
     // streamer texture: both are released while the options panel stays open.
@@ -1966,6 +2026,10 @@ void WiiUMenuApp::refreshGameOptionsHeaderIcon(std::uint64_t titleId) {
 #endif
     m_gameOptions->setGameIcon(nullptr);
     m_gameOptionsHeaderIcon.reset();
+
+    // Empty-slot Art Off hides HOME faces; keep the header chip blank too.
+    if (isCartridgeSlotTitleId(titleId) && !m_config.cartridgeEmptyArt)
+        return;
 
     auto adoptFile = [&](const std::string& path) -> bool {
         if (path.empty())
@@ -2081,10 +2145,13 @@ void WiiUMenuApp::refreshArtworkOptions(std::uint64_t titleId) {
         }
         return;
     }
-    if (m_gameOptions && m_gameOptions->isActive() && m_gameOptionsTitleId == titleId) {
-        const auto size = gameGridSize(titleId, AppLayoutMode::Grid);
+    if (m_gameOptions && m_gameOptions->isActive()
+        && (m_gameOptionsTitleId == titleId
+            || cartridgeArtworkTitleId(m_gameOptionsTitleId) == titleId)) {
+        const auto size = gameGridSize(m_gameOptionsTitleId, AppLayoutMode::Grid);
         const auto art = buildArtworkState(
-            titleId, steamgriddb::slots::sizeIndexForSpan(size.columns, size.rows));
+            m_gameOptionsTitleId,
+            steamgriddb::slots::sizeIndexForSpan(size.columns, size.rows));
         m_gameOptions->refreshArtwork(art);
         // Header chip must track Icon apply/clear immediately (system ids are
         // above the folder prefix, so the old <kFolderTitleIdPrefix path skipped them).
@@ -2112,7 +2179,7 @@ void WiiUMenuApp::onArtworkCropSaved(std::uint64_t titleId, bool posterPresentat
     if (posterPresentation) {
         // Single-row Poster crop — leave tall/wide gameArtwork caches alone so
         // grid faces stay warm and we avoid a 400x600 SD rewrite on save.
-        if (m_grid && titleId != 0 && titleId < kFolderTitleIdPrefix) {
+        if (m_grid && isCatalogArtworkTitleId(titleId)) {
             m_folderCoverCache.erase(titleId);
             streamerReloadTitle(titleId, m_grid->currentPage(),
                                        m_grid->iconsPerPage(),
@@ -2121,11 +2188,11 @@ void WiiUMenuApp::onArtworkCropSaved(std::uint64_t titleId, bool posterPresentat
         }
     } else {
         m_gameArtwork.erase(titleId);
-        const auto size = gameGridSize(titleId, AppLayoutMode::Grid);
+        const auto size = artworkFaceSize(titleId);
         if (switchu::widgets::isLandscapeWideGameTile(size)
             || switchu::widgets::isTallPosterGameTile(size))
             ensureGameArtwork(titleId);
-        if (m_grid && titleId != 0 && titleId < kFolderTitleIdPrefix) {
+        if (m_grid && isCatalogArtworkTitleId(titleId)) {
             m_folderCoverCache.erase(titleId);
             streamerReloadTitle(titleId, m_grid->currentPage(),
                                        m_grid->iconsPerPage(),
@@ -2148,10 +2215,15 @@ void WiiUMenuApp::onArtworkCropSaved(std::uint64_t titleId, bool posterPresentat
 void WiiUMenuApp::openSteamGridDbPicker(const ArtTarget& target,
                                         const std::string& requestedQuery) {
     if (!m_gameOptions || m_gameOptionsTitleId == 0) return;
+    const std::uint64_t artTitleId = cartridgeArtworkTitleId(m_gameOptionsTitleId);
     std::string title;
     std::string defaultQuery;
+    if (isCartridgeSlotTitleId(m_gameOptionsTitleId) && artTitleId == m_gameOptionsTitleId) {
+        title = nxui::I18n::instance().tr("game.cartridge_slot", "Game Card");
+        defaultQuery = title;
+    }
     for (const auto& appEntry : m_allApps) {
-        if (appEntry.titleId == m_gameOptionsTitleId) {
+        if (appEntry.titleId == artTitleId) {
             title = appEntry.title;
             defaultQuery = appEntry.steamGridDbTitle();
             break;
@@ -2161,10 +2233,10 @@ void WiiUMenuApp::openSteamGridDbPicker(const ArtTarget& target,
     // English/display title — so Hero/Logo/Icon/Poster share one search.
     std::string query = requestedQuery;
     if (query.empty())
-        query = SteamGridDbManager::savedSearchQuery(m_gameOptionsTitleId);
+        query = SteamGridDbManager::savedSearchQuery(artTitleId);
     if (query.empty())
         query = defaultQuery;
-    openSteamGridDbPickerForTitle(m_gameOptionsTitleId, title, target, query);
+    openSteamGridDbPickerForTitle(artTitleId, title, target, query);
 }
 
 void WiiUMenuApp::openSteamGridDbPickerForTitle(std::uint64_t titleId,
@@ -2300,6 +2372,8 @@ void WiiUMenuApp::clearSteamGridDbArtwork(std::uint64_t titleId, const ArtTarget
     const std::string msg = removed
         ? i18n.tr("game.steamgriddb.cleared", "Artwork cleared.")
         : i18n.tr("game.steamgriddb.nothing_to_clear", "No artwork to clear.");
+    if (isCartridgeSlotTitleId(titleId))
+        ensureCartridgeSlotDefaultArtwork();
 
     if (managerKind == Kind::Rail) {
         m_sideRailTitleIcons.erase(titleId);
@@ -2322,7 +2396,9 @@ void WiiUMenuApp::clearSteamGridDbArtwork(std::uint64_t titleId, const ArtTarget
         const bool preferPoster = preferSingleRowPosters();
         if (managerKind == Kind::Poster) {
             for (const auto& icon : m_grid->allIcons()) {
-                if (!icon || icon->titleId() != titleId) continue;
+                if (!icon || (icon->titleId() != titleId
+                    && cartridgeArtworkTitleId(icon->titleId()) != titleId))
+                    continue;
                 // Folders stay tall in single-row poster mode even without art.
                 if (icon->entryKind() == GridEntryKind::Folder) {
                     icon->setPosterFrame(preferPoster);
@@ -2369,14 +2445,16 @@ void WiiUMenuApp::clearSteamGridDbArtwork(std::uint64_t titleId, const ArtTarget
         || managerKind == Kind::Logo || managerKind == Kind::Poster) {
         if (m_grid) {
             for (const auto& icon : m_grid->allIcons()) {
-                if (!icon || icon->titleId() != titleId) continue;
+                if (!icon || (icon->titleId() != titleId
+                    && cartridgeArtworkTitleId(icon->titleId()) != titleId))
+                    continue;
                 icon->setWideGameTextures(nullptr, nullptr);
                 icon->setTallGamePoster(nullptr);
             }
         }
         app().gpu().waitIdle();
         m_gameArtwork.erase(titleId);
-        const auto size = gameGridSize(titleId, AppLayoutMode::Grid);
+        const auto size = artworkFaceSize(titleId);
         if (switchu::widgets::isLandscapeWideGameTile(size)
             || switchu::widgets::isTallPosterGameTile(size))
             ensureGameArtwork(titleId, /*forceReload=*/true);
@@ -2689,7 +2767,9 @@ void WiiUMenuApp::syncSteamGridDb() {
                           static_cast<unsigned long>(result.titleId));
             if (m_grid) {
                 for (const auto& icon : m_grid->allIcons()) {
-                    if (!icon || icon->titleId() != result.titleId) continue;
+                    if (!icon || (icon->titleId() != result.titleId
+                        && cartridgeArtworkTitleId(icon->titleId()) != result.titleId))
+                        continue;
                     icon->setWideGameTextures(nullptr, nullptr);
                     icon->setTallGamePoster(nullptr);
                 }
@@ -2712,9 +2792,12 @@ void WiiUMenuApp::syncSteamGridDb() {
                 m_folderPeekCache.erase(result.titleId);
                 m_folderPeekBorrowed.erase(result.titleId);
                 const bool preferPoster = preferSingleRowPosters();
-                const bool isFolderArt = result.titleId >= kFolderTitleIdPrefix;
+                const bool isFolderArt = result.titleId >= kFolderTitleIdPrefix
+                    && !isCartridgeSlotTitleId(result.titleId);
                 for (const auto& icon : m_grid->allIcons()) {
-                    if (!icon || icon->titleId() != result.titleId) continue;
+                    if (!icon || (icon->titleId() != result.titleId
+                        && cartridgeArtworkTitleId(icon->titleId()) != result.titleId))
+                        continue;
                     const int cols = icon->gridSpanColumns();
                     const int rows = icon->gridSpanRows();
                     const bool tallPosterTile =
@@ -2766,7 +2849,9 @@ void WiiUMenuApp::syncSteamGridDb() {
                 || result.kind == SteamGridDbManager::ArtworkKind::Poster) {
                 if (m_grid) {
                     for (const auto& icon : m_grid->allIcons()) {
-                        if (!icon || icon->titleId() != result.titleId) continue;
+                        if (!icon || (icon->titleId() != result.titleId
+                            && cartridgeArtworkTitleId(icon->titleId()) != result.titleId))
+                            continue;
                         icon->setWideGameTextures(nullptr, nullptr);
                         icon->setTallGamePoster(nullptr);
                     }
@@ -2782,13 +2867,17 @@ void WiiUMenuApp::syncSteamGridDb() {
                 && m_grid && m_openFolderId == 0 &&
                 gameGridSize(result.titleId, AppLayoutMode::Grid) !=
                     switchu::widgets::WidgetSize{1, 1})
-                applyDisplayModel(buildRootFolderModel(), result.titleId, false);
+                applyDisplayModel(buildRootFolderModel(),
+                                  cartridgeFocusTitleId(result.titleId), false);
             // Folder faces: drop peeks once poster / poster-wide is present and
             // attach game-artwork when the decode finishes.
-            if (m_grid && result.titleId >= kFolderTitleIdPrefix)
+            if (m_grid && result.titleId >= kFolderTitleIdPrefix
+                && !isCartridgeSlotTitleId(result.titleId))
                 applyFolderCoversToIcons();
             if (m_gameOptions && m_gameOptions->isActive()
-                && m_gameOptionsTitleId == result.titleId) {
+                && (m_gameOptionsTitleId == result.titleId
+                    || cartridgeArtworkTitleId(m_gameOptionsTitleId)
+                        == result.titleId)) {
                 // Updates Artwork rows + header chip (system + title).
                 refreshArtworkOptions(result.titleId);
             }
@@ -3009,11 +3098,11 @@ void WiiUMenuApp::showFocusedSteamGridDbArtwork(bool forceReload) {
 
     // While carrying a title, keep its hero — hopping focus across slots for
     // placement would otherwise thrash hero loads and lag the folder.
-    if (m_editMode && m_editHeldTitleId != 0
-        && m_editHeldTitleId < kFolderTitleIdPrefix
+    if (m_editMode && isCatalogArtworkTitleId(m_editHeldTitleId)
         && !switchu::widgets::isWidgetTitleId(m_editHeldTitleId)) {
-        heroTitleId = m_editHeldTitleId;
-        logoTitleId = m_editHeldTitleId;
+        const std::uint64_t heldArt = cartridgeHomeArtworkTitleId(m_editHeldTitleId);
+        heroTitleId = heldArt;
+        logoTitleId = heldArt;
     } else if (m_grid) {
         const int focused = m_grid->focusedGlobalIndex();
         if (focused >= 0 && focused < m_model.count()) {
@@ -3024,7 +3113,7 @@ void WiiUMenuApp::showFocusedSteamGridDbArtwork(bool forceReload) {
                     heroTitleId = folderPseudo;
                 logoTitleId = 0;
             } else if (entry.isApplication()) {
-                const std::uint64_t titleId = entry.titleId;
+                const std::uint64_t titleId = cartridgeHomeArtworkTitleId(entry.titleId);
                 logoTitleId = titleId;
                 heroTitleId = titleId;
                 if (m_openFolderId != 0) {
@@ -3036,7 +3125,7 @@ void WiiUMenuApp::showFocusedSteamGridDbArtwork(bool forceReload) {
                         && hasFolderHero;
                     if (overrideFolderHeroes)
                         heroTitleId = folderPseudo;
-                    else if (!titleHasHero(titleId) && hasFolderHero)
+                    else if (titleId != 0 && !titleHasHero(titleId) && hasFolderHero)
                         heroTitleId = folderPseudo;
                 }
             }
@@ -3055,7 +3144,9 @@ void WiiUMenuApp::showFocusedSteamGridDbArtwork(bool forceReload) {
                     if (index < 0 || index >= m_model.count()) continue;
                     const auto& near = m_model.at(index);
                     if (!near.isApplication() || near.titleId == 0) continue;
-                    nearbyTitleIds.push_back(near.titleId);
+                    const std::uint64_t nearArt = cartridgeHomeArtworkTitleId(near.titleId);
+                    if (nearArt == 0) continue;
+                    nearbyTitleIds.push_back(nearArt);
                     if (nearbyTitleIds.size() >= 8) break;
                 }
             }

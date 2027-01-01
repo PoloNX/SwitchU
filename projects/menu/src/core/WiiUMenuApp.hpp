@@ -56,6 +56,7 @@
 #include "core/TitleNameStore.hpp"
 #include "core/FolderPeekComposite.hpp"
 #include "core/WidgetStore.hpp"
+#include "core/CartridgeSlot.hpp"
 #include "core/ThemePreset.hpp"
 #include "widgets/LockClockFonts.hpp"
 #include "core/LeaveFrameCache.hpp"
@@ -372,6 +373,29 @@ private:
     void renameFolder(std::uint32_t folderId);
     std::string catalogTitleFor(std::uint64_t titleId) const;
     std::string displayTitleFor(std::uint64_t titleId, const std::string& catalogTitle) const;
+    bool unifiedCartridgeEnabled() const { return m_config.unifiedCartridgeTile; }
+    const AppEntry* insertedGameCard() const;
+    bool hidesClassicGameCard(const AppEntry& app) const;
+    AppEntry makeCartridgeSlotEntry() const;
+    std::uint64_t cartridgeArtworkTitleId(std::uint64_t titleId) const;
+    std::uint64_t cartridgeHomeArtworkTitleId(std::uint64_t titleId) const;
+    std::uint64_t cartridgeLaunchTitleId(std::uint64_t titleId) const;
+    std::uint64_t cartridgeFocusTitleId(std::uint64_t titleId) const;
+    void maybeFetchCartridgeArtwork();
+    void ensureCartridgeSlotDefaultArtwork();
+    bool m_cartridgeSlotHeroChecked = false;
+    void rememberCartridgeHomeArt();
+    bool captureCartridgeSlotSwap(std::uint64_t previousArtId, bool inserting);
+    void beginCartridgeSlotSwap();
+    void releaseCartridgeSlotSwapIfIdle();
+    bool m_cartridgeHomeArtKnown = false;
+    bool m_cartridgeSwapPending = false;
+    bool m_cartridgeSwapInsert = true;
+    bool m_cartridgeInsertClickPending = false;
+    std::uint64_t m_lastCartridgeHomeArtId = 0;
+    std::unique_ptr<nxui::Texture> m_cartridgeSwapTexture;
+    std::unique_ptr<nxui::Texture> m_cartridgeRailSwapTexture;
+    void invalidateCartridgeRailFace();
     void applyTitleDisplayName(std::uint64_t titleId);
     void showFolderContextMenu(std::uint32_t folderId);
     bool saveFoldersOrReport(const char* operation);
@@ -766,6 +790,8 @@ private:
     void showSideRailOptions();
     void showSystemRailOptions(switchu::siderail::SystemId sysId);
     void showRailTitleOptions(std::uint64_t titleId, nxui::Texture* icon);
+    void handleEmptyCartridgeArtChange(std::uint64_t titleId, std::uint64_t artTitleId,
+                                       bool enabled);
     void bindGameOptionsFolderControls(std::uint64_t titleId, bool railPin);
     // Shared Game Options / Folder Options membership write. Game Options locks
     // the last location; Folder Options restores HOME when this folder was last.

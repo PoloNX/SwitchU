@@ -376,6 +376,10 @@ void WiiUMenuApp::startEditGhost(GlossyIcon* sourceIcon) {
     ghost->setIsGameCard(sourceIcon->isGameCard());
     ghost->setGameCardTexture(sourceIcon->gameCardTexture());
     ghost->setNotLaunchable(sourceIcon->isNotLaunchable());
+    // Empty unified slot is not launchable. Without the slot flag the ghost
+    // takes the uninserted-cart grayscale while the tile is being moved.
+    ghost->setCartridgeSlot(sourceIcon->isCartridgeSlot());
+    ghost->setCartridgeEmpty(sourceIcon->isCartridgeEmpty());
     ghost->setCornerRadius(sourceIcon->cornerRadius());
     ghost->setBlurEnabled(false);
     ghost->setPanelOpacity(0.84f);
@@ -2013,13 +2017,13 @@ void WiiUMenuApp::wireFocusCallback() {
             // While carrying a title, never flash the hovered tile's hero —
             // pin the held title before any showTitle(hover) path.
             if (m_steamGridDbBackdrop) {
-                if (m_editMode && m_editHeldTitleId != 0
-                    && m_editHeldTitleId < kFolderTitleIdPrefix
+                if (m_editMode && isCatalogArtworkTitleId(m_editHeldTitleId)
                     && !switchu::widgets::isWidgetTitleId(m_editHeldTitleId)) {
-                    m_steamGridDbBackdrop->showTitle(m_editHeldTitleId);
-                } else if (icon->titleId() != 0
-                           && icon->titleId() < kFolderTitleIdPrefix) {
-                    m_steamGridDbBackdrop->showTitle(icon->titleId());
+                    m_steamGridDbBackdrop->showTitle(
+                        cartridgeHomeArtworkTitleId(m_editHeldTitleId));
+                } else if (isCatalogArtworkTitleId(icon->titleId())) {
+                    m_steamGridDbBackdrop->showTitle(
+                        cartridgeHomeArtworkTitleId(icon->titleId()));
                 }
             }
             auto& i18n = nxui::I18n::instance();
@@ -2161,6 +2165,13 @@ int WiiUMenuApp::findTitleIndex(uint64_t titleId) const {
     for (int i = 0; i < m_model.count(); ++i) {
         if (m_model.at(i).titleId == titleId)
             return i;
+    }
+    const std::uint64_t focused = cartridgeFocusTitleId(titleId);
+    if (focused != titleId) {
+        for (int i = 0; i < m_model.count(); ++i) {
+            if (m_model.at(i).titleId == focused)
+                return i;
+        }
     }
     return -1;
 }
@@ -2918,6 +2929,21 @@ void WiiUMenuApp::activateRailTitle(std::uint64_t titleId) {
         return;
     }
     AppEntry* entry = nullptr;
+    const std::uint64_t railTitleId = titleId;
+    if (isCartridgeSlotTitleId(titleId)) {
+        if (const AppEntry* cart = insertedGameCard()) {
+            titleId = cart->titleId;
+        } else {
+            auto& i18n = nxui::I18n::instance();
+            m_audio.playSfx(Sfx::ModalShow);
+            m_dialog->show(i18n.tr("error.title", "Cannot Launch"),
+                           i18n.tr("error.gamecard_not_inserted",
+                                   "Game card is not inserted."),
+                           {{i18n.tr("button.ok", "OK"), [this]() {}, true}}, 0, {});
+            focusManager().setFocus(m_dialog.get());
+            return;
+        }
+    }
     for (auto& app : m_allApps) {
         if (app.titleId == titleId) {
             entry = &app;
@@ -2935,7 +2961,9 @@ void WiiUMenuApp::activateRailTitle(std::uint64_t titleId) {
 #ifdef SWITCHU_MENU
     if (switchu::pctl_honor::shouldBlockApplicationStart()) {
         // Reuse grid launch gate via a transient dialog on the rail button.
-        AppletButton* btn = m_sidebar.findButtonForTitle(titleId);
+        AppletButton* btn = m_sidebar.findButtonForTitle(railTitleId);
+        if (!btn)
+            btn = m_sidebar.findButtonForTitle(titleId);
         m_dialogReturnFocus = btn;
         auto& i18n = nxui::I18n::instance();
         m_audio.playSfx(Sfx::ModalShow);
@@ -2967,7 +2995,9 @@ void WiiUMenuApp::activateRailTitle(std::uint64_t titleId) {
         return;
     }
 
-    AppletButton* btn = m_sidebar.findButtonForTitle(titleId);
+    AppletButton* btn = m_sidebar.findButtonForTitle(railTitleId);
+    if (!btn)
+        btn = m_sidebar.findButtonForTitle(titleId);
     const nxui::Rect frame = btn ? btn->focusRect()
                                  : nxui::Rect{580.f, 310.f, 120.f, 120.f};
     const float radius = btn ? btn->cornerRadius() : 16.f;
@@ -3644,6 +3674,8 @@ bool WiiUMenuApp::enterEditModeFromRail() {
                 break;
             }
         }
+        if (m_editHeldTitle.empty())
+            m_editHeldTitle = catalogTitleFor(tid);
         if (m_editHeldTitle.empty() && isFolderTitleId(tid)) {
             if (const auto* folder = m_folderStore.find(folderIdFromTitleId(tid)))
                 m_editHeldTitle = folder->name;
@@ -3838,6 +3870,79 @@ void WiiUMenuApp::bindGameOptionsFolderControls(std::uint64_t titleId, bool rail
         });
 }
 
+void WiiUMenuApp::handleEmptyCartridgeArtChange(std::uint64_t titleId,
+                                               std::uint64_t artTitleId,
+                                               bool enabled) {
+    if (m_config.cartridgeEmptyArt == enabled)
+        return;
+    m_config.cartridgeEmptyArt = enabled;
+    m_config.save();
+    if (enabled)
+        ensureCartridgeSlotDefaultArtwork();
+    // Streamer keys follow cartridgeHomeArtworkTitleId. Art Off remaps the
+    // empty slot to 0, and reloadTitle(0) is a no-op, so the live F400 face
+    // stayed until Tile Size rebuilt the model. Reconcile those keys in
+    // place instead of rebuilding HOME.
+    if (m_grid) {
+        const std::uint64_t homeArtId = cartridgeHomeArtworkTitleId(titleId);
+        for (const auto& icon : m_grid->allIcons()) {
+            if (!icon || !isCartridgeSlotTitleId(icon->titleId()))
+                continue;
+            const bool tallPosterTile = switchu::widgets::isTallPosterGameTile(
+                icon->gridSpanColumns(), icon->gridSpanRows());
+            const bool faceArt = homeArtId != 0 && steamgriddb::slots::hasFaceArt(
+                homeArtId, icon->gridSpanColumns(), icon->gridSpanRows());
+            icon->setPosterFrame(
+                tallPosterTile ? faceArt
+                : (preferSingleRowPosters()
+                   && homeArtId != 0
+                   && SteamGridDbManager::hasPoster(homeArtId)));
+            if (homeArtId == 0) {
+                icon->setWideGameTextures(nullptr, nullptr);
+                icon->setTallGamePoster(nullptr);
+                icon->setTexture(nullptr);
+            }
+        }
+        std::vector<std::uint64_t> titleIds;
+        titleIds.reserve(static_cast<std::size_t>(m_model.count()));
+        for (int i = 0; i < m_model.count(); ++i) {
+            const auto& entry = m_model.at(i);
+            titleIds.push_back(entry.isApplication()
+                ? cartridgeHomeArtworkTitleId(entry.titleId) : 0);
+        }
+        m_iconStreamer.invalidateTitleArt(artTitleId);
+        m_iconStreamer.reconcileTitleIds(titleIds);
+        if (homeArtId != 0) {
+            streamerReloadTitle(artTitleId, m_grid->currentPage(),
+                                m_grid->iconsPerPage(),
+                                app().gpu(), app().renderer(),
+                                m_grid->allIcons());
+            ensureGameArtwork(homeArtId, true);
+        } else {
+            streamerOnPageChanged(m_grid->currentPage(),
+                                  m_grid->iconsPerPage(),
+                                  app().gpu(), app().renderer(),
+                                  m_grid->allIcons());
+            syncGameArtworkTextures(titleId);
+        }
+    }
+    m_sideRailTitleIcons.erase(kCartridgeSlotTitleId);
+    m_sideRailTitleContrastMasks.erase(kCartridgeSlotTitleId);
+    m_sideRailTitleIconKeys.erase(kCartridgeSlotTitleId);
+    syncSideRailTitleIcons();
+    showFocusedSteamGridDbArtwork(true);
+    if (m_gameOptions && m_gameOptions->isActive()) {
+        const int sizeIndex = m_gameOptions->railArtwork()
+            ? 0
+            : steamgriddb::slots::sizeIndexForSpan(
+                gameGridSize(titleId, AppLayoutMode::Grid).columns,
+                gameGridSize(titleId, AppLayoutMode::Grid).rows);
+        m_gameOptions->refreshArtwork(buildArtworkState(artTitleId, sizeIndex));
+        refreshGameOptionsHeaderIcon(titleId);
+        focusManager().setFocus(m_gameOptions.get());
+    }
+}
+
 void WiiUMenuApp::showRailTitleOptions(std::uint64_t titleId, nxui::Texture* icon) {
     if (titleId == 0)
         return;
@@ -3848,11 +3953,15 @@ void WiiUMenuApp::showRailTitleOptions(std::uint64_t titleId, nxui::Texture* ico
     if (!m_gameOptions)
         return;
     // Reuse Game Options with rail-tailored flags (no Tile Size).
-    std::string title;
-    for (const auto& app : m_allApps) {
-        if (app.titleId == titleId) {
-            title = app.title;
-            break;
+    const uint64_t artTitleId = cartridgeArtworkTitleId(titleId);
+    const uint64_t launchTitleId = cartridgeLaunchTitleId(titleId);
+    std::string title = catalogTitleFor(titleId);
+    if (title.empty()) {
+        for (const auto& app : m_allApps) {
+            if (app.titleId == titleId) {
+                title = app.title;
+                break;
+            }
         }
     }
     if (title.empty()) {
@@ -3867,7 +3976,7 @@ void WiiUMenuApp::showRailTitleOptions(std::uint64_t titleId, nxui::Texture* ico
     auto& i18n = nxui::I18n::instance();
 #ifdef SWITCHU_MENU
     switchu::control_cache::Meta meta{};
-    const bool hasMeta = switchu::control_cache::readMeta(titleId, meta);
+    const bool hasMeta = switchu::control_cache::readMeta(launchTitleId, meta);
 #else
     const bool hasMeta = false;
     struct { char display_version[1]{}; char publisher[1]{}; } meta{};
@@ -3882,10 +3991,13 @@ void WiiUMenuApp::showRailTitleOptions(std::uint64_t titleId, nxui::Texture* ico
         ? std::string(meta.publisher)
         : i18n.tr("game.publisher_unknown", "Unknown publisher");
     game.icon = icon;
-    for (const auto& app : m_allApps) {
-        if (app.titleId == titleId) {
-            game.gameCard = app.isGameCard();
-            break;
+    game.gameCard = isCartridgeSlotTitleId(titleId);
+    if (!game.gameCard) {
+        for (const auto& app : m_allApps) {
+            if (app.titleId == titleId) {
+                game.gameCard = app.isGameCard();
+                break;
+            }
         }
     }
     game.canMove = true;
@@ -3898,7 +4010,9 @@ void WiiUMenuApp::showRailTitleOptions(std::uint64_t titleId, nxui::Texture* ico
     game.giftThumb = m_giftTex.valid() ? &m_giftTex : nullptr;
     game.hasCustomGiftImage = hasCustomGiftImage();
     game.sizeIndex = 0;
-    game.art = buildArtworkState(titleId, 0);
+    game.art = buildArtworkState(artTitleId, 0);
+    game.emptyCartridgeSlot = isCartridgeSlotTitleId(titleId) && !insertedGameCard();
+    game.emptyCartridgeArt = m_config.cartridgeEmptyArt;
     if (game.art.railThumb)
         game.icon = game.art.railThumb;
     else if (game.art.squareThumb)
@@ -3970,13 +4084,16 @@ void WiiUMenuApp::showRailTitleOptions(std::uint64_t titleId, nxui::Texture* ico
     m_gameOptions->onSelectArtwork([this](const ArtTarget& target) {
         openSteamGridDbPicker(target);
     });
-    m_gameOptions->onAdjustArtwork([this, titleId](const ArtTarget& target) {
+    m_gameOptions->onAdjustArtwork([this, artTitleId](const ArtTarget& target) {
         if (target.kind == SteamGridDbManager::ArtworkKind::Logo)
             return;
-        openArtworkCustomize(titleId, target);
+        openArtworkCustomize(artTitleId, target);
     });
-    m_gameOptions->onClearArtwork([this, titleId](const ArtTarget& target) {
-        requestClearSteamGridDbArtwork(titleId, target);
+    m_gameOptions->onClearArtwork([this, artTitleId](const ArtTarget& target) {
+        requestClearSteamGridDbArtwork(artTitleId, target);
+    });
+    m_gameOptions->onEmptyCartridgeArtChange([this, titleId, artTitleId](bool enabled) {
+        handleEmptyCartridgeArtChange(titleId, artTitleId, enabled);
     });
     m_gameOptions->onGiftWrapNewInstallsChange([this](bool enabled) {
         setGiftWrapNewInstalls(enabled);
@@ -5234,10 +5351,13 @@ void WiiUMenuApp::wireGlobalActions() {
             if (!slotData.isTitle() || slotData.titleId == 0)
                 return;
             titleId = slotData.titleId;
-            for (const auto& app : m_allApps) {
-                if (app.titleId == titleId) {
-                    titleName = app.title;
-                    break;
+            titleName = catalogTitleFor(titleId);
+            if (titleName.empty()) {
+                for (const auto& app : m_allApps) {
+                    if (app.titleId == titleId) {
+                        titleName = app.title;
+                        break;
+                    }
                 }
             }
             if (titleName.empty()) {
@@ -5283,10 +5403,12 @@ void WiiUMenuApp::showGameContextMenu(GlossyIcon* icon) {
         return;
 
     const uint64_t titleId = icon->titleId();
+    const uint64_t artTitleId = cartridgeArtworkTitleId(titleId);
+    const uint64_t launchTitleId = cartridgeLaunchTitleId(titleId);
     const std::string title = icon->title();
     auto& i18n = nxui::I18n::instance();
     switchu::control_cache::Meta meta{};
-    const bool hasMeta = switchu::control_cache::readMeta(titleId, meta);
+    const bool hasMeta = switchu::control_cache::readMeta(launchTitleId, meta);
     const std::string version = hasMeta && meta.display_version[0] != '\0'
         ? std::string(meta.display_version)
         : i18n.tr("game.version_unknown", "Unknown");
@@ -5300,7 +5422,7 @@ void WiiUMenuApp::showGameContextMenu(GlossyIcon* icon) {
         : i18n.tr("game.publisher_unknown", "Unknown publisher");
     game.icon = icon->texture();
     game.gameCard = icon->isGameCard();
-    game.suspended = m_launcher.isAppSuspended(titleId);
+    game.suspended = m_launcher.isAppSuspended(launchTitleId);
     game.canMove = m_openFolderId == 0;
     // Tile Size only applies on the HOME grid — folders force 1×1 slots, and
     // single-row (Dynamic Line) always uses a fixed 1×1 strip cell.
@@ -5313,7 +5435,9 @@ void WiiUMenuApp::showGameContextMenu(GlossyIcon* icon) {
     const auto currentSize = gameGridSize(titleId, AppLayoutMode::Grid);
     game.sizeIndex = steamgriddb::slots::sizeIndexForSpan(currentSize.columns,
                                                           currentSize.rows);
-    game.art = buildArtworkState(titleId, game.sizeIndex);
+    game.art = buildArtworkState(artTitleId, game.sizeIndex);
+    game.emptyCartridgeSlot = isCartridgeSlotTitleId(titleId) && !insertedGameCard();
+    game.emptyCartridgeArt = m_config.cartridgeEmptyArt;
     // Single-row faces are often posters — the Game Options header is a fixed
     // 1×1 chip, so prefer square / system icon so it is not squashed.
     if (m_appLayoutMode == AppLayoutMode::DynamicLine) {
@@ -5411,7 +5535,7 @@ void WiiUMenuApp::showGameContextMenu(GlossyIcon* icon) {
     m_gameOptions->onSelectGiftWrap([this]() { openGiftWrapPicker(); });
     m_gameOptions->onAdjustGiftWrap([this]() { openGiftWrapCustomize(); });
     m_gameOptions->onClearGiftWrap([this]() { clearGiftWrapImage(); });
-    m_gameOptions->onResize([this, titleId](int sizeIndex) {
+    m_gameOptions->onResize([this, titleId, artTitleId](int sizeIndex) {
         const auto span = steamgriddb::slots::spanForSizeIndex(sizeIndex);
         const switchu::widgets::WidgetSize requested{span.cols, span.rows};
         m_gameSizes[titleId] = requested;
@@ -5419,9 +5543,9 @@ void WiiUMenuApp::showGameContextMenu(GlossyIcon* icon) {
             || switchu::widgets::isTallPosterGameTile(requested)) {
             // Soft reload: keep the previous GPU face on the tile until the
             // new crop uploads — erase-first flashed streamer Poster/icon.
-            ensureGameArtwork(titleId, /*forceReload=*/true);
+            ensureGameArtwork(artTitleId, /*forceReload=*/true);
         } else {
-            m_gameArtwork.erase(titleId);
+            m_gameArtwork.erase(artTitleId);
         }
         normalizeWidgetPlacements();
         m_layoutDirty = true;
@@ -5432,7 +5556,7 @@ void WiiUMenuApp::showGameContextMenu(GlossyIcon* icon) {
         // Always re-decode after resize: 2x3 ↔ icon sizes must not keep the
         // previous art kind (poster stuck on 1x1/2x2, or icon stuck on 2x3).
         if (m_grid) {
-            streamerReloadTitle(titleId, m_grid->currentPage(),
+            streamerReloadTitle(artTitleId, m_grid->currentPage(),
                                        m_grid->iconsPerPage(),
                                        app().gpu(), app().renderer(),
                                        m_grid->allIcons());
@@ -5440,7 +5564,7 @@ void WiiUMenuApp::showGameContextMenu(GlossyIcon* icon) {
         if (m_gameOptions && m_gameOptions->isActive()) {
             // Artwork "Custom" row tracks the live tile size.
             m_gameOptions->refreshArtwork(
-                buildArtworkState(titleId, sizeIndex));
+                buildArtworkState(artTitleId, sizeIndex));
             focusManager().setFocus(m_gameOptions.get());
         }
         // Retarget HOME blue ring to the new span (Preview / stay-open resize).
@@ -5459,13 +5583,16 @@ void WiiUMenuApp::showGameContextMenu(GlossyIcon* icon) {
     m_gameOptions->onSelectArtwork([this](const ArtTarget& target) {
         openSteamGridDbPicker(target);
     });
-    m_gameOptions->onAdjustArtwork([this, titleId](const ArtTarget& target) {
+    m_gameOptions->onAdjustArtwork([this, artTitleId](const ArtTarget& target) {
         if (target.kind == SteamGridDbManager::ArtworkKind::Logo)
             return;
-        openArtworkCustomize(titleId, target);
+        openArtworkCustomize(artTitleId, target);
     });
-    m_gameOptions->onClearArtwork([this, titleId](const ArtTarget& target) {
-        requestClearSteamGridDbArtwork(titleId, target);
+    m_gameOptions->onClearArtwork([this, artTitleId](const ArtTarget& target) {
+        requestClearSteamGridDbArtwork(artTitleId, target);
+    });
+    m_gameOptions->onEmptyCartridgeArtChange([this, titleId, artTitleId](bool enabled) {
+        handleEmptyCartridgeArtChange(titleId, artTitleId, enabled);
     });
     m_audio.playSfx(Sfx::ModalShow);
     m_gameOptionsTitleId = titleId;

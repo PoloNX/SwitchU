@@ -98,6 +98,9 @@ bool AppConfig::load() {
     albumAction = std::clamp(albumAction, 0, 3);
     readJsonOpt(j, "configSchemaVersion", configSchemaVersion);
     readJsonOpt(j, "fastCloseSoftware", fastCloseSoftware);
+    readJsonOpt(j, "unifiedCartridgeTile", unifiedCartridgeTile);
+    readJsonOpt(j, "cartridgeAutoArtwork", cartridgeAutoArtwork);
+    readJsonOpt(j, "cartridgeEmptyArt", cartridgeEmptyArt);
     constexpr int kConfigSchemaCurrent = 2;
     if (configSchemaVersion < kConfigSchemaCurrent) {
         fastCloseSoftware = true;
@@ -396,6 +399,9 @@ bool AppConfig::save() const {
     j["albumAction"] = std::clamp(albumAction, 0, 3);
     j["configSchemaVersion"] = configSchemaVersion;
     j["fastCloseSoftware"] = fastCloseSoftware;
+    j["unifiedCartridgeTile"] = unifiedCartridgeTile;
+    j["cartridgeAutoArtwork"] = cartridgeAutoArtwork;
+    j["cartridgeEmptyArt"] = cartridgeEmptyArt;
     j["launchAnimationStyle"] = std::clamp(launchAnimationStyle, 0, 1);
     j["folderListSort"] = std::clamp(folderListSort, 0, 5);
     j["folderSoftwareSort"] = std::clamp(folderSoftwareSort, 0, 5);

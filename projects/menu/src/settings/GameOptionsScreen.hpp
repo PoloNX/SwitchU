@@ -43,6 +43,9 @@ public:
         int folderSort = 0;
         std::vector<FolderEntry> folders;
         settings::artwork::State art;
+        /// Empty unified cartridge tile — Artwork tab starts with the Art toggle.
+        bool emptyCartridgeSlot = false;
+        bool emptyCartridgeArt = true;
         /// Side-rail system chrome (Album / Settings / …): Artwork + Siderail only.
         bool systemChrome = false;
         /// Title opened from a side-rail pin — show Siderail tab (Move + pack tint).
@@ -111,6 +114,9 @@ public:
     void onClearArtwork(std::function<void(const ArtTarget&)> cb) {
         m_clearArtworkCb = std::move(cb);
     }
+    void onEmptyCartridgeArtChange(BoolCb cb) {
+        m_emptyCartridgeArtCb = std::move(cb);
+    }
     void onSystemVisibilityChange(std::function<void(int, bool)> cb) {
         m_systemVisibilityCb = std::move(cb);
     }
@@ -150,6 +156,7 @@ private:
     std::function<void(const ArtTarget&)> m_selectArtworkCb;
     std::function<void(const ArtTarget&)> m_adjustArtworkCb;
     std::function<void(const ArtTarget&)> m_clearArtworkCb;
+    BoolCb m_emptyCartridgeArtCb;
     std::function<void(int, bool)> m_systemVisibilityCb;
     BoolCb m_railPackTintCb;
     VoidCb m_openPackTintCb;

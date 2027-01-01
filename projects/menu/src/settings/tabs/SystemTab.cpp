@@ -533,6 +533,23 @@ SettingsScreen::Tab settings::tabs::SystemTab::build(SettingsScreen& screen) {
     }
 
     {
+        SettingItem it;
+        it.label = i18n.tr("settings.system.unified_cartridge", "Unified Cartridge Tile");
+        it.description = i18n.tr(
+            "settings.system.unified_cartridge_desc",
+            "Show one cartridge slot on HOME. Inserted games use that tile; empty-slot art can be customized. Off keeps a tile for every game card.");
+        it.type = ItemType::Toggle;
+        it.boolVal = screen.m_unifiedCartridgeTile;
+        it.anim01 = it.boolVal ? 1.f : 0.f;
+        it.onChange = [&screen](SettingItem& self) {
+            screen.m_unifiedCartridgeTile = self.boolVal;
+            if (screen.m_unifiedCartridgeTileCb)
+                screen.m_unifiedCartridgeTileCb(self.boolVal);
+        };
+        t.items.push_back(std::move(it));
+    }
+
+    {
         SettingItem it; it.label = i18n.tr("settings.system.usb30", "USB 3.0"); it.type = ItemType::Toggle;
         it.description = i18n.tr("settings.system.usb30_desc", "Faster USB");
         bool val = false;

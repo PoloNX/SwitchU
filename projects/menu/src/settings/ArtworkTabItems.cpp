@@ -111,8 +111,42 @@ void appendArtworkItems(std::vector<Item>& items, const State& state,
     };
 
     if (railOnly) {
+        if (state.showEmptySlotArtToggle) {
+            Item artToggle;
+            artToggle.type = TabbedOverlayScreen::ItemType::Toggle;
+            artToggle.recessedWell = true;
+            artToggle.compactRow = true;
+            artToggle.label = i18n.tr("game.cartridge_empty_art", "Art");
+            artToggle.description = i18n.tr(
+                "game.cartridge_empty_art_desc",
+                "Default or custom empty-slot art.");
+            artToggle.boolVal = state.emptySlotArt;
+            artToggle.anim01 = artToggle.boolVal ? 1.f : 0.f;
+            artToggle.onChange = [toggle = callbacks.emptySlotArt](Item& self) {
+                if (toggle)
+                    toggle(self.boolVal);
+            };
+            items.push_back(std::move(artToggle));
+        }
         appendRailRow();
         return;
+    }
+    if (state.showEmptySlotArtToggle) {
+        Item artToggle;
+        artToggle.type = TabbedOverlayScreen::ItemType::Toggle;
+        artToggle.recessedWell = true;
+        artToggle.compactRow = true;
+        artToggle.label = i18n.tr("game.cartridge_empty_art", "Art");
+        artToggle.description = i18n.tr(
+            "game.cartridge_empty_art_desc",
+            "Default or custom empty-slot art.");
+        artToggle.boolVal = state.emptySlotArt;
+        artToggle.anim01 = artToggle.boolVal ? 1.f : 0.f;
+        artToggle.onChange = [toggle = callbacks.emptySlotArt](Item& self) {
+            if (toggle)
+                toggle(self.boolVal);
+        };
+        items.push_back(std::move(artToggle));
     }
     if (includeRail)
         appendRailRow();
@@ -215,9 +249,10 @@ void appendArtworkItems(std::vector<Item>& items, const State& state,
             "1x1 tile and lock screen.");
         // Prefer custom square/icon; otherwise show the installed title icon.
         icon.previewThumb = state.squareThumb ? state.squareThumb : state.systemIconThumb;
-        const bool hasCustom = state.hasGridSquare || state.hasIcon;
+        const bool hasCustom = (state.hasGridSquare || state.hasIcon)
+            && !state.bundledDefaultIcon;
         icon.extraHeight = 4.f;
-        applyChips(icon, hasCustom, hasCustom);
+        applyChips(icon, hasCustom || state.hasGridSquare || state.hasIcon, hasCustom);
         if (iconOnly) {
             icon.description = i18n.tr(
                 "siderail.system_icon_desc",
@@ -239,7 +274,8 @@ void appendArtworkItems(std::vector<Item>& items, const State& state,
             "Single-row view and tall-tile default.");
         poster.previewThumb = state.posterThumb;
         poster.extraHeight = 4.f;
-        applyChips(poster, state.hasPoster, state.hasPoster);
+        applyChips(poster, state.hasPoster,
+                   state.hasPoster && !state.bundledDefaultPoster);
         bindTarget(poster, {ArtworkKind::Poster, 0, 0}, callbacks);
         items.push_back(std::move(poster));
     }
@@ -252,7 +288,8 @@ void appendArtworkItems(std::vector<Item>& items, const State& state,
             "Wide-tile default.");
         wide.previewThumb = state.wideThumb;
         wide.extraHeight = 4.f;
-        applyChips(wide, state.hasGridWide, state.hasGridWide);
+        applyChips(wide, state.hasGridWide,
+                   state.hasGridWide && !state.bundledDefaultWide);
         bindTarget(wide, {ArtworkKind::GridWide, 0, 0}, callbacks);
         items.push_back(std::move(wide));
     }
@@ -265,7 +302,8 @@ void appendArtworkItems(std::vector<Item>& items, const State& state,
             "HOME backdrop behind this title.");
         hero.previewThumb = state.heroThumb;
         hero.extraHeight = 4.f;
-        applyChips(hero, state.hasHero, state.hasHero);
+        applyChips(hero, state.hasHero,
+                   state.hasHero && !state.bundledDefaultHero);
         bindTarget(hero, {ArtworkKind::Hero, 0, 0}, callbacks);
         items.push_back(std::move(hero));
     }

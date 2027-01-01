@@ -51,9 +51,16 @@ public:
 
     void setIsGameCard(bool gc)     { m_isGameCard = gc; }
     bool isGameCard() const         { return m_isGameCard; }
+    void setCartridgeSlot(bool slot) { m_cartridgeSlot = slot; }
+    bool isCartridgeSlot() const     { return m_cartridgeSlot; }
+    void setCartridgeEmpty(bool empty) { m_cartridgeEmpty = empty; }
+    bool isCartridgeEmpty() const      { return m_cartridgeEmpty; }
+    void startCartridgeFaceSwap(nxui::Texture* from, bool insert);
+    bool cartridgeFaceSwapActive() const { return m_cartridgeSwapActive; }
 
     void setNotLaunchable(bool nl)  { m_notLaunchable = nl; }
     bool isNotLaunchable() const    { return m_notLaunchable; }
+    nxui::Color faceTint(float alphaScale = 1.f) const;
     // 3DS-style wrap: draw a gift face instead of title art (always 1×1).
     void setGifted(bool gifted) { m_gifted = gifted; }
     bool isGifted() const { return m_gifted; }
@@ -223,6 +230,17 @@ private:
     bool        m_suspended = false;
     bool        m_motionPaused = false;
     bool        m_isGameCard = false;
+    bool        m_cartridgeSlot = false;
+    bool        m_cartridgeEmpty = false;
+    bool        m_cartridgeSwapActive = false;
+    bool        m_cartridgeSwapInsert = true;
+    float       m_cartridgeSwapT = 0.f;
+    float       m_cartridgeSwapHold = 0.f;
+    nxui::Texture* m_cartridgeSwapFrom = nullptr;
+    bool cartridgeIncomingReady() const;
+    float cartridgeSwapEase() const;
+    void drawCartridgeSwapOutgoing(nxui::Renderer& ren, const nxui::Rect& r,
+                                   float rad, float s);
     bool        m_notLaunchable = false;
     bool        m_gifted = false;
     nxui::Texture* m_giftTex = nullptr;
