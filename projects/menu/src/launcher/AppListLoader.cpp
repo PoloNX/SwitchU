@@ -3,6 +3,7 @@
 #include "core/DebugLog.hpp"
 #include "core/ReturnSnapshot.hpp"
 #include "steamgriddb/SteamGridDbManager.hpp"
+#include "steamgriddb/ArtworkCache.hpp"
 #include "smi_commands.hpp"
 #include <switch.h>
 #include <cstdio>
@@ -345,6 +346,7 @@ std::vector<uint8_t> AppListLoader::loadIconData(uint64_t titleId, bool preferPo
         return iconData;
 
 #ifdef SWITCHU_MENU
+    steamgriddb::artwork::noteCacheActivity();
     const bool onReturn = switchu::return_snapshot::active();
     auto readFile = [onReturn](const std::string& path, std::vector<uint8_t>& out) -> bool {
         if (onReturn && switchu::return_snapshot::fileStamp(path) == 0)

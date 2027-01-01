@@ -43,6 +43,10 @@ std::uint32_t hashBytes(const std::uint8_t* data, std::size_t size);
 // Drop queued writes under pathPrefix before deleting those sidecars.
 void dropPendingCompressedWrites(const std::string& pathPrefix);
 void stopCompressedWriter();
+// SD reads/decodes call this so background BC7 writes wait for a quiet gap.
+void noteCacheActivity();
+// Hold queued BC7 writes while HOME is still filling icons or the user is browsing.
+void setCompressedWritesPaused(bool paused);
 
 // focusX/focusY: cover-crop anchor in [0,1] (0.5 = center). Values <0.5 bias
 // toward the left/top of the source when the fill crop has leftover on that axis.

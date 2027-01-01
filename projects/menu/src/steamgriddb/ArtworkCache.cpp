@@ -107,12 +107,14 @@ std::int64_t nowMs() {
         std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
-void noteCacheActivity() {
+std::atomic<bool> g_compressedWritesPaused{false};
+
+void markCacheActivity() {
     g_lastCacheActivityMs.store(nowMs(), std::memory_order_relaxed);
 }
 
 SourceStamp sourceStamp(const std::string& path) {
-    noteCacheActivity();
+    markCacheActivity();
     std::error_code ec;
     SourceStamp stamp;
     if (switchu::return_snapshot::active()) {
@@ -567,7 +569,6 @@ bool writeBc7File(const std::string& cachePath, std::uint64_t sourceSize,
 
 constexpr std::size_t kBc7QueueMaxBytes = 12ull * 1024ull * 1024ull;
 constexpr std::int64_t kBc7QuietMs = 600;
-constexpr std::int64_t kBc7MaxDeferMs = 4000;
 constexpr std::int64_t kBc7WriteGapMs = 120;
 
 struct Bc7Write {
@@ -711,6 +712,10 @@ public:
         }
     }
 
+    void wake() {
+        m_cv.notify_all();
+    }
+
     void stop() {
         {
             std::lock_guard<std::mutex> lock(m_mutex);
@@ -734,10 +739,15 @@ private:
             }
             const std::int64_t now = nowMs();
             const std::int64_t quiet = now - g_lastCacheActivityMs.load(std::memory_order_relaxed);
-            const std::int64_t waited = now - m_queue.front()->queuedAt;
-            if (quiet < kBc7QuietMs && waited < kBc7MaxDeferMs) {
-                m_cv.wait_for(lock, std::chrono::milliseconds(
-                    std::min(kBc7QuietMs - quiet, kBc7MaxDeferMs - waited)),
+            // Stay off the SD while HOME is still loading or the player is
+            // browsing. The old 4s max-defer forced writes during folder open
+            // and those writes stalled the UI for seconds.
+            if (g_compressedWritesPaused.load(std::memory_order_relaxed)
+                || quiet < kBc7QuietMs) {
+                const std::int64_t waitMs = g_compressedWritesPaused.load(std::memory_order_relaxed)
+                    ? 50
+                    : (kBc7QuietMs - quiet);
+                m_cv.wait_for(lock, std::chrono::milliseconds(std::max<std::int64_t>(1, waitMs)),
                     [this]() { return m_stop; });
                 continue;
             }
@@ -803,7 +813,7 @@ Bc7Writer& bc7Writer() {
 bool loadBc7File(const std::string& cachePath, std::uint64_t sourceSize,
                  std::uint32_t sourceHash, steamgriddb::artwork::CompressedImage& out,
                  float* luminance) {
-    noteCacheActivity();
+    markCacheActivity();
     if (bc7Writer().tryGet(cachePath, sourceSize, sourceHash, out, luminance))
         return true;
     if (sourceSize != 0 && loadBc7FromSnapshot(cachePath, sourceSize, sourceHash, out, luminance))
@@ -1100,6 +1110,16 @@ void dropPendingCompressedWrites(const std::string& pathPrefix) {
 
 void stopCompressedWriter() {
     bc7Writer().stop();
+}
+
+void noteCacheActivity() {
+    markCacheActivity();
+}
+
+void setCompressedWritesPaused(bool paused) {
+    const bool previous = g_compressedWritesPaused.exchange(paused, std::memory_order_relaxed);
+    if (previous != paused)
+        bc7Writer().wake();
 }
 
 std::uint32_t hashBytes(const std::uint8_t* data, std::size_t size) {
