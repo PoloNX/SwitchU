@@ -51,7 +51,8 @@
       "game_launchable": "按 A 启动。按 Plus 打开选项。按 Y 移动。按 ZL 或 ZR 切换页面。",
       "game_blocked": "按 A 查看此项目被阻止的原因。按 Plus 打开选项。",
       "widget": "按 Plus 打开小组件选项。按 Y 移动。按 Minus 切换视图。",
-      "recently_played_widget": "按 A 启动最近玩过的游戏。按 Plus 打开小组件选项。按 Y 移动。"
+      "recently_played_widget": "按 A 启动最近玩过的游戏。按 Plus 打开小组件选项。按 Y 移动。",
+      "openpak_widget": "按 A 刷新在线状态。按加号打开小组件选项。按 Y 移动。"
     },
     "actions": {
       "edit_mode": "用方向键选择新位置。按 A 放置或进入文件夹。按 B 取消。",
@@ -558,7 +559,13 @@
       "clear_desc": "移除 SteamGridDB 覆盖并恢复默认。",
       "cleared": "图片已清除。",
       "nothing_to_clear": "没有可清除的图片。"
-    }
+    },
+    "openpak_online": "OpenPak 在线",
+    "openpak_event": "OpenPak 活动",
+    "openpak_event_live": "进行中",
+    "openpak_event_badge": "活动",
+    "openpak_friend_one": "位好友",
+    "openpak_friend_many": "位好友"
   },
   "folder": {
     "create": "创建文件夹",
@@ -653,7 +660,11 @@
     "error_title": "小组件错误",
     "save_error": "无法保存小组件的更改。",
     "no_assets_title": "没有小组件图片",
-    "no_assets_desc": "请将 PNG、JPG、WebP 或 GIF 文件添加到 sdmc:/config/SwitchU/widgets/assets/ 或当前主题的 widgets 文件夹。"
+    "no_assets_desc": "请将 PNG、JPG、WebP 或 GIF 文件添加到 sdmc:/config/SwitchU/widgets/assets/ 或当前主题的 widgets 文件夹。",
+    "openpak_online": "OpenPak 在线",
+    "openpak_online_count": "人在线",
+    "openpak_offline": "离线",
+    "openpak_no_active": "暂无活跃游戏"
   },
   "controller_test": {
     "title": "手柄测试",

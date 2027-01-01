@@ -15,6 +15,7 @@ int main() {
         WidgetType::RandomScreenshot,
         WidgetType::ImagePin,
         WidgetType::Batteries,
+        WidgetType::OpenPakOnline,
     };
 
     for (const WidgetType type : types) {
@@ -48,6 +49,12 @@ int main() {
     assert((switchu::widgets::supportedSizes(
                 WidgetType::Batteries, AppLayoutMode::Grid) ==
             std::vector<WidgetSize>{{2, 1}, {2, 2}}));
+    assert((switchu::widgets::supportedSizes(
+                WidgetType::OpenPakOnline, AppLayoutMode::Grid) ==
+            std::vector<WidgetSize>{{1, 1}, {2, 1}, {2, 2}}));
+    assert((switchu::widgets::demoteWidgetTileToFit(
+                WidgetType::OpenPakOnline, {2, 2}, AppLayoutMode::Grid, 1, 3) ==
+            WidgetSize{1, 1}));
     assert((switchu::widgets::validatedSize(
                 WidgetType::Clock, {2, 2}, AppLayoutMode::Grid) == WidgetSize{1, 1}));
     assert((switchu::widgets::validatedSize(
@@ -101,5 +108,7 @@ int main() {
     WidgetType parsed = WidgetType::Clock;
     assert(switchu::widgets::parseType("image_pin", parsed));
     assert(parsed == WidgetType::ImagePin);
+    assert(switchu::widgets::parseType("openpak_online", parsed));
+    assert(parsed == WidgetType::OpenPakOnline);
     assert(!switchu::widgets::parseType("unknown", parsed));
 }

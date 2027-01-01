@@ -58,7 +58,8 @@
       "game_blocked": "A to show why this item is blocked. Plus for options.",
       "gift": "A to unwrap. Plus for gift options.",
       "widget": "Plus for widget options. Y to move. Minus to change view.",
-      "recently_played_widget": "A to launch the recently played game. Plus for widget options. Y to move."
+      "recently_played_widget": "A to launch the recently played game. Plus for widget options. Y to move.",
+      "openpak_widget": "A to refresh online status. Plus for widget options. Y to move."
     },
     "actions": {
       "edit_mode": "Directional pad to choose the new position. A to place or enter a folder. B to cancel.",
@@ -727,7 +728,13 @@
       "clear_desc": "Remove the SteamGridDB override and restore the default.",
       "cleared": "Artwork cleared.",
       "nothing_to_clear": "No artwork to clear."
-    }
+    },
+    "openpak_online": "OpenPak Online",
+    "openpak_event": "OpenPak Event",
+    "openpak_event_live": "Live",
+    "openpak_event_badge": "EVENT",
+    "openpak_friend_one": "friend",
+    "openpak_friend_many": "friends"
   },
   "folder": {
     "create": "Create folder",
@@ -869,7 +876,11 @@
     "error_title": "Widget error",
     "save_error": "The widget change could not be saved.",
     "no_assets_title": "No widget images",
-    "no_assets_desc": "Add PNG, JPG, WebP or GIF files to sdmc:/config/SwitchU/widgets/assets/ or to the active theme's widgets folder."
+    "no_assets_desc": "Add PNG, JPG, WebP or GIF files to sdmc:/config/SwitchU/widgets/assets/ or to the active theme's widgets folder.",
+    "openpak_online": "OpenPak Online",
+    "openpak_online_count": "online",
+    "openpak_offline": "Offline",
+    "openpak_no_active": "No active games"
   },
   "controller_test": {
     "title": "Controller Test",

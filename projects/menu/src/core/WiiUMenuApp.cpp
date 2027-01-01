@@ -1436,6 +1436,7 @@ bool WiiUMenuApp::onCreate() {
         DebugLog::log("[title-names] store unavailable; continuing with catalog names");
     if (!m_widgetStore.load())
         DebugLog::log("[widgets] store unavailable; continuing with an empty widget list");
+    m_openPakStatus.detect();
     if (m_widgetStore.recentActivity().titleId != 0) {
         const auto before = m_widgetStore.recentActivity();
         refreshRecentActivityDuration();
@@ -1675,6 +1676,7 @@ void WiiUMenuApp::onDestroy() {
     if (m_gameArtworkDecode)
         m_gameArtworkDecode->cancelled.store(true);
     switchu::return_snapshot::cancelSave();
+    m_openPakStatus.shutdown();
     m_threadPool.shutdown();
     switchu::return_snapshot::finish();
 
@@ -5720,6 +5722,8 @@ std::string WiiUMenuApp::widgetTypeLabel(switchu::widgets::WidgetType type) cons
             return i18n.tr("widget.image_pin", "Image pin");
         case switchu::widgets::WidgetType::Batteries:
             return i18n.tr("widget.batteries", "Batteries");
+        case switchu::widgets::WidgetType::OpenPakOnline:
+            return i18n.tr("widget.openpak_online", "OpenPak Online");
     }
     return i18n.tr("widget.title", "Widget");
 }
@@ -7254,11 +7258,16 @@ void WiiUMenuApp::showAddContextMenu(int targetSlot, const nxui::Rect& anchor) {
 void WiiUMenuApp::showWidgetTypeMenu(int targetSlot, const nxui::Rect& anchor) {
     auto& i18n = nxui::I18n::instance();
     std::vector<ContextMenu::Item> items;
-    for (auto type : {switchu::widgets::WidgetType::Clock,
-                      switchu::widgets::WidgetType::RecentlyPlayed,
-                      switchu::widgets::WidgetType::RecentPlaytime,
-                      switchu::widgets::WidgetType::ImagePin,
-                      switchu::widgets::WidgetType::Batteries}) {
+    std::vector<switchu::widgets::WidgetType> availableTypes{
+        switchu::widgets::WidgetType::Clock,
+        switchu::widgets::WidgetType::RecentlyPlayed,
+        switchu::widgets::WidgetType::RecentPlaytime,
+        switchu::widgets::WidgetType::ImagePin,
+        switchu::widgets::WidgetType::Batteries,
+    };
+    if (m_openPakStatus.isDetected())
+        availableTypes.push_back(switchu::widgets::WidgetType::OpenPakOnline);
+    for (auto type : availableTypes) {
         if (switchu::widgets::supportedSizes(type, m_appLayoutMode).empty())
             continue;
         items.push_back({widgetTypeLabel(type),
@@ -11187,6 +11196,7 @@ std::shared_ptr<GlossyIcon> WiiUMenuApp::makeIcon(const AppEntry& entry) {
             case switchu::widgets::WidgetType::RandomScreenshot:
             case switchu::widgets::WidgetType::ImagePin:
             case switchu::widgets::WidgetType::Batteries:
+            case switchu::widgets::WidgetType::OpenPakOnline:
                 break;
         }
         std::string assetPath = entry.widgetType == switchu::widgets::WidgetType::RandomScreenshot
@@ -11213,6 +11223,13 @@ std::shared_ptr<GlossyIcon> WiiUMenuApp::makeIcon(const AppEntry& entry) {
                                     m_consoleBatteryCharging);
             icon->setConsoleRailColors(m_batteryRailLeft, m_batteryRailRight);
             icon->setControllerBatteries(m_controllerBatteries);
+        }
+        if (entry.widgetType == switchu::widgets::WidgetType::OpenPakOnline) {
+            icon->setWidgetHeader("OpenPak");
+            icon->setOpenPakWidgetData(
+                m_openPakStatus.hasData(),
+                m_openPakStatus.switchPlayersOnline(),
+                buildOpenPakTopTitles(4));
         }
         icon->setBatteryIconTextures(&m_batteryConsoleTex,
                                      &m_batteryJoyconLeftTex,
@@ -11248,6 +11265,14 @@ std::shared_ptr<GlossyIcon> WiiUMenuApp::makeIcon(const AppEntry& entry) {
                 activateApplication(raw, appEntry, recentTitleId, recentTitle);
             });
 #endif
+        } else if (entry.widgetType == switchu::widgets::WidgetType::OpenPakOnline) {
+            icon->setAccessibilityHint(i18n.tr(
+                "accessibility.hints.openpak_widget",
+                "A to refresh online status. Plus for widget options. Y to move."));
+            icon->setOnActivate([this]() {
+                m_openPakStatus.refreshNow();
+                m_audio.playSfx(Sfx::Activate);
+            });
         } else {
             icon->setAccessibilityHint(i18n.tr(
                 "accessibility.hints.widget", "Plus for widget options. Y to move."));
@@ -11335,6 +11360,9 @@ std::shared_ptr<GlossyIcon> WiiUMenuApp::makeIcon(const AppEntry& entry) {
     icon->setCornerRadius(m_theme.iconCornerRadius);
     icon->setLoadingColor(m_theme.cursorNormal);
     icon->setIsGameCard(entry.isGameCard());
+    icon->setOpenPakPlayers(m_openPakStatus.playersForTitle(entry.titleId));
+    icon->setOpenPakFriends(m_openPakStatus.friendsForTitle(entry.titleId));
+    icon->setOpenPakEvent(m_openPakStatus.hasEventForTitle(entry.titleId));
     icon->setGameCardTexture(&m_gameCardTex);
     icon->setGiftTexture(&m_giftTex);
     icon->setNotLaunchable(!entry.isLaunchable());
@@ -14193,6 +14221,71 @@ void WiiUMenuApp::tickControllerBatteries(float dt) {
 #endif
 }
 
+std::vector<GlossyIcon::OpenPakActiveTitle>
+WiiUMenuApp::buildOpenPakTopTitles(std::size_t limit) const {
+    std::vector<GlossyIcon::OpenPakActiveTitle> out;
+    if (!m_openPakStatus.isDetected() || limit == 0)
+        return out;
+
+    const auto snap = m_openPakStatus.snapshot();
+    if (!snap.valid || snap.topSwitchTitles.empty())
+        return out;
+
+    // Prefer installed titles first so players immediately see games they own.
+    for (const auto& entry : snap.topSwitchTitles) {
+        if (out.size() >= limit)
+            break;
+        auto found = std::find_if(m_allApps.begin(), m_allApps.end(),
+            [&](const AppEntry& appEntry) {
+                return appEntry.titleId == entry.titleId && !appEntry.title.empty();
+            });
+        if (found != m_allApps.end()) {
+            out.push_back({entry.titleId, found->title, entry.players, entry.friends, entry.hasEvent});
+        }
+    }
+    return out;
+}
+
+void WiiUMenuApp::applyOpenPakStatusToVisibleIcons() {
+    if (!m_grid)
+        return;
+    const bool hasData = m_openPakStatus.hasData();
+    const int switchPlayers = m_openPakStatus.switchPlayersOnline();
+    std::vector<GlossyIcon::OpenPakActiveTitle> topTitles;
+    bool builtTopTitles = false;
+
+    for (const auto& icon : m_grid->allIcons()) {
+        if (!icon)
+            continue;
+        if (icon->entryKind() == GridEntryKind::Widget) {
+            if (icon->widgetType() == switchu::widgets::WidgetType::OpenPakOnline) {
+                if (!builtTopTitles) {
+                    topTitles = buildOpenPakTopTitles(4);
+                    builtTopTitles = true;
+                }
+                icon->setOpenPakWidgetData(hasData, switchPlayers, topTitles);
+            }
+        } else if (icon->entryKind() == GridEntryKind::Application) {
+            icon->setOpenPakPlayers(m_openPakStatus.playersForTitle(icon->titleId()));
+            icon->setOpenPakFriends(m_openPakStatus.friendsForTitle(icon->titleId()));
+            icon->setOpenPakEvent(m_openPakStatus.hasEventForTitle(icon->titleId()));
+        }
+    }
+}
+
+void WiiUMenuApp::tickOpenPakStatus(float dt) {
+    if (!m_openPakStatus.isDetected())
+        return;
+    const bool allowFetch = !m_lockViewActive && !leaveSplashActive()
+        && m_navigator.route() == switchu::navigation::Route::Home
+        && !(m_quickSettings && m_quickSettings->isActive())
+        && !(m_settings && m_settings->isActive())
+        && !(m_themeShop && m_themeShop->isActive());
+    m_openPakStatus.tick(dt, allowFetch);
+    if (m_openPakStatus.consumeUpdated())
+        applyOpenPakStatusToVisibleIcons();
+}
+
 void WiiUMenuApp::applyBatterySaver(bool enabled) {
     if (m_config.batterySaver != enabled) {
         m_config.batterySaver = enabled;
@@ -14530,6 +14623,7 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
     tickFrameTapLightPath(dt);
     tickConsoleBattery(dt);
     tickControllerBatteries(dt);
+    tickOpenPakStatus(dt);
     tickDisplayMode();
     // Plus / Minus arm here (before the grace tick) so solo taps share the same
     // first-frame timing as L/R/Y/ZL/ZR actions armed during dispatchInput.
@@ -15643,6 +15737,7 @@ void WiiUMenuApp::onUpdateAwake(float dt) {
                 if (m_steamGridDbBackdrop)
                     m_steamGridDbBackdrop->setPreloadMinInterval(0.70f);
                 switchu::usb::mtpStart(); // HOME foreground again — optional MTP OK
+                m_openPakStatus.scheduleSoon(4.5f);
                 m_sysMsg.pushAction(SysAction::HomeButton);
                 break;
             case switchu::smi::MenuMessage::ApplicationSuspended:

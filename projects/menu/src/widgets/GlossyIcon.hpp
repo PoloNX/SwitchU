@@ -46,6 +46,25 @@ public:
 
     void setSuspended(bool s)     { m_suspended = s; }
     bool isSuspended() const      { return m_suspended; }
+    void setOpenPakPlayers(int count) { m_openPakPlayers = std::max(0, count); }
+    int openPakPlayers() const { return m_openPakPlayers; }
+    void setOpenPakFriends(int count) { m_openPakFriends = std::max(0, count); }
+    int openPakFriends() const { return m_openPakFriends; }
+    void setOpenPakEvent(bool hasEvent) { m_openPakEvent = hasEvent; }
+    bool openPakEvent() const { return m_openPakEvent; }
+    struct OpenPakActiveTitle {
+        std::uint64_t titleId = 0;
+        std::string name;
+        int players = 0;
+        int friends = 0;
+        bool hasEvent = false;
+    };
+    void setOpenPakWidgetData(bool hasData, int switchPlayers,
+                              std::vector<OpenPakActiveTitle> topTitles) {
+        m_openPakHasData = hasData;
+        m_openPakSwitchPlayers = std::max(0, switchPlayers);
+        m_openPakTopTitles = std::move(topTitles);
+    }
     void setMotionPaused(bool paused) { m_motionPaused = paused; }
     bool motionPaused() const { return m_motionPaused; }
 
@@ -211,6 +230,8 @@ protected:
     void onContentRender(nxui::Renderer& ren) override;
 
 private:
+    void drawOpenPakTileBadge(nxui::Renderer& ren, const nxui::Rect& r, float s, float a) const;
+    void drawOpenPakWidget(nxui::Renderer& ren, const nxui::Rect& inner, float rad) const;
     std::string m_title;
     nxui::Texture*    m_tex = nullptr;
     nxui::Texture*    m_gameCardTex = nullptr;
@@ -221,6 +242,12 @@ private:
     bool        m_focused = false;
     bool        m_focusable = true;
     bool        m_suspended = false;
+    int         m_openPakPlayers = 0;
+    int         m_openPakFriends = 0;
+    bool        m_openPakEvent = false;
+    bool        m_openPakHasData = false;
+    int         m_openPakSwitchPlayers = 0;
+    std::vector<OpenPakActiveTitle> m_openPakTopTitles;
     bool        m_motionPaused = false;
     bool        m_isGameCard = false;
     bool        m_notLaunchable = false;

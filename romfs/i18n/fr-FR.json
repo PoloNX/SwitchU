@@ -51,7 +51,8 @@
       "game_launchable": "A pour lancer. Plus pour les options. Y grec pour déplacer. ZL ou ZR pour changer de page.",
       "game_blocked": "A pour afficher la raison du blocage. Plus pour les options.",
       "widget": "Plus pour les options du widget. Y grec pour déplacer. Moins pour changer de vue.",
-      "recently_played_widget": "A pour lancer le jeu récent. Plus pour les options du widget. Y grec pour déplacer."
+      "recently_played_widget": "A pour lancer le jeu récent. Plus pour les options du widget. Y grec pour déplacer.",
+      "openpak_widget": "A pour actualiser le statut en ligne. Plus pour les options du widget. Y pour déplacer."
     },
     "actions": {
       "edit_mode": "Croix directionnelle pour choisir la nouvelle position. A pour placer ou entrer dans un dossier. B pour annuler.",
@@ -522,7 +523,13 @@
       "logo_desc": "Ouvre la galerie des logos pour choisir l'image à utiliser.",
       "icon": "Icône de remplacement",
       "icon_desc": "Ouvre la galerie des icônes pour remplacer celle du jeu."
-    }
+    },
+    "openpak_online": "OpenPak Online",
+    "openpak_event": "Événement OpenPak",
+    "openpak_event_live": "En cours",
+    "openpak_event_badge": "EVENT",
+    "openpak_friend_one": "ami",
+    "openpak_friend_many": "amis"
   },
   "folder": {
     "create": "Créer un dossier",
@@ -598,7 +605,11 @@
     "error_title": "Erreur de widget",
     "save_error": "La modification du widget n’a pas pu être enregistrée.",
     "no_assets_title": "Aucune image de widget",
-    "no_assets_desc": "Ajoutez des fichiers PNG, JPG, WebP ou GIF dans sdmc:/config/SwitchU/widgets/assets/ ou dans le dossier widgets du thème actif."
+    "no_assets_desc": "Ajoutez des fichiers PNG, JPG, WebP ou GIF dans sdmc:/config/SwitchU/widgets/assets/ ou dans le dossier widgets du thème actif.",
+    "openpak_online": "OpenPak Online",
+    "openpak_online_count": "en ligne",
+    "openpak_offline": "Hors ligne",
+    "openpak_no_active": "Aucun jeu actif"
   },
   "controller_test": {
     "title": "Test des manettes",

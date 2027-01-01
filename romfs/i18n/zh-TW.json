@@ -51,7 +51,8 @@
       "game_launchable": "按 A 啟動。按 Plus 開啟選項。按 Y 移動。按 ZL 或 ZR 切換頁面。",
       "game_blocked": "按 A 顯示此項目被封鎖的原因。按 Plus 開啟選項。",
       "widget": "按 Plus 開啟小工具選項。按 Y 移動。按 Minus 切換檢視。",
-      "recently_played_widget": "按 A 啟動最近玩過的遊戲。按 Plus 開啟小工具選項。按 Y 移動。"
+      "recently_played_widget": "按 A 啟動最近玩過的遊戲。按 Plus 開啟小工具選項。按 Y 移動。",
+      "openpak_widget": "按 A 重新整理線上狀態。按加號開啟小工具選項。按 Y 移動。"
     },
     "actions": {
       "edit_mode": "用方向鍵選擇新位置。按 A 放置或進入資料夾。按 B 取消。",
@@ -558,7 +559,13 @@
       "clear_desc": "移除 SteamGridDB 覆寫並還原為預設值。",
       "cleared": "圖片已清除。",
       "nothing_to_clear": "沒有可清除的圖片。"
-    }
+    },
+    "openpak_online": "OpenPak 線上",
+    "openpak_event": "OpenPak 活動",
+    "openpak_event_live": "進行中",
+    "openpak_event_badge": "活動",
+    "openpak_friend_one": "位好友",
+    "openpak_friend_many": "位好友"
   },
   "folder": {
     "create": "建立資料夾",
@@ -653,7 +660,11 @@
     "error_title": "小工具錯誤",
     "save_error": "無法儲存小工具的變更。",
     "no_assets_title": "沒有小工具圖片",
-    "no_assets_desc": "請將 PNG、JPG、WebP 或 GIF 檔案加入 sdmc:/config/SwitchU/widgets/assets/ 或目前主題的 widgets 資料夾。"
+    "no_assets_desc": "請將 PNG、JPG、WebP 或 GIF 檔案加入 sdmc:/config/SwitchU/widgets/assets/ 或目前主題的 widgets 資料夾。",
+    "openpak_online": "OpenPak 線上",
+    "openpak_online_count": "人線上",
+    "openpak_offline": "離線",
+    "openpak_no_active": "目前無活躍遊戲"
   },
   "controller_test": {
     "title": "控制器測試",

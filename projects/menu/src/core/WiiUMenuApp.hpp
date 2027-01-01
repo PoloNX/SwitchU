@@ -68,6 +68,7 @@
 #include "services/ClockService.hpp"
 #include "services/AutoThemeService.hpp"
 #include "services/FrameTapStatus.hpp"
+#include "services/OpenPakStatus.hpp"
 #ifdef SWITCHU_DEBUG_UI
 #include "debug/DebugImGuiOverlay.hpp"
 #endif
@@ -685,6 +686,9 @@ private:
     void tickControllerBatteries(float dt);
     void tickDisplayMode();
     void logFrameTapLightSoak(const char* tag);
+    void tickOpenPakStatus(float dt);
+    void applyOpenPakStatusToVisibleIcons();
+    std::vector<GlossyIcon::OpenPakActiveTitle> buildOpenPakTopTitles(std::size_t limit) const;
     // Free GPU icon/poster memory before resume/launch so FT can remount.
     void reclaimForFrameTapLaunch(const char* reason);
     // Clamp GpuDevice refuse headroom to free − UI reserve (never brick chrome).
@@ -874,6 +878,7 @@ private:
     switchu::services::ClockService m_clockService;
     switchu::services::AutoThemeService m_autoTheme;
     switchu::services::FrameTapStatus m_frameTapStatus;
+    switchu::services::OpenPakStatus m_openPakStatus;
     bool                     m_frameTapLightActive = false;
     // Last applied folder/WaraWara lite look. Tracks frameTapArtSuppressed().
     bool                     m_ftVisualLite = false;
