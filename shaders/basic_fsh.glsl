@@ -11,7 +11,8 @@ layout (location = 4) in vec2 fragShapeRound;
 layout (binding = 0) uniform sampler2D tex;
 
 layout (std140, binding = 1) uniform FsUniforms {
-    int useTexture;   // 0 = color only, 1 = texture × color
+    int useTexture;     // 0 = color only, 1 = texture × color
+    float grayscale;    // 0 = color, 1 = luma (unlaunchable tiles)
 };
 
 layout (location = 0) out vec4 outColor;
@@ -23,7 +24,15 @@ float sdRoundedBox(vec2 p, vec2 halfExtent, float radius) {
 }
 
 void main() {
-    vec4 c = (useTexture != 0) ? texture(tex, fragUV) * fragColor : fragColor;
+    vec4 c = fragColor;
+    if (useTexture != 0) {
+        vec4 sampled = texture(tex, fragUV);
+        if (grayscale > 0.0) {
+            float luma = dot(sampled.rgb, vec3(0.299, 0.587, 0.114));
+            sampled.rgb = mix(sampled.rgb, vec3(luma), clamp(grayscale, 0.0, 1.0));
+        }
+        c = sampled * fragColor;
+    }
     float radius = fragShapeRound.x;
     if (radius > 0.0) {
         float distanceToEdge = sdRoundedBox(fragShapePos, fragShapeHalf, radius);

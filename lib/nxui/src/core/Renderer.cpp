@@ -248,6 +248,14 @@ void Renderer::resetTextureSlots() {
     }
 }
 
+void Renderer::setTextureGrayscale(float amount) {
+    amount = std::clamp(amount, 0.f, 1.f);
+    if (amount == m_textureGrayscale)
+        return;
+    flush();
+    m_textureGrayscale = amount;
+}
+
 void Renderer::bindTexture(int slot) {
     if (slot != m_curTexSlot) {
         bool newTexturing = (slot >= 0);
@@ -293,6 +301,7 @@ void Renderer::beginFrame() {
     m_vtxBatchStart = 0;
     m_curTexSlot = -1;
     m_texturing  = false;
+    m_textureGrayscale = 0.f;
     m_curShader  = ShaderProgram::Basic;
     m_shapeRadius = 0.f;
     m_shapeThickness = 0.f;
@@ -428,6 +437,7 @@ void Renderer::flush() {
     if (m_curShader == ShaderProgram::Basic) {
         FsUniforms fs = {};
         fs.useTexture = m_texturing ? 1 : 0;
+        fs.param1 = m_textureGrayscale;
         auto fsUboAddr = m_gpu.nextFsUboGpuAddr(slot);
         cmd.pushConstants(fsUboAddr, GpuDevice::FS_UBO_SIZE,
                           0, sizeof(int32_t) * 4, &fs);

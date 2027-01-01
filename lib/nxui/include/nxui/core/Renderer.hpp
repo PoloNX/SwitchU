@@ -115,6 +115,9 @@ public:
     void drawTextureRounded(const Texture* tex, const Rect& dest, float radius, const Color& tint = Color::white());
     void drawTextureSubRounded(const Texture* tex, const Rect& src, const Rect& dest,
                                float radius, const Color& tint = Color::white());
+    /// Mix textured draws toward luma. 0 keeps color; 1 is fully gray.
+    /// Flushes the current batch so later draws can restore color.
+    void setTextureGrayscale(float amount);
     void drawText(const std::string& text, const Vec2& pos, Font* font, const Color& color, float scale = 1.f);
 
     /// GPU→CPU readback of the last presented framebuffer. See GpuDevice.
@@ -232,6 +235,7 @@ private:
     uint32_t   m_vtxBatchStart = 0;
     int        m_curTexSlot = -1;
     bool       m_texturing  = false;
+    float      m_textureGrayscale = 0.f;
 
     // Clip stack
     std::vector<Rect> m_clipStack;
