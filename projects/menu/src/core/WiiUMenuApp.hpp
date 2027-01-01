@@ -749,6 +749,9 @@ private:
     void saveMenuLayout();
     void applySideRailState(bool rebuildGrid = false);
     void remountSidebarButtons();
+    void syncSideRailTitleLabels();
+    void refreshFocusedRailTitlePill();
+    std::string railTitleCaption(std::uint64_t titleId, const std::string& fallback) const;
     void syncSideRailTitleIcons();
     // Drop rail pins whose titles left the catalog (uninstall / ejected card).
     bool pruneMissingSideRailTitles();

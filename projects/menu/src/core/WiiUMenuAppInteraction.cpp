@@ -2090,10 +2090,34 @@ void WiiUMenuApp::wireFocusCallback() {
                 exitEditMode();
             }
             for (auto& btn : m_sidebar.leftButtons()) {
-                if (btn.get() == cur) { m_titlePill->setText(btn->label()); m_titlePill->setVisible(true); return; }
+                if (btn.get() == cur) {
+                    std::uint64_t titleId = 0;
+                    int side = -1, slot = -1;
+                    if (resolveFocusedRailSlot(side, slot) && slot >= 0) {
+                        const auto& railSide = side == 0 ? m_sideRail.left : m_sideRail.right;
+                        if (static_cast<std::size_t>(slot) < railSide.size()
+                            && railSide[static_cast<std::size_t>(slot)].isTitle())
+                            titleId = railSide[static_cast<std::size_t>(slot)].titleId;
+                    }
+                    m_titlePill->setText(railTitleCaption(titleId, btn->label()));
+                    m_titlePill->setVisible(true);
+                    return;
+                }
             }
             for (auto& btn : m_sidebar.rightButtons()) {
-                if (btn.get() == cur) { m_titlePill->setText(btn->label()); m_titlePill->setVisible(true); return; }
+                if (btn.get() == cur) {
+                    std::uint64_t titleId = 0;
+                    int side = -1, slot = -1;
+                    if (resolveFocusedRailSlot(side, slot) && slot >= 0) {
+                        const auto& railSide = side == 0 ? m_sideRail.left : m_sideRail.right;
+                        if (static_cast<std::size_t>(slot) < railSide.size()
+                            && railSide[static_cast<std::size_t>(slot)].isTitle())
+                            titleId = railSide[static_cast<std::size_t>(slot)].titleId;
+                    }
+                    m_titlePill->setText(railTitleCaption(titleId, btn->label()));
+                    m_titlePill->setVisible(true);
+                    return;
+                }
             }
             if (m_profileLock && m_profileLock.get() == cur) {
                 m_titlePill->setText(m_profileLock->statusText());

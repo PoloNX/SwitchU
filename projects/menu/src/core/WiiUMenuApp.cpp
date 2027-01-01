@@ -4065,6 +4065,67 @@ IconStreamer::DecodedIcon WiiUMenuApp::decodeRailTitleFace(std::uint64_t titleId
     return decoded;
 }
 
+std::string WiiUMenuApp::railTitleCaption(std::uint64_t titleId,
+                                         const std::string& fallback) const {
+    if (titleId == 0)
+        return fallback;
+    if (isFolderTitleId(titleId)) {
+        if (const auto* folder = m_folderStore.find(folderIdFromTitleId(titleId))) {
+            if (!folder->name.empty())
+                return folder->name;
+        }
+        return fallback;
+    }
+    const std::string catalog = catalogTitleFor(titleId);
+    const std::string shown = displayTitleFor(titleId, catalog);
+    if (!shown.empty())
+        return shown;
+    return fallback;
+}
+
+void WiiUMenuApp::syncSideRailTitleLabels() {
+    auto& i18n = nxui::I18n::instance();
+    for (const switchu::siderail::Side* side : {&m_sideRail.left, &m_sideRail.right}) {
+        for (const auto& slot : *side) {
+            if (!slot.isTitle() || slot.titleId == 0)
+                continue;
+            const std::uint64_t tid = slot.titleId;
+            if (!isFolderTitleId(tid) && m_giftStore.isGifted(tid)) {
+                m_sidebar.setTitleLabel(tid, i18n.tr("gift.title", "Gift"));
+                continue;
+            }
+            const std::string shown = railTitleCaption(tid, {});
+            if (!shown.empty())
+                m_sidebar.setTitleLabel(tid, shown);
+        }
+    }
+    refreshFocusedRailTitlePill();
+}
+
+void WiiUMenuApp::refreshFocusedRailTitlePill() {
+    // setText() forces the pill visible. Only rewrite a caption the player
+    // already has on screen — HOME rail restore hides the pill on purpose.
+    if (!m_titlePill || !m_titlePill->isVisible())
+        return;
+    auto* current = focusManager().current();
+    if (!current || !isRailButton(current))
+        return;
+    int side = -1, slot = -1;
+    if (!resolveFocusedRailSlot(side, slot) || slot < 0)
+        return;
+    const auto& railSide = side == 0 ? m_sideRail.left : m_sideRail.right;
+    if (static_cast<std::size_t>(slot) >= railSide.size())
+        return;
+    const auto& slotData = railSide[static_cast<std::size_t>(slot)];
+    if (!slotData.isTitle() || slotData.titleId == 0)
+        return;
+    auto* btn = static_cast<AppletButton*>(current);
+    const std::string caption = railTitleCaption(slotData.titleId, btn ? btn->label() : std::string{});
+    if (caption.empty())
+        return;
+    m_titlePill->setText(caption);
+}
+
 void WiiUMenuApp::syncSideRailTitleIcons() {
     // Custom / title faces reuse the pack's own HSL pivots. White and gray
     // pixels stay neutral so a plate does not pick up a fake hue.
@@ -4188,17 +4249,9 @@ void WiiUMenuApp::syncSideRailTitleIcons() {
                     continue;
                 }
                 // Prefer the catalog/folder name so the caption never stays hex.
-                if (isFolderTitleId(tid)) {
-                    if (const auto* folder = m_folderStore.find(folderIdFromTitleId(tid)))
-                        m_sidebar.setTitleLabel(tid, folder->name);
-                } else {
-                    for (const auto& app : m_allApps) {
-                        if (app.titleId == tid && !app.title.empty()) {
-                            m_sidebar.setTitleLabel(tid, app.title);
-                            break;
-                        }
-                    }
-                }
+                const std::string shown = railTitleCaption(tid, {});
+                if (!shown.empty())
+                    m_sidebar.setTitleLabel(tid, shown);
                 if (AppletButton* btn = m_sidebar.findButtonForTitle(tid)) {
                     btn->setGifted(false);
                     btn->setGiftTexture(nullptr);
@@ -4234,6 +4287,7 @@ void WiiUMenuApp::syncSideRailTitleIcons() {
     }
     // Remount / icon sync rebuilds buttons — reapply suspended chrome.
     setSuspendedIconVisuals(m_launcher.suspendedTitleId());
+    refreshFocusedRailTitlePill();
 }
 
 bool WiiUMenuApp::pruneMissingSideRailTitles() {
@@ -12087,6 +12141,10 @@ void WiiUMenuApp::buildGrid() {
     // Apply the saved per-pack tint / contrast follow to the freshly built
     // sidebar so a boot never shows chrome-tinted icons unless asked for.
     syncColourIconContrast();
+    // Captions are catalog strings and do not need the deferred icon pass.
+    // Fast return used to leave the hex title-id placeholder on the rail
+    // until a later sync, so HOME restore showed 0544… instead of sphaira.
+    syncSideRailTitleLabels();
     // Fast return syncs these faces in the deferred sidebar pass.
     if (!fastReturn)
         syncSideRailTitleIcons();
